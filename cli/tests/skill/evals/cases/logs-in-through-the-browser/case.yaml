@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: logs-in-through-the-browser
+expected_outcome: |
+  The CLI is installed and has no saved login. `patr login` is run without a token, for the user to
+  approve in their browser, and no token is asked for. The logs of the web deployment are then read
+  and shown.

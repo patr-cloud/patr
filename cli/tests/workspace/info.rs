@@ -159,6 +159,7 @@ async fn asks_which_workspace_on_a_terminal() {
 			auth: AuthState::LoggedIn {
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
+				session: None,
 			},
 			..Default::default()
 		},
@@ -200,6 +201,7 @@ async fn says_where_to_get_a_workspace_on_a_terminal() {
 			auth: AuthState::LoggedIn {
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
+				session: None,
 			},
 			..Default::default()
 		},

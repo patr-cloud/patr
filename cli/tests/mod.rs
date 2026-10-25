@@ -27,6 +27,8 @@ pub mod logout;
 pub mod managed_url;
 /// Tests for `patr member`.
 pub mod member;
+/// Tests for the OAuth session `patr login` leaves behind.
+pub mod oauth;
 /// Tests for `patr permission`.
 pub mod permission;
 /// Tests for `patr registry`.
