@@ -54,6 +54,6 @@ macros::declare_api_endpoint!(
 		/// caller isn't allowed to view.
 		pub resources: Vec<Option<WithId<ResourceInfo>>>,
 	},
-	client_type = [ApiToken, ServiceAccount, WebLogin],
+	client_type = [ApiToken, OAuthLogin, ServiceAccount, WebLogin],
 	audit_log = NoAuditLogger,
 );
