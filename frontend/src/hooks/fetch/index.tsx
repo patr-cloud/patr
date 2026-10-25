@@ -16,6 +16,7 @@ import { useRolesQuery, useAllRolesQuery, useRolePicker, useRoleInfoQuery, useRo
 import { useMembersQuery } from "./members";
 import { useInvitesQuery, useUserInvitesQuery } from "./invitations";
 import { useApiTokensQuery, useApiTokenInfoQuery } from "./api-tokens";
+import { useOAuthGrantsQuery } from "./oauth-grants";
 import {
 	useContainerRegistriesQuery,
 	useContainerRegistriesInfiniteQuery,
@@ -62,6 +63,7 @@ export {
 	useUserInvitesQuery,
 	useApiTokensQuery,
 	useApiTokenInfoQuery,
+	useOAuthGrantsQuery,
 	useContainerRegistriesQuery,
 	useContainerRegistriesInfiniteQuery,
 	useContainerRegistryInfoQuery,
