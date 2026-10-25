@@ -1,4 +1,5 @@
-/// Contains the struct that will be encoded in the JWT of the access token.
+/// Contains the structs that will be encoded in the JWTs of the access token
+/// and the id token.
 pub mod access_token_data;
 /// Contains the logic to perform IP lookups and the struct that represents the
 /// data returned from the IPInfo API.
