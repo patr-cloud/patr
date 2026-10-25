@@ -418,6 +418,8 @@ pub async fn social_login_callback(
 		sub: user_id,
 		sid: login_id,
 		aud: OneOrMore::One(constants::PATR_JWT_AUDIENCE.to_string()),
+		azp: constants::PATR_JWT_AUDIENCE.to_string(),
+		scope: String::new(),
 		exp: now.add(constants::ACCESS_TOKEN_VALIDITY),
 		nbf: now,
 		iat: now,

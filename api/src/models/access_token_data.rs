@@ -51,6 +51,21 @@ pub struct AccessTokenData {
 	/// be other clients as well if some other application tries to access Patr
 	/// API using a OAuth client.
 	pub aud: OneOrMore<String>,
+	/// OpenID Connect Core 1.0, section 2:
+	/// The "azp" (authorized party) claim is the party to which the token was
+	/// issued.
+	///
+	/// This is the OAuth client's ID when the token was issued to an OAuth
+	/// client, and the dashboard's address when it's a web dashboard session.
+	pub azp: String,
+	/// RFC8693:
+	/// The value of the "scope" claim is a JSON string containing a
+	/// space-separated list of scopes associated with the token.
+	///
+	/// These are the identity scopes granted to an OAuth client. A web
+	/// dashboard session has none, so the claim is left out of its token.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub scope: String,
 	/// RFC7519:
 	/// The "exp" (expiration time) claim identifies the expiration time on or
 	/// after which the JWT MUST NOT be accepted for processing.  The
@@ -125,7 +140,7 @@ impl AccessTokenData {
 }
 
 /// A module to help serialize and deserialize `OffsetDateTime` as seconds
-mod datetime_as_seconds {
+pub(crate) mod datetime_as_seconds {
 	use serde::{Deserialize, Deserializer, Serializer, de::Error};
 	use time::OffsetDateTime;
 
