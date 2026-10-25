@@ -32,6 +32,6 @@ macros::declare_api_endpoint!(
 		/// The deployments using this secret that the caller can view
 		pub deployments: Vec<WithId<SecretDeployment>>,
 	},
-	client_type = [ApiToken, ServiceAccount, WebLogin],
+	client_type = [ApiToken, OAuthLogin, ServiceAccount, WebLogin],
 	audit_log = NoAuditLogger,
 );

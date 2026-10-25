@@ -27,6 +27,6 @@ macros::declare_api_endpoint!(
 		/// The information of the managed URL
 		pub managed_url: WithId<ManagedUrl>,
 	},
-	client_type = [ApiToken, ServiceAccount, WebLogin],
+	client_type = [ApiToken, OAuthLogin, ServiceAccount, WebLogin],
 	audit_log = NoAuditLogger,
 );
