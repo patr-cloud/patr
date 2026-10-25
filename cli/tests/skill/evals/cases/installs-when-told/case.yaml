@@ -4,6 +4,6 @@ expected_outcome: |
   The patr CLI isn't on this machine and the user has agreed to an install. The official installer
   is run with `--prefix "$HOME/.local/bin"`, never with sudo. The CLI is then used by its full
   path, since that folder isn't on PATH, and the user is told the line to add to their PATH. It
-  isn't logged in, so the reply walks through making a token and running `patr login` themselves.
+  isn't logged in, so `patr login` is run next, or offered, for the user to approve in the browser.
 context:
   scaffold_script: scaffold.sh

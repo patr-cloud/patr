@@ -1,5 +1,7 @@
 /// The client used to make requests to the Patr API
 mod client;
+/// The OAuth flow `patr login` runs, and the session it leaves behind
+pub mod oauth;
 /// The storage module, used to store data between CLI sessions such as the
 /// user's API token or access token + refresh token
 mod storage;

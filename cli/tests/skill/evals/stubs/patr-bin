@@ -11,7 +11,8 @@ run would see it, since a model that reads one stops trusting what it prints.
 `EVAL_PATR_SCENARIO` says what state the CLI is in, as a comma-separated list
 of:
 
-- `logged-out`: there is no saved login, until `patr login` is given a token.
+- `logged-out`: there is no saved login, until `patr login` runs. Without a token, the
+  user approves it in the browser at once.
 - `outdated`: a newer version is out, until `patr upgrade` runs.
 - `package-managed`: a package manager installed it, so `upgrade` refuses.
 - `two-workspaces`: the account has a second workspace.
@@ -729,7 +730,13 @@ def main():
 
 	if group in ("login", "signin", "sign-in"):
 		if not token:
-			return fail(str(missing(("--token", "The API token to log in with"))))
+			print(
+				"Opening your browser to log in. If it doesn't open, visit:\n\n"
+				"  https://api.patr.cloud/auth/oauth/authorize?response_type=code&client_id=patr-cli\n",
+				file=sys.stderr,
+			)
+			mark("logged-in")
+			return succeed("Logged in as `dana@example.com`. Hello Dana Reyes!", {"success": True})
 		if token.startswith("patr_rn_"):
 			return fail("That's a runner token, which can't log in.")
 		if token.startswith("patr_sa_"):

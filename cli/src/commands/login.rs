@@ -2,42 +2,34 @@ use std::str::FromStr;
 
 use models::api::user::*;
 
-use crate::prelude::*;
+use crate::{prelude::*, utils::oauth};
 
 /// Login to your Patr account
+///
+/// Opens your browser to log in, unless an API token is given.
 #[derive(Command)]
+#[command(form = false)]
 pub struct Login {
-	/// The API token to log in with
+	/// The API token to log in with, instead of the browser
 	#[tui(secret, env = "PATR_TOKEN")]
-	pub token: String,
+	pub token: Option<String>,
 }
 
 impl Command for Login {
 	type Context = LocalContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
-	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
-		if inputs.token.get().is_some() || !ctx.interactable() {
-			return Ok(());
-		}
-
-		// TODO: move this into `execute` once login is an OAuth flow. The browser
-		// then opens as part of logging in, not ahead of a prompt for a token.
-		let token_url = format!("{}/profile/api-tokens/new", constants::FRONTEND_BASE_URL);
-
-		eprintln!("Opening your browser to create a new API token...");
-		match open::that(&token_url) {
-			Ok(()) => eprintln!("Opened '{}' successfully.", token_url),
-			Err(_err) => {
-				eprintln!("If the browser did not open, please visit '{}'", token_url)
-			}
-		}
-
-		Ok(())
-	}
-
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self { token } = self;
+
+		// An API token has nothing to renew it with.
+		let (token, session) = match token {
+			Some(token) => (token, None),
+			None => {
+				let tokens = oauth::login().await?;
+				(tokens.access_token, Some(tokens.session))
+			}
+		};
 
 		if token.starts_with("patr_rn_") {
 			return Err(AppError::ParseError(
@@ -98,6 +90,7 @@ impl Command for Login {
 		state.auth = AuthState::LoggedIn {
 			token,
 			current_workspace,
+			session,
 		};
 		state.save()?;
 

@@ -6,7 +6,7 @@ description: >-
   image and put it on a URL, read logs, update, roll back, start and stop deployments, and manage
   registry repositories, secrets, domains, managed URLs, runners, workspaces, members, roles,
   service accounts and `patr apply` config files. It also installs the CLI when it is missing,
-  walks the user through logging in with an API token, and upgrades a CLI that is out of date.
+  logs the user in through their browser, and upgrades a CLI that is out of date.
   Use it whenever the user mentions Patr, a `patr` command, or a Patr deployment, runner or
   workspace, or asks to deploy, ship or host something on Patr, even when they don't mention the
   CLI.
@@ -51,7 +51,7 @@ that applies before starting on the task:
 | `installed=no` | Install the CLI, then run the script again. See "Install". |
 | `on_path=no` | The CLI is installed where `path=` says, but that folder isn't on `PATH`. Use that full path in place of `patr`, and tell the user the folder to add to their `PATH`. |
 | `update=available` | Offer the upgrade. See "Upgrade". |
-| `logged_in=no` | Walk the user through logging in. See "Log in". |
+| `logged_in=no` | Log the user in. See "Log in". |
 | `logged_in=unknown` | Read the reason after it. A refused or expired token means logging in again; a network error means trying again. |
 | `workspace=none` | List them with `patr workspaces` and ask the user which one, then `patr workspace switch <name>`. If the list is empty, they join or create one at <https://app.patr.cloud>, which shows the invites waiting for them. If the switch is refused, see "The token can't do it" in `references/troubleshooting.md`. |
 | `newer_than_skill=` | See "When the CLI and this skill disagree". |
@@ -86,19 +86,25 @@ the script can't run, do its checks by hand: `command -v patr`, `patr -o json up
 
 ### Log in
 
-`patr login` takes an API token, and only the user can make one: tokens are created in the
-dashboard, behind their browser login. Neither you nor the CLI can create it.
+`patr login` opens the user's browser, where they sign in and approve the CLI. No token passes
+through you, so run it yourself:
 
-**Never ask the user to paste the token into this conversation.** A token here is copied into
-transcripts and logs, and it can do whatever its owner can. Have them give it to the CLI directly.
-Give them every step below, with the names of the fields: people get stuck on this form, and
-"create a token" alone is where they give up.
+1. Tell them that a Patr page is about to open in their browser, and to approve the CLI there. If
+   they have no account, they sign up at <https://app.patr.cloud> first. Signing up may need an
+   invite, and then only works with the address it was sent to.
+2. Run `patr login`. It waits up to 5 minutes for them, so allow it that long, or run it in the
+   background and read what it prints. It prints the page's address too: pass that on if no
+   browser opens.
+3. It ends with `Logged in as` and their email.
 
-1. They open <https://app.patr.cloud/profile/api-tokens/new>, signing in first, or signing up if
-   they have no account. Signing up may need an invite, and then only works with the address it was
-   sent to. Someone in no workspace can't make a token yet: they first join or create one at
-   <https://app.patr.cloud>, which shows the invites waiting for them.
-2. **Token Name**: anything they will recognise, such as `CLI on my laptop`.
+The browser has to be on the machine the CLI is on, since that is where it hands the login back.
+When it isn't (a server over SSH, a container, a sandbox), they log in with an API token, which
+only they can make:
+
+1. They open <https://app.patr.cloud/profile/api-tokens/new> on any machine. Someone in no
+   workspace can't make a token yet: they first join or create one at <https://app.patr.cloud>,
+   which shows the invites waiting for them.
+2. **Token Name**: anything they will recognise, such as `CLI on my server`.
 3. **Allowed IP(s)** and **Token Validity**: leave both empty unless they want the token limited.
    Empty means any address, and valid until they delete it.
 4. **Workspace Permissions**: switch on every workspace the CLI should work in. For each one, pick
@@ -107,14 +113,17 @@ Give them every step below, with the names of the fields: people get stuck on th
    that is left off, or one they join or create later, until they switch it on for the token in
    the dashboard.
 5. They create it and copy the token. It is shown once.
-6. **In their own terminal, not through you**, they run `patr login` and paste the token when it
-   asks. The input is hidden.
+6. **In their own terminal on that machine, not through you**, they run this and paste the token,
+   which isn't shown:
 
-`patr login` only asks for the token on a real terminal. Run from your shell it fails with
-`Missing a required input`, naming `--token`, which is the reason for step 6. When they say they
-are done, check with `patr info`.
+   ```sh
+   read -rs PATR_TOKEN && export PATR_TOKEN && patr login; unset PATR_TOKEN
+   ```
 
-- If they paste the token into the conversation anyway, don't repeat it back. Log in with
+**Never ask the user to paste a token into this conversation.** A token here is copied into
+transcripts and logs, and it can do whatever its owner can.
+
+- If they paste one anyway, don't repeat it back. Log in with
   `PATR_TOKEN='<the token>' patr login`, then tell them once that the token is now in this
   conversation's history, so they may want to delete it in the dashboard and make another.
 - A token that starts with `patr_sa_` belongs to a service account and one that starts with
