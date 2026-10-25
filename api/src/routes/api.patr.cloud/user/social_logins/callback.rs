@@ -4,10 +4,7 @@ use rustis::commands::StringCommands;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use crate::{
-	models::social_login::{GITHUB_CLIENT, GithubStatePayload},
-	prelude::*,
-};
+use crate::{models::redis::GithubStatePayload, prelude::*, utils::github::GITHUB_CLIENT};
 
 /// GitHub token exchange response
 #[derive(Deserialize)]

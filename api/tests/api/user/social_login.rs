@@ -1,4 +1,4 @@
-use api::{models::social_login::GithubStatePayload, redis::keys as redis_keys};
+use api::{models::redis::GithubStatePayload, redis::keys as redis_keys};
 use models::{
 	ApiSuccessResponseBody,
 	api::{auth::SocialLoginProvider, user::*},

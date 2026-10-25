@@ -1,17 +1,6 @@
-use std::sync::LazyLock;
-
 use serde::{Deserialize, Serialize};
 
 use crate::prelude::*;
-
-/// Lazily initialised HTTP client reused across GitHub API calls. GitHub
-/// requires a `User-Agent` header on every request.
-pub static GITHUB_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-	reqwest::Client::builder()
-		.user_agent("patr-api/1.0")
-		.build()
-		.expect("failed to build GitHub HTTP client")
-});
 
 /// Payload stored in Redis between the GitHub OAuth callback and the
 /// account-setup form. Carries the GitHub identity that the new Patr account

@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use models::api::auth::*;
 use rustis::commands::{SetExpiration, StringCommands};
 
-use crate::{models::social_login::GithubStatePayload, prelude::*};
+use crate::{models::redis::GithubStatePayload, prelude::*};
 
 /// CSRF state token validity: 10 minutes
 const GITHUB_STATE_TTL_SECS: u64 = 600;
