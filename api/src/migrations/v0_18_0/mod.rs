@@ -42,3 +42,4 @@ mod m039_managed_url_path_check;
 mod m040_split_deployment_status;
 mod m041_backfill_deployment_kv;
 mod m042_oauth_provider;
+mod m043_oauth_login_resources;
