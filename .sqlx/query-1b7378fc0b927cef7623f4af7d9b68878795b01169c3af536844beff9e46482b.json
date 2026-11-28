@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, registry, image_name, image_tag, runner, status, repository_id, min_horizontal_scale, max_horizontal_scale, machine_type, deploy_on_push, startup_probe_port, startup_probe_path, startup_probe_port_type AS \"startup_probe_port_type?\", liveness_probe_port, liveness_probe_path, liveness_probe_port_type AS \"liveness_probe_port_type?\", current_live_digest FROM deployment WHERE id = $1 AND deleted IS NULL;",
+  "query": "SELECT deployment.id, deployment.name, registry, image_name, image_tag, deployment.runner, RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) AS \"status!\", should_run, repository_id, min_horizontal_scale, max_horizontal_scale, machine_type, deploy_on_push, startup_probe_port, startup_probe_path, startup_probe_port_type AS \"startup_probe_port_type?\", liveness_probe_port, liveness_probe_path, liveness_probe_port_type AS \"liveness_probe_port_type?\", current_live_digest FROM deployment INNER JOIN runner ON runner.id = deployment.runner WHERE deployment.id = $1 AND deployment.deleted IS NULL;",
   "describe": {
     "columns": [
       {
@@ -76,32 +76,41 @@
       },
       {
         "ordinal": 6,
-        "name": "status",
+        "name": "status!",
         "type_info": {
           "Custom": {
             "name": "deployment_status",
             "kind": {
               "Enum": [
-                "created",
-                "pushed",
                 "deploying",
                 "running",
-                "stopped",
+                "crashing",
+                "health_check_failing",
+                "image_pull_failed",
+                "invalid_architecture",
                 "errored",
-                "deleted"
+                "stopped",
+                "stopping",
+                "unreachable"
               ]
             }
           }
         },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "should_run",
+        "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "deployment",
-            "name": "status"
+            "name": "should_run"
           }
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "repository_id",
         "type_info": "Uuid",
         "origin": {
@@ -112,7 +121,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "min_horizontal_scale",
         "type_info": "Int2",
         "origin": {
@@ -123,7 +132,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "max_horizontal_scale",
         "type_info": "Int2",
         "origin": {
@@ -134,7 +143,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "machine_type",
         "type_info": "Uuid",
         "origin": {
@@ -145,7 +154,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "deploy_on_push",
         "type_info": "Bool",
         "origin": {
@@ -156,7 +165,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "startup_probe_port",
         "type_info": "Int4",
         "origin": {
@@ -167,7 +176,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "startup_probe_path",
         "type_info": "Varchar",
         "origin": {
@@ -178,7 +187,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "startup_probe_port_type?",
         "type_info": {
           "Custom": {
@@ -198,7 +207,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "liveness_probe_port",
         "type_info": "Int4",
         "origin": {
@@ -209,7 +218,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "liveness_probe_path",
         "type_info": "Varchar",
         "origin": {
@@ -220,7 +229,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "liveness_probe_port_type?",
         "type_info": {
           "Custom": {
@@ -240,7 +249,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "current_live_digest",
         "type_info": "Text",
         "origin": {
@@ -263,6 +272,7 @@
       true,
       false,
       false,
+      null,
       false,
       true,
       false,
@@ -278,5 +288,5 @@
       true
     ]
   },
-  "hash": "02f9217a6b8435ed2e860b3c44c9ec183cc9945a7e8097dbf10f07343a4204f7"
+  "hash": "1b7378fc0b927cef7623f4af7d9b68878795b01169c3af536844beff9e46482b"
 }
