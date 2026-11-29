@@ -51,7 +51,7 @@ const valueIsEmpty = (value: EnvironmentVariableValue): boolean => typeof value 
 
 // The runner turns each variable into `KEY=value`, so a key can't hold `=` or
 // whitespace, and a value can't be blank. The API refuses both too.
-const VALID_KEY = /^[^\s=\0]+$/;
+export const VALID_KEY = /^[^\s=\0]+$/;
 
 const secretId = (value: EnvironmentVariableValue): string => (isSecretValue(value) ? value.fromSecret : "");
 
