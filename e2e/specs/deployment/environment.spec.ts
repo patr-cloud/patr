@@ -462,7 +462,8 @@ test.describe('deployment > environment > edit as a file [UI]', () => {
 			await expect(envFileEditorLines(page)).toContainText(
 				`API_TOKEN=<secret:${secretName}>`,
 			);
-			await expect(page.locator('.monaco-editor .env-secret-line')).toHaveCount(1);
+			// The tint is drawn per row, so a wrapped line has several; the key icon is once per line.
+			await expect(page.locator('.monaco-editor .env-secret-line').first()).toBeVisible();
 			await expect(page.locator('.monaco-editor .env-secret-glyph')).toHaveCount(1);
 
 			await replaceEnvFileText(page, `LOG_LEVEL=debug\nAPI_TOKEN=<secret:${secretName}>`);

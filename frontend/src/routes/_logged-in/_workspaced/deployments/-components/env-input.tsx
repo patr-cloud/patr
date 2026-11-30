@@ -78,7 +78,9 @@ const EnvInput = (props: EnvInputProps) => {
 			const incomingKeys = Object.keys(incoming);
 			const same =
 				incomingKeys.length === Object.keys(lastSeeded).length &&
-				incomingKeys.every((k) => valueKey(incoming[k]) === valueKey(lastSeeded![k]));
+				incomingKeys.every(
+					(k) => Object.hasOwn(lastSeeded!, k) && valueKey(incoming[k]) === valueKey(lastSeeded![k])
+				);
 			if (same) return;
 		}
 		lastSeeded = { ...incoming };
