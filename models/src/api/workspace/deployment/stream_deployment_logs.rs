@@ -26,8 +26,12 @@ macros::declare_stream_endpoint!(
 		pub user_agent: UserAgent,
 	},
 	query = {
-		/// The time from which the deployment logs should be fetched
+		/// The time from which the deployment logs should be fetched. Without
+		/// it, the stream opens with the newest `limit` lines on record.
 		pub start_time: Option<OffsetDateTime>,
+		/// The most lines from before the stream opened to send on connect.
+		#[preprocess(range(max = Some(500)))]
+		pub limit: Option<u32>,
 	},
 	server_msg = {
 		/// There is new log data for the deployment

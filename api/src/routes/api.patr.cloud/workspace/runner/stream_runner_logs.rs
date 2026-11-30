@@ -39,7 +39,7 @@ pub async fn stream_runner_logs(
 					workspace_id,
 					runner_id,
 				},
-				query: StreamRunnerLogsQueryProcessed { start_time },
+				query: StreamRunnerLogsQueryProcessed { start_time, limit },
 				headers:
 					StreamRunnerLogsRequestHeaders {
 						authorization: _,
@@ -81,8 +81,12 @@ pub async fn stream_runner_logs(
 		serde_qs::to_string(&BTreeMap::from([
 			(
 				"start",
+				// With no `start_time`, look back as far as Loki allows, so the
+				// stream opens with the newest `limit` lines on record.
 				start_time
-					.unwrap_or_else(OffsetDateTime::now_utc)
+					.unwrap_or_else(|| {
+						OffsetDateTime::now_utc() - constants::LOG_STREAM_DEFAULT_LOOKBACK
+					})
 					.unix_timestamp_nanos()
 					.to_string(),
 			),
@@ -90,6 +94,7 @@ pub async fn stream_runner_logs(
 				"query",
 				format!("{{runner_id=\"{}\", source=\"runner\"}}", runner_id),
 			),
+			("limit", limit.unwrap_or(100).to_string()),
 		]))?
 	))?
 	.into_client_request()?;
@@ -126,7 +131,7 @@ pub async fn stream_runner_logs(
 							break;
 						};
 
-						let logs = message
+						let mut logs = message
 							.streams
 							.into_iter()
 							.flat_map(|stream| stream.values)
@@ -140,7 +145,9 @@ pub async fn stream_runner_logs(
 									.unwrap_or(OffsetDateTime::UNIX_EPOCH),
 								log,
 							})
-							.collect();
+							.collect::<Vec<_>>();
+
+						logs.sort_by_key(|log| log.timestamp);
 
 						let Ok(()) = websocket
 							.send(Message::Item(StreamRunnerLogsServerMsg::LogData { logs }))

@@ -39,7 +39,7 @@ pub async fn stream_deployment_logs(
 					workspace_id,
 					deployment_id,
 				},
-				query: StreamDeploymentLogsQueryProcessed { start_time },
+				query: StreamDeploymentLogsQueryProcessed { start_time, limit },
 				headers:
 					StreamDeploymentLogsRequestHeaders {
 						authorization: _,
@@ -96,11 +96,16 @@ pub async fn stream_deployment_logs(
 			("query", format!("{{deployment_id=\"{}\"}}", deployment_id),),
 			(
 				"start",
+				// With no `start_time`, look back as far as Loki allows, so the
+				// stream opens with the newest `limit` lines on record.
 				start_time
-					.unwrap_or_else(OffsetDateTime::now_utc)
+					.unwrap_or_else(|| {
+						OffsetDateTime::now_utc() - constants::LOG_STREAM_DEFAULT_LOOKBACK
+					})
 					.unix_timestamp_nanos()
 					.to_string(),
 			),
+			("limit", limit.unwrap_or(100).to_string()),
 		]))?
 	))?
 	.into_client_request()?;
@@ -137,7 +142,7 @@ pub async fn stream_deployment_logs(
 							break;
 						};
 
-						let logs = message
+						let mut logs = message
 							.streams
 							.into_iter()
 							.flat_map(|stream| stream.values)
@@ -151,7 +156,9 @@ pub async fn stream_deployment_logs(
 									.unwrap_or(OffsetDateTime::UNIX_EPOCH),
 								log,
 							})
-							.collect();
+							.collect::<Vec<_>>();
+
+						logs.sort_by_key(|log| log.timestamp);
 
 						let Ok(()) = websocket
 							.send(Message::Item(StreamDeploymentLogsServerMsg::LogData {
