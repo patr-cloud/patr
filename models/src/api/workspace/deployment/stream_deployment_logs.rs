@@ -30,7 +30,7 @@ macros::declare_stream_endpoint!(
 		/// it, the stream opens with the newest `limit` lines on record.
 		pub start_time: Option<OffsetDateTime>,
 		/// The most lines from before the stream opened to send on connect.
-		#[preprocess(range(max = Some(500)))]
+		#[preprocess(optional(range(max = 500)))]
 		pub limit: Option<u32>,
 	},
 	server_msg = {

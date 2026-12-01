@@ -73,10 +73,6 @@ pub mod constants {
 		time::Duration::hours(1)
 	};
 
-	/// How far back a log stream looks when the client gives no `start_time`.
-	/// A day short of Loki's 30-day query limit, so it's never rejected.
-	pub const LOG_STREAM_DEFAULT_LOOKBACK: time::Duration = time::Duration::days(29);
-
 	/// The prefix of a user API token. It says what kind of token this is
 	/// before anything is looked up, and makes a leaked token recognisable.
 	pub const API_TOKEN_PREFIX: &str = "patr_at_";

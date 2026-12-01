@@ -58,6 +58,10 @@ pub async fn stream_runner_logs(
 
 	// Runner existence is already validated by ResourcePermissionAuthenticator
 
+	// A day short of Loki's 30-day `max_query_length`: a tail's range runs to
+	// Loki's own clock, so an exact 30 days would be rejected.
+	let start = start_time.unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::days(29));
+
 	let mut client_request = Uri::from_str(&format!(
 		"{}://{}/loki/api/v1/tail?{}",
 		if state
@@ -79,17 +83,7 @@ pub async fn stream_runner_logs(
 			.trim_start_matches("http://")
 			.trim_start_matches("https://"),
 		serde_qs::to_string(&BTreeMap::from([
-			(
-				"start",
-				// With no `start_time`, look back as far as Loki allows, so the
-				// stream opens with the newest `limit` lines on record.
-				start_time
-					.unwrap_or_else(|| {
-						OffsetDateTime::now_utc() - constants::LOG_STREAM_DEFAULT_LOOKBACK
-					})
-					.unix_timestamp_nanos()
-					.to_string(),
-			),
+			("start", start.unix_timestamp_nanos().to_string()),
 			(
 				"query",
 				format!("{{runner_id=\"{}\", source=\"runner\"}}", runner_id),

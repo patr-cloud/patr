@@ -72,6 +72,10 @@ pub async fn stream_deployment_logs(
 	.await?
 	.ok_or(ErrorType::ResourceDoesNotExist)?;
 
+	// A day short of Loki's 30-day `max_query_length`: a tail's range runs to
+	// Loki's own clock, so an exact 30 days would be rejected.
+	let start = start_time.unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::days(29));
+
 	let mut client_request = Uri::from_str(&format!(
 		"{}://{}/loki/api/v1/tail?{}",
 		if state
@@ -94,17 +98,7 @@ pub async fn stream_deployment_logs(
 			.trim_start_matches("https://"),
 		serde_qs::to_string(&BTreeMap::from([
 			("query", format!("{{deployment_id=\"{}\"}}", deployment_id),),
-			(
-				"start",
-				// With no `start_time`, look back as far as Loki allows, so the
-				// stream opens with the newest `limit` lines on record.
-				start_time
-					.unwrap_or_else(|| {
-						OffsetDateTime::now_utc() - constants::LOG_STREAM_DEFAULT_LOOKBACK
-					})
-					.unix_timestamp_nanos()
-					.to_string(),
-			),
+			("start", start.unix_timestamp_nanos().to_string()),
 			("limit", limit.unwrap_or(100).to_string()),
 		]))?
 	))?
