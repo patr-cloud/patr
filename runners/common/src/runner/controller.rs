@@ -1,31 +1,38 @@
 use std::{
-	collections::{BTreeMap, BTreeSet},
+	collections::{BTreeMap, BTreeSet, VecDeque},
 	fmt::Display,
-	marker::PhantomData,
-	time::Duration,
+	pin::Pin,
+	task::{Context, Poll, ready},
 };
 
+use ::time::OffsetDateTime;
+use futures::{
+	Stream,
+	StreamExt,
+	future::{self, Either},
+};
 use models::api::workspace::deployment::*;
-use ractor::{Actor, ActorProcessingErr, ActorRef};
 use sha2::{Digest as _, Sha256};
-use time::OffsetDateTime;
-use tokio::task::JoinSet;
-
-use super::{
-	db_helpers,
-	observer::{OBSERVER_NAME, ObserverMessage},
+use tokio::{
+	sync::mpsc,
+	time::{self, Duration, Instant, Sleep},
 };
-use crate::prelude::*;
 
-/// The name the controller registers under, so other actors can find it.
-pub const CONTROLLER_NAME: &str = "controller";
+use super::{db_helpers, observer::ObserverMessage};
+use crate::prelude::*;
 
 /// Bumped whenever how objects are applied changes, so every object's hash
 /// changes and every object is applied again.
 pub const SPEC_VERSION: u32 = 1;
 
-/// How many owners reconcile at once.
-const CONCURRENCY: usize = 4;
+/// How long one reconcile can take before it counts as failed, so a call that
+/// hangs can't hold up every other owner.
+const RECONCILE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The most upstream messages taken in at once. Whatever arrives during a pass
+/// of reconciles is taken in together for the next, so a burst reconciles each
+/// owner once.
+const BATCH_SIZE: usize = 256;
 
 /// Initial delay before retrying an owner whose objects failed to apply.
 const INITIAL_RETRY_BACKOFF: Duration = Duration::from_secs(1);
@@ -56,247 +63,222 @@ pub struct Outcome {
 	pub changed: bool,
 }
 
-/// Messages for the [`Controller`].
+/// Messages for the controller.
 pub enum ControllerMessage {
 	/// These owners' objects may be out of date. Clears their backoff, since
 	/// what they expect may have changed.
 	Enqueue(BTreeSet<Owner>),
-	/// A resync finished, so the local state is complete. Starts reconciling
-	/// if it hadn't started.
-	Start,
-	/// Reconcile every owner, and schedule the next full reconcile.
-	Reconcile,
-	/// An owner's retry backoff elapsed.
-	Retry(Owner),
-	/// An owner's reconcile finished.
-	Done {
-		/// The owner that was reconciled.
-		owner: Owner,
-		/// What the reconcile did, or why it couldn't run.
-		outcome: Result<Outcome, RunnerError>,
-	},
+	/// Reconcile every owner now, instead of at the next full reconcile.
+	ReconcileAll,
 }
 
-/// Arguments passed to [`Controller::pre_start`].
-pub struct ControllerArgs<E: RunnerExecutor> {
-	/// The executor that applies and deletes objects.
-	pub executor: E,
-	/// Runner configuration.
-	pub config: RunnerSettings<E::Settings>,
-	/// Database connection pool for SQLite access.
-	pub database: sqlx::Pool<DatabaseType>,
-	/// Whether to reconcile before the first resync. Only a freshly created
-	/// database waits, because until then it expects nothing and every object
-	/// would be reaped.
-	pub started: bool,
+/// Owners to reconcile later, and when. One sleep covers them all, set to the
+/// earliest deadline.
+struct Wakeups {
+	/// When each owner is due.
+	deadlines: BTreeMap<Owner, Instant>,
+	/// Sleeps until the earliest deadline.
+	sleep: Pin<Box<Sleep>>,
 }
 
-/// The mutable state held by a running [`Controller`].
-pub struct ControllerState<E: RunnerExecutor> {
-	/// The executor that applies and deletes objects.
+impl Wakeups {
+	/// Wakes `owner` after `delay`, unless it's already due sooner.
+	fn schedule(&mut self, owner: Owner, delay: Duration) {
+		let deadline = Instant::now() + delay;
+		self.deadlines
+			.entry(owner)
+			.and_modify(|due| *due = (*due).min(deadline))
+			.or_insert(deadline);
+	}
+}
+
+impl Stream for Wakeups {
+	type Item = BTreeSet<Owner>;
+
+	fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+		loop {
+			// Nothing to wake. Only the controller's loop schedules wakeups, and
+			// it polls this again right after, so this never ends
+			let Some(next) = self.deadlines.values().min().copied() else {
+				return Poll::Pending;
+			};
+			let now = Instant::now();
+			if next <= now {
+				return Poll::Ready(Some(
+					self.deadlines
+						.extract_if(.., |_, deadline| *deadline <= now)
+						.map(|(owner, _)| owner)
+						.collect(),
+				));
+			}
+			if self.sleep.deadline() != next {
+				self.sleep.as_mut().reset(next);
+			}
+			ready!(self.sleep.as_mut().poll(cx));
+		}
+	}
+}
+
+/// Reconciles owners until the runner exits, one at a time: makes the objects
+/// on the backend match what the local state expects. Upstream changes,
+/// retries and a full reconcile on a timer decide which owners to reconcile.
+///
+/// It reaps every object the local state doesn't expect, so it must never start
+/// on a freshly created database before a resync has filled it.
+pub async fn run<E: RunnerExecutor>(
+	mut receiver: mpsc::UnboundedReceiver<ControllerMessage>,
+	observer_tx: mpsc::UnboundedSender<ObserverMessage>,
 	executor: E,
-	/// Runner configuration.
 	config: RunnerSettings<E::Settings>,
-	/// Database connection pool for SQLite access.
 	database: sqlx::Pool<DatabaseType>,
-	/// Whether reconciling has started.
-	started: bool,
-	/// Owners waiting to be reconciled.
-	pending: BTreeSet<Owner>,
-	/// Owners being reconciled.
-	in_flight: BTreeSet<Owner>,
-	/// Owners enqueued while being reconciled, reconciled again once done.
-	dirty: BTreeSet<Owner>,
-	/// The current retry delay of each owner whose objects failed to apply.
-	backoff: BTreeMap<Owner, Duration>,
-	/// The running reconciles, aborted if the controller stops.
-	tasks: JoinSet<()>,
-}
-
-/// Reconciles owners: makes the objects on the backend match what the local
-/// state expects, one owner at a time per owner and a few owners at once.
-pub struct Controller<E: RunnerExecutor> {
-	/// Marker for the executor generic.
-	_phantom: PhantomData<E>,
-}
-
-impl<E: RunnerExecutor> Controller<E> {
-	/// Creates a new [`Controller`] instance.
-	pub fn new() -> Self {
-		Self {
-			_phantom: PhantomData,
-		}
+) -> Result<!, RunnerError> {
+	// A finalizer still marked running was interrupted, since the reconciles
+	// that run them stop with the runner.
+	if let Err(err) = query!(
+		r#"
+		UPDATE
+			object_finalizer
+		SET
+			state = 'pending'
+		WHERE
+			state = 'running';
+		"#
+	)
+	.execute(&database)
+	.await
+	{
+		error!(?err, "Failed to reset interrupted finalizers");
 	}
-}
 
-impl<E: RunnerExecutor> Actor for Controller<E> {
-	type Arguments = ControllerArgs<E>;
-	type Msg = ControllerMessage;
-	type State = ControllerState<E>;
+	// The current retry delay of each owner whose objects failed to apply.
+	let mut backoff = BTreeMap::<Owner, Duration>::new();
+	// Owners to retry, once their backoff elapses.
+	let mut wakeups = Wakeups {
+		deadlines: BTreeMap::new(),
+		sleep: Box::pin(time::sleep(Duration::from_secs(0))),
+	};
 
-	async fn pre_start(
-		&self,
-		myself: ActorRef<Self::Msg>,
-		args: Self::Arguments,
-	) -> Result<Self::State, ActorProcessingErr> {
-		// A finalizer still marked running was interrupted, since the
-		// reconciles that run them stop with the controller.
-		query!(
-			r#"
-			UPDATE
-				object_finalizer
-			SET
-				state = 'pending'
-			WHERE
-				state = 'running';
-			"#
+	// This is set to zero intentionally so that the first full reconcile
+	// happens immediately, and then every full sync interval after that.
+	let mut sleep_future = Box::pin(time::sleep(Duration::from_secs(0)));
+
+	loop {
+		let controller_future = future::select(
+			sleep_future,
+			future::select(
+				Box::pin(async {
+					let mut messages = Vec::new();
+					receiver.recv_many(&mut messages, BATCH_SIZE).await;
+					messages
+				}),
+				wakeups.next(),
+			),
 		)
-		.execute(&args.database)
+		.with_cancel_check()
 		.await?;
-
-		let _ = myself.send_message(ControllerMessage::Reconcile);
-
-		Ok(ControllerState {
-			executor: args.executor,
-			config: args.config,
-			database: args.database,
-			started: args.started,
-			pending: BTreeSet::new(),
-			in_flight: BTreeSet::new(),
-			dirty: BTreeSet::new(),
-			backoff: BTreeMap::new(),
-			tasks: JoinSet::new(),
-		})
-	}
-
-	async fn post_stop(
-		&self,
-		_: ActorRef<Self::Msg>,
-		state: &mut Self::State,
-	) -> Result<(), ActorProcessingErr> {
-		state.tasks.abort_all();
-		Ok(())
-	}
-
-	async fn handle(
-		&self,
-		myself: ActorRef<Self::Msg>,
-		message: Self::Msg,
-		state: &mut Self::State,
-	) -> Result<(), ActorProcessingErr> {
-		match message {
-			ControllerMessage::Enqueue(owners) => {
-				for owner in owners {
-					state.backoff.remove(&owner);
-					enqueue(state, owner);
-				}
+		let mut owners = match controller_future {
+			Either::Left(((), _)) => {
+				// Regularly (every 10 minutes in prod and 10 seconds in dev),
+				// reconcile every owner, so nothing is lost if an event is missed.
+				sleep_future = Box::pin(time::sleep(full_sync_interval()));
+				all_owners(&executor, &database).await
 			}
-			ControllerMessage::Start => {
-				if !state.started {
-					info!("Local state is complete, starting to reconcile");
-					state.started = true;
-					enqueue_all(state).await;
+			Either::Right((Either::Left((messages, _)), pending_sleep)) => {
+				sleep_future = pending_sleep;
+				if messages.is_empty() {
+					// The controller message channel has been closed. This should not happen
+					error!("Controller message channel has been closed");
+					continue;
 				}
-			}
-			ControllerMessage::Reconcile => {
-				myself.send_after(full_sync_interval(), || ControllerMessage::Reconcile);
-				if state.started {
-					enqueue_all(state).await;
-				}
-			}
-			ControllerMessage::Retry(owner) => {
-				if state.backoff.contains_key(&owner) {
-					enqueue(state, owner);
-				}
-			}
-			ControllerMessage::Done { owner, outcome } => {
-				state.in_flight.remove(&owner);
-				while state.tasks.try_join_next().is_some() {}
 
-				let failed = match &outcome {
-					Ok(outcome) => outcome.failed,
-					Err(err) => {
-						error!(%owner, ?err, "Failed to reconcile");
-						true
+				let mut owners = BTreeSet::new();
+				for message in messages {
+					match message {
+						ControllerMessage::Enqueue(enqueued) => {
+							// What they expect may have changed, so they're retried
+							// straight away
+							for owner in &enqueued {
+								backoff.remove(owner);
+							}
+							owners.extend(enqueued);
+						}
+						ControllerMessage::ReconcileAll => {
+							sleep_future = Box::pin(time::sleep(Duration::from_secs(0)));
+						}
 					}
-				};
-
-				if let Owner::Deployment(deployment_id) = owner &&
-					let Some(observer) = ActorRef::<ObserverMessage>::where_is(OBSERVER_NAME)
-				{
-					let _ = observer.send_message(ObserverMessage::ApplyOutcome {
-						deployment_id,
-						failed,
-					});
 				}
-
-				if failed {
-					let delay = state
-						.backoff
-						.get(&owner)
-						.map_or(INITIAL_RETRY_BACKOFF, |delay| {
-							(*delay * 2).min(MAX_RETRY_BACKOFF)
-						});
-					state.backoff.insert(owner, delay);
-					myself.send_after(delay, move || ControllerMessage::Retry(owner));
-				} else {
-					state.backoff.remove(&owner);
-				}
-
-				// The ingress mounts other owners' routes, so it follows their
-				// changes.
-				if owner != Owner::System && outcome.is_ok_and(|outcome| outcome.changed) {
-					enqueue(state, Owner::System);
-				}
-
-				if state.dirty.remove(&owner) {
-					state.pending.insert(owner);
-				}
+				owners
 			}
-		}
+			Either::Right((Either::Right((owners, _)), pending_sleep)) => {
+				sleep_future = pending_sleep;
+				owners.into_iter().flatten().collect()
+			}
+		};
 
-		if state.started {
-			while state.in_flight.len() < CONCURRENCY {
-				let Some(owner) = state
-					.pending
-					.take(&Owner::System)
-					.or_else(|| state.pending.pop_first())
-				else {
-					break;
-				};
-				state.in_flight.insert(owner);
+		// System goes first, since the other owners' objects use its network
+		let mut queue = owners
+			.take(&Owner::System)
+			.into_iter()
+			.chain(owners)
+			.collect::<VecDeque<_>>();
+		while let Some(owner) = queue.pop_front() {
+			// This reconcile covers whatever woke the owner, and schedules a new
+			// wakeup if it still needs one
+			wakeups.deadlines.remove(&owner);
 
-				let executor = state.executor.clone();
-				let config = state.config.clone();
-				let database = state.database.clone();
-				let myself = myself.clone();
-				state.tasks.spawn(async move {
-					let outcome = reconcile(&executor, &config, &database, owner).await;
-					let _ = myself.send_message(ControllerMessage::Done { owner, outcome });
+			let outcome = time::timeout(
+				RECONCILE_TIMEOUT,
+				reconcile(&executor, &config, &database, owner),
+			)
+			.with_cancel_check()
+			.await?
+			.unwrap_or_else(|_| Err(RunnerError::host("the reconcile timed out")));
+			let failed = match &outcome {
+				Ok(outcome) => outcome.failed,
+				Err(err) => {
+					error!(%owner, ?err, "Failed to reconcile");
+					true
+				}
+			};
+
+			if let Owner::Deployment(deployment_id) = owner {
+				let _ = observer_tx.send(ObserverMessage::ApplyOutcome {
+					deployment_id,
+					failed,
 				});
 			}
+
+			if failed {
+				let delay = backoff.get(&owner).map_or(INITIAL_RETRY_BACKOFF, |delay| {
+					(*delay * 2).min(MAX_RETRY_BACKOFF)
+				});
+				backoff.insert(owner, delay);
+				wakeups.schedule(owner, delay);
+			} else {
+				backoff.remove(&owner);
+			}
+
+			// The ingress mounts other owners' routes, so it follows their changes
+			if owner != Owner::System &&
+				outcome.is_ok_and(|outcome| outcome.changed) &&
+				queue.back() != Some(&Owner::System)
+			{
+				queue.push_back(Owner::System);
+			}
 		}
-
-		Ok(())
 	}
 }
 
-/// Queues an owner, or marks it to run again if it's being reconciled.
-fn enqueue<E: RunnerExecutor>(state: &mut ControllerState<E>, owner: Owner) {
-	if state.in_flight.contains(&owner) {
-		state.dirty.insert(owner);
-	} else {
-		state.pending.insert(owner);
-	}
-}
-
-/// Queues every owner: the runner itself, every deployment and managed URL in
-/// the local state, and every owner objects exist for, so objects of owners
-/// that are gone get reaped.
-async fn enqueue_all<E: RunnerExecutor>(state: &mut ControllerState<E>) {
+/// Every owner: the runner itself, every deployment and managed URL in the
+/// local state, and every owner objects exist for, so objects of owners that
+/// are gone get reaped.
+async fn all_owners<E: RunnerExecutor>(
+	executor: &E,
+	database: &sqlx::Pool<DatabaseType>,
+) -> BTreeSet<Owner> {
 	let mut owners = BTreeSet::from([Owner::System]);
 
-	match db_helpers::load_local_state(&state.database).await {
+	match db_helpers::load_local_state(database).await {
 		Ok(local) => {
 			owners.extend(local.deployments.keys().copied().map(Owner::Deployment));
 			owners.extend(local.managed_urls.keys().copied().map(Owner::ManagedUrl));
@@ -304,14 +286,12 @@ async fn enqueue_all<E: RunnerExecutor>(state: &mut ControllerState<E>) {
 		Err(err) => error!(?err, "Failed to load the local state to reconcile"),
 	}
 
-	match state.executor.list(None).await {
+	match executor.list(None).await {
 		Ok(objects) => owners.extend(objects.into_iter().map(|object| object.owner)),
 		Err(err) => error!(?err, "Failed to list objects to reconcile"),
 	}
 
-	for owner in owners {
-		enqueue(state, owner);
-	}
+	owners
 }
 
 /// Reconciles one owner. Applies every expected object that's missing or out
