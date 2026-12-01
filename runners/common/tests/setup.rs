@@ -114,12 +114,12 @@ impl TestSetup {
 
 	/// Insert a minimal test deployment into SQLite. Returns the deployment ID.
 	pub async fn create_test_deployment(&self) -> Uuid {
-		self.create_test_deployment_with_status(DeploymentStatus::Deploying)
+		self.create_test_deployment_with_status(LocalDeploymentStatus::Deploying)
 			.await
 	}
 
 	/// Insert a test deployment with a specific initial status.
-	pub async fn create_test_deployment_with_status(&self, status: DeploymentStatus) -> Uuid {
+	pub async fn create_test_deployment_with_status(&self, status: LocalDeploymentStatus) -> Uuid {
 		let id = Uuid::new_v4();
 
 		let deployment = Deployment {
@@ -129,7 +129,8 @@ impl TestSetup {
 				image_name: "nginx".to_string(),
 			},
 			image_tag: "latest".to_string(),
-			status,
+			status: status.into(),
+			should_run: status != LocalDeploymentStatus::Stopped,
 			runner: Uuid::nil(),
 			current_live_digest: None,
 			machine_type: Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap(),

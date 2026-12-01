@@ -16,7 +16,7 @@ database-url-var = "RUNNER_DATABASE_URL"
 'repository_id'            = "models::prelude::Uuid"
 'startup_probe_port'       = "u16"
 'startup_probe_port_type'  = "models::api::workspace::deployment::ExposedPortType"
-'status'                   = "models::api::workspace::deployment::DeploymentStatus"
+'status'                   = "crate::executor::LocalDeploymentStatus"
 
 [macros.table-overrides.'deployment_environment_variable']
 'deployment_id' = "models::prelude::Uuid"
