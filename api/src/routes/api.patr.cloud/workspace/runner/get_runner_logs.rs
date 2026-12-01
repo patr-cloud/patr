@@ -56,21 +56,15 @@ pub async fn get_runner_logs(
 
 	// Runner existence is already validated by ResourcePermissionAuthenticator
 
+	let end = end_time.unwrap_or_else(OffsetDateTime::now_utc);
+	let start = end - time::Duration::days(30);
+
 	let loki_response = reqwest::Client::new()
 		.get(format!(
 			"{}/loki/api/v1/query_range",
 			state.config.opentelemetry.logs.endpoint
 		))
 		.query(&[
-			("limit", limit.unwrap_or(100).to_string()),
-			("direction", "backward".to_string()),
-			(
-				"end",
-				end_time
-					.unwrap_or_else(OffsetDateTime::now_utc)
-					.unix_timestamp_nanos()
-					.to_string(),
-			),
 			(
 				"query",
 				format!(
@@ -87,6 +81,10 @@ pub async fn get_runner_logs(
 						.unwrap_or_default()
 				),
 			),
+			("start", start.unix_timestamp_nanos().to_string()),
+			("end", end.unix_timestamp_nanos().to_string()),
+			("direction", "backward".to_string()),
+			("limit", limit.unwrap_or(100).to_string()),
 		])
 		.header(
 			HeaderName::from_static("x-scope-orgid"),
