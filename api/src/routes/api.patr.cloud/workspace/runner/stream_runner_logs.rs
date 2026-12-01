@@ -58,9 +58,11 @@ pub async fn stream_runner_logs(
 
 	// Runner existence is already validated by ResourcePermissionAuthenticator
 
-	// A day short of Loki's 30-day `max_query_length`: a tail's range runs to
-	// Loki's own clock, so an exact 30 days would be rejected.
-	let start = start_time.unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::days(29));
+	// Look back 30 days, like `get_deployment_logs`, and never further, even
+	// for a client's resume point: Loki rejects a tail spanning more than its
+	// `max_query_length` (30d1h by default), which would fail every reconnect.
+	let oldest_start = OffsetDateTime::now_utc() - time::Duration::days(30);
+	let start = start_time.map_or(oldest_start, |start_time| start_time.max(oldest_start));
 
 	let mut client_request = Uri::from_str(&format!(
 		"{}://{}/loki/api/v1/tail?{}",
@@ -106,7 +108,23 @@ pub async fn stream_runner_logs(
 		.body(GenericResponse(
 			upgrade
 				.on_upgrade(move |mut websocket| async move {
-					while let Some(data) = stream.next().await {
+					loop {
+						// Watch the browser as well as Loki. When the browser goes
+						// away, stop at once and drop Loki's tail, which otherwise
+						// holds one of the workspace's few tail slots until its next
+						// line or for up to an hour. Reading the browser side also
+						// lets its close frame be answered.
+						let data = tokio::select! {
+							data = stream.next() => data,
+							message = websocket.recv() => match message {
+								Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+								Some(Ok(_)) => continue,
+							},
+						};
+						let Some(data) = data else {
+							break;
+						};
+
 						let Ok(data) = data.inspect_err(|err| {
 							debug!("Failed to get data from Loki: {}", err);
 						}) else {

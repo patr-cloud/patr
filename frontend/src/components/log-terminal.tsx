@@ -114,6 +114,9 @@ const LogTerminal = (props: LogTerminalProps) => {
 		let ws: WebSocket;
 		let reconnectTimer: ReturnType<typeof setTimeout>;
 		let disposed = false;
+		// Sockets in a row that closed soon after opening, as one the server
+		// refuses does. Each waits twice as long before retrying, up to 30 s.
+		let failedAttempts = 0;
 
 		/** The stream URL, capped at as many past lines as the REST fetch takes. */
 		const streamUrl = (startTime?: string) => {
@@ -144,13 +147,20 @@ const LogTerminal = (props: LogTerminalProps) => {
 		const connect = () => {
 			const { url, seen } = tailStart();
 			ws = createWS(url);
+			let openedAt: number | undefined;
 
-			ws.addEventListener("open", () => setIsConnected(true));
+			ws.addEventListener("open", () => {
+				openedAt = Date.now();
+				setIsConnected(true);
+			});
 			ws.addEventListener("close", () => {
+				// A socket closed by cleanup can fire `close` after a newer one
+				// is already live. Cleanup has set the state itself.
+				if (disposed) return;
 				setIsConnected(false);
-				if (!disposed) {
-					reconnectTimer = setTimeout(connect, 500);
-				}
+				const stayedOpen = openedAt !== undefined && Date.now() - openedAt > 5_000;
+				failedAttempts = stayedOpen ? 0 : failedAttempts + 1;
+				reconnectTimer = setTimeout(connect, Math.min(500 * 2 ** failedAttempts, 30_000));
 			});
 
 			ws.addEventListener("message", (event) => {
