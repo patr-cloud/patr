@@ -81,10 +81,6 @@ pub async fn get_deployment_logs(
 			state.config.opentelemetry.logs.endpoint
 		))
 		.query(&[
-			("limit", limit.unwrap_or(100).to_string()),
-			("direction", "backward".to_string()),
-			("start", start.unix_timestamp_nanos().to_string()),
-			("end", end.unix_timestamp_nanos().to_string()),
 			(
 				"query",
 				format!(
@@ -101,6 +97,10 @@ pub async fn get_deployment_logs(
 						.unwrap_or_default()
 				),
 			),
+			("start", start.unix_timestamp_nanos().to_string()),
+			("end", end.unix_timestamp_nanos().to_string()),
+			("direction", "backward".to_string()),
+			("limit", limit.unwrap_or(100).to_string()),
 		])
 		.header(
 			HeaderName::from_static("x-scope-orgid"),

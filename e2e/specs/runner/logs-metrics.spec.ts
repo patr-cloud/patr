@@ -139,8 +139,10 @@ test.describe('runner > logs/metrics [UI]', () => {
 		await using user = await createUserWithWorkspace(api);
 		const runner = await createRunnerAPI(api, user, user.workspaceId);
 		await resetObservability(user.workspaceId);
+		// The Logs tab reads its lines from the live stream (Loki's tail), not
+		// the REST history endpoint, so seed the line as a tail frame.
 		await configureObservability(user.workspaceId, {
-			loki: { values: [['1700000000000000000', 'runner-log-ui-marker']] },
+			tail: [[['1700000000000000000', 'runner-log-ui-marker']]],
 		});
 		const context = await newContext(browser, user.clientIp);
 		await loginAs(context, user, { workspaceId: user.workspaceId });

@@ -1,7 +1,5 @@
-use std::{collections::BTreeMap, str::FromStr};
-
 use axum::{
-	http::{HeaderName, HeaderValue, StatusCode, Uri},
+	http::{HeaderName, HeaderValue, StatusCode},
 	response::IntoResponse,
 };
 use axum_typed_websockets::Message;
@@ -39,7 +37,7 @@ pub async fn stream_runner_logs(
 					workspace_id,
 					runner_id,
 				},
-				query: StreamRunnerLogsQueryProcessed { start_time },
+				query: StreamRunnerLogsQueryProcessed { start_time, limit },
 				headers:
 					StreamRunnerLogsRequestHeaders {
 						authorization: _,
@@ -58,40 +56,45 @@ pub async fn stream_runner_logs(
 
 	// Runner existence is already validated by ResourcePermissionAuthenticator
 
-	let mut client_request = Uri::from_str(&format!(
-		"{}://{}/loki/api/v1/tail?{}",
-		if state
-			.config
-			.opentelemetry
-			.logs
-			.endpoint
-			.starts_with("https")
-		{
-			"wss"
-		} else {
-			"ws"
-		},
-		state
-			.config
-			.opentelemetry
-			.logs
-			.endpoint
-			.trim_start_matches("http://")
-			.trim_start_matches("https://"),
-		serde_qs::to_string(&BTreeMap::from([
-			(
-				"start",
-				start_time
-					.unwrap_or_else(OffsetDateTime::now_utc)
-					.unix_timestamp_nanos()
-					.to_string(),
-			),
+	// Look back 30 days, like `get_deployment_logs`, and never further, even
+	// for a client's resume point: Loki rejects a tail spanning more than its
+	// `max_query_length` (30d1h by default), which would fail every reconnect.
+	let end = OffsetDateTime::now_utc();
+	let earliest = end - time::Duration::days(30);
+	let start = start_time.unwrap_or(earliest).max(earliest);
+
+	let mut client_request = reqwest::Url::parse_with_params(
+		&format!(
+			"{}://{}/loki/api/v1/tail",
+			if state
+				.config
+				.opentelemetry
+				.logs
+				.endpoint
+				.starts_with("https")
+			{
+				"wss"
+			} else {
+				"ws"
+			},
+			state
+				.config
+				.opentelemetry
+				.logs
+				.endpoint
+				.trim_start_matches("http://")
+				.trim_start_matches("https://"),
+		),
+		&[
 			(
 				"query",
 				format!("{{runner_id=\"{}\", source=\"runner\"}}", runner_id),
 			),
-		]))?
-	))?
+			("start", start.unix_timestamp_nanos().to_string()),
+			("limit", limit.unwrap_or(100).to_string()),
+		],
+	)?
+	.as_str()
 	.into_client_request()?;
 	client_request.headers_mut().insert(
 		HeaderName::from_static("x-scope-orgid"),
@@ -107,7 +110,23 @@ pub async fn stream_runner_logs(
 		.body(GenericResponse(
 			upgrade
 				.on_upgrade(move |mut websocket| async move {
-					while let Some(data) = stream.next().await {
+					loop {
+						// Watch the browser as well as Loki. When the browser goes
+						// away, stop at once and drop Loki's tail, which otherwise
+						// holds one of the workspace's few tail slots until its next
+						// line or for up to an hour. Reading the browser side also
+						// lets its close frame be answered.
+						let data = tokio::select! {
+							data = stream.next() => data,
+							message = websocket.recv() => match message {
+								Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+								Some(Ok(_)) => continue,
+							},
+						};
+						let Some(data) = data else {
+							break;
+						};
+
 						let Ok(data) = data.inspect_err(|err| {
 							debug!("Failed to get data from Loki: {}", err);
 						}) else {
@@ -126,7 +145,7 @@ pub async fn stream_runner_logs(
 							break;
 						};
 
-						let logs = message
+						let mut logs = message
 							.streams
 							.into_iter()
 							.flat_map(|stream| stream.values)
@@ -140,7 +159,9 @@ pub async fn stream_runner_logs(
 									.unwrap_or(OffsetDateTime::UNIX_EPOCH),
 								log,
 							})
-							.collect();
+							.collect::<Vec<_>>();
+
+						logs.sort_by_key(|log| log.timestamp);
 
 						let Ok(()) = websocket
 							.send(Message::Item(StreamRunnerLogsServerMsg::LogData { logs }))

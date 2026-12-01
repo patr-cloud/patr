@@ -1,7 +1,7 @@
 import { debounce } from "@solid-primitives/scheduled";
 import { createWS } from "@solid-primitives/websocket";
 import { FiDownload } from "solid-icons/fi";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { createQuery } from "@tanstack/solid-query";
 import { useToast } from "~/components";
@@ -19,13 +19,20 @@ interface LogTerminalProps {
 }
 
 interface LogEntry {
-	timestamp: Date | string;
+	/**
+	 * As the API sends it (`2026-11-27 10:00:00.123 +00:00:00`), and the only
+	 * form it reads back, so it's passed through untouched.
+	 */
+	timestamp: string;
 	log: string;
 }
 
 interface LogsResponse {
 	logs: LogEntry[];
 }
+
+/** Identity of a log line, used to drop entries we already hold. */
+const entryKey = (entry: LogEntry) => `${entry.timestamp}|${entry.log}`;
 
 /** Debounce a value by `ms` milliseconds */
 const useDebounce = (value: () => string, ms: number) => {
@@ -47,16 +54,18 @@ const LogTerminal = (props: LogTerminalProps) => {
 	const [isLoadingMore, setIsLoadingMore] = createSignal(false);
 	const [hasMoreLogs, setHasMoreLogs] = createSignal(true);
 	const [isConnected, setIsConnected] = createSignal(false);
-	const isSearching = () => debouncedSearch().length > 0;
+	// A memo so typing within a search doesn't count as a change of mode.
+	const isSearching = createMemo(() => debouncedSearch().length > 0);
 
-	// --- REST fetch ---
-	const initialLogsQuery = createQuery<LogsResponse>(() => {
+	// The server filters history by the search term
+	// over REST, so that's fetched here, and the socket resumes after it.
+	const searchLogsQuery = createQuery<LogsResponse>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const search = debouncedSearch();
 		return {
 			queryKey: logKeys.initial(wsId ?? "", props.restUrl, search),
-			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
+			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && search.length > 0,
 			meta: { errorMessage: "Failed to fetch logs" },
 			queryFn: async () => {
 				const params = new URLSearchParams();
@@ -76,38 +85,82 @@ const LogTerminal = (props: LogTerminalProps) => {
 		};
 	});
 
-	// When REST data arrives, reset the log store
-	createEffect(
-		on(
-			() => initialLogsQuery.data,
-			(data) => {
-				if (data?.logs) {
-					setLogs(data.logs);
-					setHasMoreLogs(data.logs.length >= 100);
-					queueMicrotask(scrollToBottom);
-				} else {
-					setLogs([]);
-					setHasMoreLogs(false);
-				}
-			}
-		)
-	);
+	// In search mode, the store holds the search results. A new term clears
+	// it (its query has no data yet) until the results arrive.
+	createEffect(() => {
+		if (!isSearching()) return;
+		const results = searchLogsQuery.data?.logs ?? [];
+		setLogs(results);
+		setHasMoreLogs(results.length >= 100);
+		queueMicrotask(scrollToBottom);
+	});
 
 	// --- WebSocket ---
 	createEffect(() => {
+		// Re-runs, and so reconnects, when the URL or the mode changes.
+		const wsUrl = props.wsUrl;
+
+		if (isSearching()) {
+			// Resume after the search results, so wait for them to land first.
+			// Without them, the stream would open with the last 100 lines and
+			// repeat results we're about to show.
+			if (searchLogsQuery.data === undefined && !searchLogsQuery.isError) return;
+		} else {
+			// Entering the live view starts it afresh; the socket fills it.
+			setLogs([]);
+			setHasMoreLogs(true);
+		}
+
 		let ws: WebSocket;
 		let reconnectTimer: ReturnType<typeof setTimeout>;
 		let disposed = false;
+		// Sockets in a row that closed soon after opening, as one the server
+		// refuses does. Each waits twice as long before retrying, up to 30 s.
+		let failedAttempts = 0;
+
+		/** The stream URL, capped at as many past lines as the REST fetch takes. */
+		const streamUrl = (startTime?: string) => {
+			const params = new URLSearchParams({ limit: "100" });
+			if (startTime) params.set("startTime", startTime);
+			return `${wsUrl}?${params.toString()}`;
+		};
+
+		/**
+		 * Where to start the tail. With nothing on screen, no `startTime`: the
+		 * server opens with the newest 100 lines on record. Otherwise resume
+		 * from the newest line we hold (a reconnect, or after search results),
+		 * remembering the lines at that timestamp because Loki replays `start`
+		 * inclusively.
+		 */
+		const tailStart = () =>
+			untrack(() => {
+				const seen = new Set<string>();
+				const newest = logs[logs.length - 1];
+				if (!newest) return { url: streamUrl(), seen };
+
+				for (let i = logs.length - 1; i >= 0 && logs[i].timestamp === newest.timestamp; i--) {
+					seen.add(entryKey(logs[i]));
+				}
+				return { url: streamUrl(newest.timestamp), seen };
+			});
 
 		const connect = () => {
-			ws = createWS(props.wsUrl);
+			const { url, seen } = tailStart();
+			ws = createWS(url);
+			let openedAt: number | undefined;
 
-			ws.addEventListener("open", () => setIsConnected(true));
+			ws.addEventListener("open", () => {
+				openedAt = Date.now();
+				setIsConnected(true);
+			});
 			ws.addEventListener("close", () => {
+				// A socket closed by cleanup can fire `close` after a newer one
+				// is already live. Cleanup has set the state itself.
+				if (disposed) return;
 				setIsConnected(false);
-				if (!disposed) {
-					reconnectTimer = setTimeout(connect, 500);
-				}
+				const stayedOpen = openedAt !== undefined && Date.now() - openedAt > 5_000;
+				failedAttempts = stayedOpen ? 0 : failedAttempts + 1;
+				reconnectTimer = setTimeout(connect, Math.min(500 * 2 ** failedAttempts, 30_000));
 			});
 
 			ws.addEventListener("message", (event) => {
@@ -115,19 +168,22 @@ const LogTerminal = (props: LogTerminalProps) => {
 					const message = JSON.parse(event.data);
 					if (message?.type !== "LogData") return;
 					const entries: LogEntry[] = message.logs ?? [];
+					const search = debouncedSearch().toLowerCase();
+					const fresh = entries.filter(
+						(entry) =>
+							!seen.has(entryKey(entry)) && (!isSearching() || entry.log.toLowerCase().includes(search))
+					);
+					if (fresh.length === 0) return;
 
-					for (const logEntry of entries) {
-						if (isSearching() && !logEntry.log.toLowerCase().includes(debouncedSearch().toLowerCase())) {
-							continue;
-						}
-						setLogs(
-							produce((prev) => {
-								prev.push(logEntry);
-							})
-						);
-					}
+					// The API sends each message in time order, so lines append.
+					const wasAtBottom = isAtBottom();
+					setLogs(
+						produce((prev) => {
+							prev.push(...fresh);
+						})
+					);
 
-					if (isAtBottom()) {
+					if (wasAtBottom) {
 						queueMicrotask(scrollToBottom);
 					}
 				} catch {
@@ -151,14 +207,9 @@ const LogTerminal = (props: LogTerminalProps) => {
 		if (isLoadingMore() || !hasMoreLogs() || logs.length === 0) return;
 		setIsLoadingMore(true);
 
-		const oldestLog = logs[0];
 		const params = new URLSearchParams();
 		params.set("limit", "100");
-		if (typeof oldestLog.timestamp === "string") {
-			params.set("endTime", oldestLog.timestamp);
-		} else {
-			params.set("endTime", oldestLog.timestamp.toISOString());
-		}
+		params.set("endTime", logs[0].timestamp);
 		if (debouncedSearch()) {
 			params.set("search", debouncedSearch());
 		}
@@ -183,12 +234,11 @@ const LogTerminal = (props: LogTerminalProps) => {
 		// shave sub-millisecond precision, so the API may return entries we
 		// already have. Dedupe against the existing oldest slice before
 		// prepending — if nothing is new, stop paging.
-		const tsKey = (t: Date | string) => (typeof t === "string" ? t : t.toISOString());
 		const existingKeys = new Set<string>();
 		for (let i = 0; i < Math.min(logs.length, 200); i++) {
-			existingKeys.add(`${tsKey(logs[i].timestamp)}|${logs[i].log}`);
+			existingKeys.add(entryKey(logs[i]));
 		}
-		const newOlderLogs = olderLogs.filter((entry) => !existingKeys.has(`${tsKey(entry.timestamp)}|${entry.log}`));
+		const newOlderLogs = olderLogs.filter((entry) => !existingKeys.has(entryKey(entry)));
 
 		if (newOlderLogs.length === 0) {
 			setHasMoreLogs(false);
@@ -237,12 +287,7 @@ const LogTerminal = (props: LogTerminalProps) => {
 
 	const downloadLogs = () => {
 		if (logs.length === 0) return;
-		const content = logs
-			.map((entry) => {
-				const ts = typeof entry.timestamp === "string" ? entry.timestamp : entry.timestamp.toISOString();
-				return `${ts}\t${entry.log}`;
-			})
-			.join("\n");
+		const content = logs.map((entry) => `${entry.timestamp}\t${entry.log}`).join("\n");
 		const blob = new Blob([content], { type: "text/plain" });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
@@ -351,12 +396,19 @@ const LogTerminal = (props: LogTerminalProps) => {
 					fallback={
 						<div class="flex flex-col items-center justify-center h-32 gap-xs">
 							<Show
-								when={isSearching()}
-								fallback={<span class="text-xs text-grey/40">No log entries</span>}
+								when={isSearching() ? !searchLogsQuery.isLoading : isConnected()}
+								fallback={
+									<div class="w-3.5 h-3.5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+								}
 							>
-								<span class="text-xs text-grey/40">
-									No logs matching &lsquo;{debouncedSearch()}&rsquo;
-								</span>
+								<Show
+									when={isSearching()}
+									fallback={<span class="text-xs text-grey/40">Waiting for log entries&hellip;</span>}
+								>
+									<span class="text-xs text-grey/40">
+										No logs matching &lsquo;{debouncedSearch()}&rsquo;
+									</span>
+								</Show>
 							</Show>
 						</div>
 					}
