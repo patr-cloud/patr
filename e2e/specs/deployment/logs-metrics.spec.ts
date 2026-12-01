@@ -210,8 +210,10 @@ test.describe('deployment > logs/metrics [UI]', () => {
 	test('the Logs tab renders seeded log lines', async ({ browser, api }) => {
 		const { user, dep } = await setup(api);
 		await resetObservability(user.workspaceId);
+		// The Logs tab reads its lines from the live stream (Loki's tail), not
+		// the REST history endpoint, so seed the line as a tail frame.
 		await configureObservability(user.workspaceId, {
-			loki: { values: [['1700000000000000000', 'deployment-log-ui-marker']] },
+			tail: [[['1700000000000000000', 'deployment-log-ui-marker']]],
 		});
 		const context = await newContext(browser, user.clientIp);
 		await loginAs(context, user, { workspaceId: user.workspaceId });
