@@ -46,7 +46,8 @@ pub(crate) async fn upsert(
 				name,
 				registry,
 				image_tag,
-				status: _,       // TODO handle paused deployments
+				status: _, // TODO handle paused deployments
+				should_run: _,
 				machine_type: _, // TODO
 				runner: _,
 				current_live_digest,
@@ -660,7 +661,7 @@ pub(crate) async fn delete(runner: &DockerRunner, id: Uuid) -> Result<(), Runner
 pub(crate) async fn get_status(
 	DockerRunner { docker, .. }: &DockerRunner,
 	deployment_id: Uuid,
-) -> Result<DeploymentStatus, RunnerError> {
+) -> Result<LocalDeploymentStatus, RunnerError> {
 	let status = docker
 		.list_services(Some(ListServicesOptions {
 			filters: Some(HashMap::from([(
@@ -678,17 +679,17 @@ pub(crate) async fn get_status(
 			// deploying. If they are equal and greater than zero, consider it running.
 			if let (Some(running), Some(desired)) = (status.running_tasks, status.desired_tasks) {
 				if running == desired {
-					DeploymentStatus::Running
+					LocalDeploymentStatus::Running
 				} else if running < desired {
-					DeploymentStatus::Deploying
+					LocalDeploymentStatus::Deploying
 				} else {
-					DeploymentStatus::Stopped
+					LocalDeploymentStatus::Stopped
 				}
 			} else {
-				DeploymentStatus::Stopped
+				LocalDeploymentStatus::Stopped
 			}
 		})
-		.unwrap_or(DeploymentStatus::Stopped);
+		.unwrap_or(LocalDeploymentStatus::Stopped);
 
 	Ok(status)
 }

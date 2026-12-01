@@ -85,7 +85,8 @@ fn test_deployment(runner_id: Uuid) -> (Uuid, Deployment, DeploymentRunningDetai
 			image_name: "nginx".to_string(),
 		},
 		image_tag: "latest".to_string(),
-		status: DeploymentStatus::Deploying,
+		status: DeploymentStatus::Observed(ObservedDeploymentStatus::Deploying),
+		should_run: true,
 		runner: runner_id,
 		current_live_digest: None,
 		machine_type: Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap(),
@@ -127,7 +128,7 @@ async fn deployment_created_via_ws_triggers_upsert() {
 
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment),
 			running_details: details,
 		},
@@ -148,7 +149,7 @@ async fn deployment_deleted_via_ws_triggers_delete() {
 
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment),
 			running_details: details,
 		},
@@ -165,7 +166,7 @@ async fn deployment_deleted_via_ws_triggers_delete() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(dep_id, DeploymentStatus::Running);
+		.insert(dep_id, LocalDeploymentStatus::Running);
 
 	server_state.send_to_runner(
 		runner_id,
@@ -188,7 +189,7 @@ async fn deployment_updated_via_ws_triggers_upsert() {
 	// Create first.
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment.clone()),
 			running_details: details.clone(),
 		},
@@ -233,11 +234,11 @@ async fn status_change_flows_upstream_via_ws() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(dep_id, DeploymentStatus::Running);
+		.insert(dep_id, LocalDeploymentStatus::Running);
 
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment),
 			running_details: details,
 		},
@@ -253,7 +254,7 @@ async fn status_change_flows_upstream_via_ws() {
 					m,
 					StreamRunnerDataForWorkspaceClientMsg::DeploymentStatusUpdated {
 						id,
-						status: DeploymentStatus::Running,
+						status: ObservedDeploymentStatus::Running,
 					} if *id == dep_id
 				)
 			})
@@ -322,7 +323,7 @@ async fn secret_updated_via_ws_reapplies_deployment() {
 	] {
 		server_state.send_to_runner(
 			runner_id,
-			&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+			&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 				deployment: WithId::new(id, deployment),
 				running_details: details,
 			},
@@ -341,8 +342,8 @@ async fn secret_updated_via_ws_reapplies_deployment() {
 
 	// Report both as running so the status poll doesn't re-apply them.
 	mock_state.statuses.lock().unwrap().extend([
-		(dep_id, DeploymentStatus::Running),
-		(other_id, DeploymentStatus::Running),
+		(dep_id, LocalDeploymentStatus::Running),
+		(other_id, LocalDeploymentStatus::Running),
 	]);
 	mock_state.calls.lock().unwrap().clear();
 	server_state.send_to_runner(
@@ -375,7 +376,7 @@ async fn full_resync_reapplies_deployment_after_missed_rotation() {
 
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment.clone()),
 			running_details: details.clone(),
 		},
@@ -393,7 +394,7 @@ async fn full_resync_reapplies_deployment_after_missed_rotation() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(dep_id, DeploymentStatus::Running);
+		.insert(dep_id, LocalDeploymentStatus::Running);
 
 	// The secret rotates upstream without a `SecretUpdated` reaching the
 	// runner. The next full resync (30s in debug mode) should notice the new
@@ -435,11 +436,11 @@ async fn stopped_deployment_is_not_started_by_rotation() {
 	let (server_state, mock_state, _db, _ws_id, runner_id, _tmp) = setup_managed().await;
 	let secret_id = Uuid::new_v4();
 	let (dep_id, mut deployment, details) = test_deployment_with_secret(runner_id, secret_id);
-	deployment.status = DeploymentStatus::Stopped;
+	deployment.should_run = false;
 
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment),
 			running_details: details,
 		},
@@ -471,7 +472,7 @@ async fn rejected_token_keeps_retrying_without_touching_deployments() {
 	server_state.add_deployment(WithId::new(dep_id, deployment.clone()), details.clone());
 	server_state.send_to_runner(
 		runner_id,
-		&StreamRunnerDataForWorkspaceServerMsg::DeploymentCreated {
+		&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
 			deployment: WithId::new(dep_id, deployment),
 			running_details: details,
 		},
@@ -489,7 +490,7 @@ async fn rejected_token_keeps_retrying_without_touching_deployments() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(dep_id, DeploymentStatus::Running);
+		.insert(dep_id, LocalDeploymentStatus::Running);
 	mock_state.calls.lock().unwrap().clear();
 	let actor_id = ractor::registry::where_is(format!("deployment-{dep_id}"))
 		.expect("deployment actor should be running")
