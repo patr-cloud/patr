@@ -34,7 +34,7 @@ pub mod prelude {
 
 	pub use crate::{
 		error::RunnerError,
-		executor::RunnerExecutor,
+		executor::{LocalDeploymentStatus, RunnerExecutor},
 		runner::Runner,
 		utils::{client, config::*, constants, secrets},
 	};

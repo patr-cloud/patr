@@ -49,7 +49,7 @@ pub enum WebSocketMessage {
 		/// The UUID of the resource whose status changed.
 		resource_id: Uuid,
 		/// The new status to report upstream.
-		status: DeploymentStatus,
+		status: LocalDeploymentStatus,
 	},
 	/// Attempt to (re)connect to the upstream WebSocket.
 	Connect,
@@ -170,10 +170,12 @@ where
 				resource_id,
 				status,
 			} => {
-				if let Some(sink) = &mut state.ws_sink {
+				if let Some(sink) = &mut state.ws_sink &&
+					let Some(observed) = status.observed()
+				{
 					let msg = StreamRunnerDataForWorkspaceClientMsg::DeploymentStatusUpdated {
 						id: resource_id,
-						status,
+						status: observed,
 					};
 					if sink.send(msg).await.is_err() {
 						// Sink errored — connection is dead. Drop it, requeue
@@ -396,10 +398,6 @@ where
 	} = state.config.clone();
 
 	match msg {
-		DeploymentCreated {
-			deployment,
-			running_details,
-		} |
 		DeploymentUpdated {
 			deployment,
 			running_details,
@@ -431,7 +429,7 @@ where
 					resource_type: ResourceType::Deployment,
 				});
 		}
-		ManagedUrlCreated { managed_url } | ManagedUrlUpdated { managed_url } => {
+		ManagedUrlUpdated { managed_url } => {
 			let ManagedUrlType::ProxyDeployment {
 				deployment_id,
 				port,

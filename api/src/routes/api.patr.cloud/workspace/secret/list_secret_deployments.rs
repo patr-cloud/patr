@@ -63,7 +63,12 @@ pub async fn list_secret_deployments(
 		SELECT
 			deployment.id,
 			deployment.name AS "name: String",
-			deployment.status,
+			RESOLVE_DEPLOYMENT_STATUS(
+				deployment.should_run,
+				deployment.observed_status,
+				runner.is_connected,
+				runner.last_seen
+			) AS "status!",
 			ARRAY_AGG(
 				deployment_environment_variable.name
 				ORDER BY deployment_environment_variable.name
@@ -76,6 +81,10 @@ pub async fn list_secret_deployments(
 		ON
 			deployment.id = deployment_environment_variable.deployment_id
 		INNER JOIN
+			runner
+		ON
+			runner.id = deployment.runner
+		INNER JOIN
 			RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($3, $4) AS resource
 		ON
 			deployment.id = resource.id
@@ -85,10 +94,16 @@ pub async fn list_secret_deployments(
 			($5::TEXT IS NULL OR deployment.name ILIKE '%' || $5 || '%') AND
 			(
 				$6::DEPLOYMENT_STATUS[] IS NULL OR
-				deployment.status = ANY($6)
+				RESOLVE_DEPLOYMENT_STATUS(
+					deployment.should_run,
+					deployment.observed_status,
+					runner.is_connected,
+					runner.last_seen
+				) = ANY($6)
 			)
 		GROUP BY
-			deployment.id
+			deployment.id,
+			runner.id
 		ORDER BY
 			deployment.name
 		LIMIT $7

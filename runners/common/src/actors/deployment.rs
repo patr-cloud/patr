@@ -66,7 +66,7 @@ pub struct DeploymentActorState<E: RunnerExecutor> {
 	pub last_applied_secrets: BTreeMap<Uuid, OffsetDateTime>,
 	/// Last status reported to the supervisor. Only sends
 	/// `ResourceStatusChanged` when the status actually changes.
-	pub last_reported_status: Option<DeploymentStatus>,
+	pub last_reported_status: Option<LocalDeploymentStatus>,
 }
 
 /// Actor responsible for managing the full lifecycle of a single deployment.
@@ -158,9 +158,9 @@ where
 				// Check if the deployment is actually running before trying to
 				// delete it.
 				if let Ok(
-					DeploymentStatus::Running |
-					DeploymentStatus::Deploying |
-					DeploymentStatus::Errored,
+					LocalDeploymentStatus::Running |
+					LocalDeploymentStatus::Deploying |
+					LocalDeploymentStatus::Errored,
 				) = state
 					.executor
 					.get_deployment_status(state.deployment_id)
@@ -215,7 +215,7 @@ where
 
 	// A stopped deployment has nothing to apply a config to — the status poll
 	// keeps it down, and starting it applies the latest config then.
-	if desired_deployment.status == DeploymentStatus::Stopped {
+	if !desired_deployment.should_run {
 		trace!("ConfigUpdated for a stopped deployment, skipping");
 		return Ok(());
 	}
@@ -233,14 +233,14 @@ where
 			.as_ref()
 			.is_none_or(|(applied_dep, applied_details)| {
 				let mut desired_cmp = desired_deployment.clone();
-				let mut applied_cmp = applied_dep.clone();
+				let applied_cmp = applied_dep.clone();
 
 				// Make the status the same so that it doesn't affect the equality check.
 				// We are only checking if the config changed, not the status. Status is managed
 				// by the executor and can change without a config change, so we ignore it in
 				// the comparison.
-				desired_cmp.status = DeploymentStatus::Running;
-				applied_cmp.status = DeploymentStatus::Running;
+				desired_cmp.status = applied_cmp.status;
+				desired_cmp.should_run = applied_cmp.should_run;
 
 				desired_cmp != applied_cmp || *applied_details != desired_details
 			});
@@ -267,7 +267,7 @@ where
 				ResourceSupervisorMessage::ResourceStatusChanged {
 					resource_id: deployment_id,
 					resource_type: models::rbac::ResourceType::Deployment,
-					status: DeploymentStatus::Errored,
+					status: LocalDeploymentStatus::Errored,
 				},
 			);
 			return Err(err.into());
@@ -286,7 +286,7 @@ where
 async fn handle_status_reconciliation<E>(
 	myself: &ActorRef<DeploymentMessage>,
 	state: &mut DeploymentActorState<E>,
-	running_status: DeploymentStatus,
+	running_status: LocalDeploymentStatus,
 ) -> Result<(), ActorProcessingErr>
 where
 	E: RunnerExecutor + Send + Sync + 'static,
@@ -325,15 +325,15 @@ where
 
 	match (running_status, desired_status) {
 		// Statuses match — nothing to do.
-		(DeploymentStatus::Deploying, DeploymentStatus::Deploying) |
-		(DeploymentStatus::Errored, DeploymentStatus::Errored) |
-		(DeploymentStatus::Running, DeploymentStatus::Running) |
-		(DeploymentStatus::Stopped, DeploymentStatus::Stopped) |
-		(DeploymentStatus::Unreachable, DeploymentStatus::Unreachable) => {}
+		(LocalDeploymentStatus::Deploying, LocalDeploymentStatus::Deploying) |
+		(LocalDeploymentStatus::Errored, LocalDeploymentStatus::Errored) |
+		(LocalDeploymentStatus::Running, LocalDeploymentStatus::Running) |
+		(LocalDeploymentStatus::Stopped, LocalDeploymentStatus::Stopped) |
+		(LocalDeploymentStatus::Unreachable, LocalDeploymentStatus::Unreachable) => {}
 
 		// DB says unreachable but deployment is something else — update DB
 		// to reflect reality.
-		(running_status, DeploymentStatus::Unreachable) => {
+		(running_status, LocalDeploymentStatus::Unreachable) => {
 			info!(
 				%deployment_id,
 				%running_status,
@@ -360,11 +360,17 @@ where
 		}
 
 		// Running status diverges from desired — update DB to match reality.
-		(DeploymentStatus::Unreachable, _) |
-		(DeploymentStatus::Errored, DeploymentStatus::Deploying) |
-		(DeploymentStatus::Deploying, DeploymentStatus::Errored) |
-		(DeploymentStatus::Deploying | DeploymentStatus::Errored, DeploymentStatus::Running) |
-		(DeploymentStatus::Running, DeploymentStatus::Deploying | DeploymentStatus::Errored) => {
+		(LocalDeploymentStatus::Unreachable, _) |
+		(LocalDeploymentStatus::Errored, LocalDeploymentStatus::Deploying) |
+		(LocalDeploymentStatus::Deploying, LocalDeploymentStatus::Errored) |
+		(
+			LocalDeploymentStatus::Deploying | LocalDeploymentStatus::Errored,
+			LocalDeploymentStatus::Running,
+		) |
+		(
+			LocalDeploymentStatus::Running,
+			LocalDeploymentStatus::Deploying | LocalDeploymentStatus::Errored,
+		) => {
 			info!(
 				%deployment_id,
 				%running_status,
@@ -391,16 +397,21 @@ where
 
 		// DB says stopped but deployment is running/deploying/errored — stop it.
 		(
-			DeploymentStatus::Deploying | DeploymentStatus::Running | DeploymentStatus::Errored,
-			DeploymentStatus::Stopped,
+			LocalDeploymentStatus::Deploying |
+			LocalDeploymentStatus::Running |
+			LocalDeploymentStatus::Errored,
+			LocalDeploymentStatus::Stopped,
 		) => {
 			info!("DB says stopped, stopping deployment");
 			state.executor.stop_deployment(deployment_id).await?;
 		}
 
 		// Deployment is stopped but DB says it should be running — start it.
-		(DeploymentStatus::Stopped, DeploymentStatus::Deploying | DeploymentStatus::Running) |
-		(DeploymentStatus::Stopped, DeploymentStatus::Errored) => {
+		(
+			LocalDeploymentStatus::Stopped,
+			LocalDeploymentStatus::Deploying | LocalDeploymentStatus::Running,
+		) |
+		(LocalDeploymentStatus::Stopped, LocalDeploymentStatus::Errored) => {
 			info!("Deployment stopped but should be running, upserting");
 
 			let (deployment, running_details) =
@@ -420,7 +431,7 @@ where
 					ResourceSupervisorMessage::ResourceStatusChanged {
 						resource_id: deployment_id,
 						resource_type: models::rbac::ResourceType::Deployment,
-						status: DeploymentStatus::Errored,
+						status: LocalDeploymentStatus::Errored,
 					},
 				);
 				return Err(err.into());
@@ -437,7 +448,7 @@ where
 /// status actually changed since the last report.
 fn report_status_if_changed<E: RunnerExecutor>(
 	state: &mut DeploymentActorState<E>,
-	status: DeploymentStatus,
+	status: LocalDeploymentStatus,
 ) {
 	if state.last_reported_status.as_ref() != Some(&status) {
 		state.last_reported_status = Some(status);
@@ -460,7 +471,7 @@ fn report_status_if_changed<E: RunnerExecutor>(
 async fn get_local_deployment_status(
 	database: &sqlx::Pool<DatabaseType>,
 	deployment_id: Uuid,
-) -> Result<DeploymentStatus, RunnerError> {
+) -> Result<LocalDeploymentStatus, RunnerError> {
 	query!(
 		r#"
 		SELECT
@@ -685,7 +696,8 @@ async fn get_local_deployment_info(
 		Deployment {
 			name,
 			image_tag,
-			status,
+			status: status.into(),
+			should_run: status != LocalDeploymentStatus::Stopped,
 			registry,
 			// Dummy runner ID — the runner isn't stored in the local database
 			runner: Uuid::nil(),
