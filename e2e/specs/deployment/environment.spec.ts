@@ -21,6 +21,15 @@ import {
 	envSecretHint,
 	envSecretPicker,
 	valueTypeToggle,
+	envFileEditorHeading,
+	envFileEditorLines,
+	openEnvFileEditor,
+	replaceEnvFileText,
+	envFileSaveButton,
+	envFileDiscardButton,
+	uploadEnvFile,
+	openFileInEnvEditor,
+	envFileSuggestions,
 } from '@/helpers/ui/deployment';
 
 // Environment variables live on the deployment's "Configuration" tab. The API
@@ -377,6 +386,477 @@ test.describe('deployment > environment [UI]', () => {
 				timeout: 15_000,
 			});
 			await expect(page.locator('input[name="deployment-config-filename"]')).toHaveCount(0);
+		} finally {
+			await context.close();
+		}
+	});
+});
+
+// "Edit as a file" opens the variables as one .env file in Monaco. Unlike the
+// upload, saving replaces them, so a removed line is a removed variable. A
+// secret-backed one is KEY=<secret:ID>, and typing that points a key at it.
+test.describe('deployment > environment > edit as a file [UI]', () => {
+	// A deployment with one plain variable and one backed by a secret.
+	async function setupWithSecretVar(api: import('@/prelude').ApiClient) {
+		const user = await createUserWithWorkspace(api);
+		const secretName = randomSecretName();
+		const secret = await createSecretAPI(
+			api,
+			user,
+			user.workspaceId,
+			secretName,
+			'stored-value',
+		);
+		const runner = await createRunnerAPI(api, user, user.workspaceId);
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		const dep = await createDeploymentAPI(api, user, user.workspaceId, {
+			repositoryId: repo.id,
+			runnerId: runner.id,
+			environmentVariables: { LOG_LEVEL: 'info', API_TOKEN: { fromSecret: secret.id } },
+		});
+		return { user, dep, secretId: secret.id, secretName };
+	}
+
+	test('saving replaces the variables, removed ones included', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, {
+			environmentVariables: { LOG_LEVEL: 'info', OLD_FLAG: 'on' },
+		});
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await expect(envFileEditorLines(page)).toContainText('OLD_FLAG=on');
+			// Two variables, then an empty line to type the next one on.
+			await expect(page.locator('.monaco-editor .line-numbers')).toHaveCount(3);
+
+			await replaceEnvFileText(page, 'LOG_LEVEL=debug\nGREETING="hello world"\n');
+			await envFileSaveButton(page).click();
+			await expect(envFileEditorHeading(page)).toHaveCount(0);
+
+			// Saving only changes the draft; Update sends it.
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'debug',
+				GREETING: 'hello world',
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	// A secret-backed variable shows as KEY=<secret:name>, marked in the editor,
+	// and reads back as the same secret.
+	test('a secret-backed variable shows as a reference and is kept', async ({ browser, api }) => {
+		const { user, dep, secretId, secretName } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await expect(envFileEditorLines(page)).toContainText(
+				`API_TOKEN=<secret:${secretName}>`,
+			);
+			// The tint is drawn per row, so a wrapped line has several; the key icon is once per line.
+			await expect(page.locator('.monaco-editor .env-secret-line').first()).toBeVisible();
+			await expect(page.locator('.monaco-editor .env-secret-glyph')).toHaveCount(1);
+
+			await replaceEnvFileText(page, `LOG_LEVEL=debug\nAPI_TOKEN=<secret:${secretName}>`);
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'debug',
+				API_TOKEN: { fromSecret: secretId },
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('giving a secret-backed key a value makes it plain', async ({ browser, api }) => {
+		const { user, dep } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, 'LOG_LEVEL=info\nAPI_TOKEN=plaintext');
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'info',
+				API_TOKEN: 'plaintext',
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('removing a secret-backed line removes the variable', async ({ browser, api }) => {
+		const { user, dep } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, 'LOG_LEVEL=info');
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({ LOG_LEVEL: 'info' });
+		} finally {
+			await context.close();
+		}
+	});
+
+	// Typing a reference points any key at that secret, hyphenated id or not.
+	test('a <secret:ID> value points the key at that secret', async ({ browser, api }) => {
+		const { user, dep, secretId } = await setupWithSecretVar(api);
+		const hyphenated = secretId.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, `LOG_LEVEL=info\nDB_PASS=<secret:${hyphenated}>`);
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'info',
+				DB_PASS: { fromSecret: secretId },
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	// Names are unique per workspace regardless of case, so case doesn't matter.
+	test('a <secret:name> value points the key at that secret', async ({ browser, api }) => {
+		const { user, dep, secretId, secretName } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(
+				page,
+				`LOG_LEVEL=info\nDB_PASS=<secret:${secretName.toLowerCase()}>`,
+			);
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'info',
+				DB_PASS: { fromSecret: secretId },
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('a reference to an unknown secret blocks saving', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(
+				page,
+				`DB_PASS=<secret:${'0'.repeat(32)}>\nAPI_KEY=<secret:no-such-secret>`,
+			);
+
+			await expect(
+				page.getByText('Line 1: No secret with this id in the workspace', { exact: true }),
+			).toBeVisible();
+			await expect(
+				page.getByText('Line 2: No secret named "no-such-secret" in the workspace', {
+					exact: true,
+				}),
+			).toBeVisible();
+			await expect(envFileSaveButton(page)).toBeDisabled();
+		} finally {
+			await context.close();
+		}
+	});
+
+	// An upload opens in the editor merged into the variables, so saving adds
+	// the file's variables to the rest rather than replacing them.
+	test('an upload opens merged into the variables', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, {
+			environmentVariables: { LOG_LEVEL: 'info', KEEP: 'me' },
+		});
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await uploadEnvFile(page, 'LOG_LEVEL=debug\nNEW_ONE=yes\n');
+			await expect(envFileEditorLines(page)).toContainText('LOG_LEVEL=debug');
+			await expect(envFileEditorLines(page)).toContainText('KEEP=me');
+			await expect(envFileEditorLines(page)).toContainText('NEW_ONE=yes');
+
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'debug',
+				KEEP: 'me',
+				NEW_ONE: 'yes',
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	// The upload goes through the editor's parser, so a reference in it is one.
+	test('an uploaded <secret:name> is saved as a secret reference', async ({ browser, api }) => {
+		const { user, dep, secretId, secretName } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await uploadEnvFile(page, `DB_PASS=<secret:${secretName}>\n`);
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'info',
+				API_TOKEN: { fromSecret: secretId },
+				DB_PASS: { fromSecret: secretId },
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('opening a file replaces the text, and undo brings it back', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await openFileInEnvEditor(page, 'ONLY=this\n');
+			await expect(envFileEditorLines(page)).toContainText('ONLY=this');
+			await expect(envFileEditorLines(page)).not.toContainText('LOG_LEVEL');
+
+			await page.keyboard.press('ControlOrMeta+Z');
+			await expect(envFileEditorLines(page)).toContainText('LOG_LEVEL=info');
+			await expect(envFileEditorLines(page)).not.toContainText('ONLY=this');
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('a file over 1 MB is refused', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await openFileInEnvEditor(page, Buffer.alloc(1024 * 1024 + 1, 'a'));
+			await expectToast(page, /larger than 1 MB/);
+			await expect(envFileEditorLines(page)).toContainText('LOG_LEVEL=info');
+		} finally {
+			await context.close();
+		}
+	});
+
+	// The editor takes focus on its empty last line, so typing adds a variable.
+	test('the editor has focus when it opens', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await page.keyboard.insertText('TYPED=yes');
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({ LOG_LEVEL: 'info', TYPED: 'yes' });
+		} finally {
+			await context.close();
+		}
+	});
+
+	// A key removed from the file is offered back while typing at a line's start.
+	test('typing a key suggests the deployment keys not in the file', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, '');
+			await page.keyboard.type('LOG');
+			await expect(envFileSuggestions(page)).toHaveCount(1);
+			await expect(envFileSuggestions(page).first()).toContainText('LOG_LEVEL');
+
+			// Picking it inserts `LOG_LEVEL=`, ready for the value.
+			await page.keyboard.press('Enter');
+			await page.keyboard.type('debug');
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({ LOG_LEVEL: 'debug' });
+		} finally {
+			await context.close();
+		}
+	});
+
+	// Typing `<` after `=` lists the workspace's secrets, filtered as you type.
+	test('typing < in a value suggests secrets', async ({ browser, api }) => {
+		const { user, dep, secretId, secretName } = await setupWithSecretVar(api);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await page.keyboard.type('DB_PASS=<');
+			await expect(envFileSuggestions(page).first()).toContainText(secretName);
+
+			await page.keyboard.type(secretName.slice(0, 6).toLowerCase());
+			await page.keyboard.press('Enter');
+			await expect(envFileEditorLines(page)).toContainText(`DB_PASS=<secret:${secretName}>`);
+
+			await envFileSaveButton(page).click();
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+
+			const info = await getDeploymentInfoAPI(api, user, user.workspaceId, dep.id);
+			expect(info.environmentVariables).toEqual({
+				LOG_LEVEL: 'info',
+				API_TOKEN: { fromSecret: secretId },
+				DB_PASS: { fromSecret: secretId },
+			});
+		} finally {
+			await context.close();
+		}
+	});
+
+	// A long value wraps instead of running off the side: more rows than lines.
+	test('long lines wrap', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, {
+			environmentVariables: { LONG_VALUE: 'abcdefghij'.repeat(40) },
+		});
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			// The variable and the trailing empty line.
+			await expect(page.locator('.monaco-editor .line-numbers')).toHaveCount(2);
+			expect(await page.locator('.monaco-editor .view-line').count()).toBeGreaterThan(2);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('a malformed line blocks saving', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, 'LOG_LEVEL=info\nJUST_A_KEY');
+
+			await expect(
+				page.getByText('Line 2: Expected KEY=value', { exact: true }),
+			).toBeVisible();
+			await expect(envFileSaveButton(page)).toBeDisabled();
+
+			// The shortcut is refused the same way the button is.
+			await page.keyboard.press('ControlOrMeta+Enter');
+			await expect(envFileEditorHeading(page)).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	// Cmd+Enter on macOS, Ctrl+Enter elsewhere, while typing in the editor.
+	test('the keyboard shortcut saves', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, 'LOG_LEVEL=debug');
+
+			await page.keyboard.press('ControlOrMeta+Enter');
+			await expect(envFileEditorHeading(page)).toHaveCount(0);
+			await expect(page.locator('input[placeholder="Enter Env Value"]').first()).toHaveValue(
+				'debug',
+			);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('a click outside keeps it open, and Discard changes nothing', async ({ browser, api }) => {
+		const { user, dep } = await setup(api, { environmentVariables: { LOG_LEVEL: 'info' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await openEnvFileEditor(page);
+			await replaceEnvFileText(page, 'LOG_LEVEL=debug');
+
+			// The backdrop's top-left corner is outside the modal.
+			await page.mouse.click(5, 5);
+			await expect(envFileEditorHeading(page)).toBeVisible();
+
+			await envFileDiscardButton(page).click();
+			await expect(envFileEditorHeading(page)).toHaveCount(0);
+			await expect(updateButton(page)).toBeDisabled();
+			await expect(page.locator('input[placeholder="Enter Env Value"]').first()).toHaveValue(
+				'info',
+			);
 		} finally {
 			await context.close();
 		}

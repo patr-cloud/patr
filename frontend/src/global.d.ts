@@ -16,3 +16,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
 	readonly env: ImportMetaEnv;
 }
+
+/** Monaco's suggestion popup. Imported only to load it; it ships no types. */
+declare module "monaco-editor/editor/contrib/suggest/browser/suggestController";
