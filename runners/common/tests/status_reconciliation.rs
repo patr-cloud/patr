@@ -3,8 +3,8 @@ use crate::prelude::*;
 /// Helper: set up a deployment with a given DB status and mock executor status,
 /// then wait for the actor to process at least one CheckStatus cycle.
 async fn setup_with_statuses(
-	db_status: DeploymentStatus,
-	executor_status: DeploymentStatus,
+	db_status: LocalDeploymentStatus,
+	executor_status: LocalDeploymentStatus,
 ) -> (TestSetup, Uuid) {
 	let setup = setup().await;
 	let id = setup.create_test_deployment_with_status(db_status).await;
@@ -45,8 +45,11 @@ async fn setup_with_statuses(
 
 #[tokio::test]
 async fn running_matches_running_is_noop() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Running, DeploymentStatus::Running).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Running,
+		LocalDeploymentStatus::Running,
+	)
+	.await;
 
 	// No upsert or delete should have been called after the status check.
 	assert!(
@@ -65,8 +68,11 @@ async fn running_matches_running_is_noop() {
 
 #[tokio::test]
 async fn deploying_in_db_running_from_executor_updates_db() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Deploying, DeploymentStatus::Running).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Deploying,
+		LocalDeploymentStatus::Running,
+	)
+	.await;
 
 	// DB should be updated to Running.
 	wait_for_deployment_status(&setup.database, id, "running", Duration::from_secs(5)).await;
@@ -74,16 +80,22 @@ async fn deploying_in_db_running_from_executor_updates_db() {
 
 #[tokio::test]
 async fn errored_in_db_running_from_executor_updates_db() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Errored, DeploymentStatus::Running).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Errored,
+		LocalDeploymentStatus::Running,
+	)
+	.await;
 
 	wait_for_deployment_status(&setup.database, id, "running", Duration::from_secs(5)).await;
 }
 
 #[tokio::test]
 async fn stopped_from_executor_running_in_db_calls_upsert() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Running, DeploymentStatus::Stopped).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Running,
+		LocalDeploymentStatus::Stopped,
+	)
+	.await;
 
 	// Actor should try to restart the deployment via upsert.
 	let mock = setup.mock_state.clone();
@@ -96,8 +108,11 @@ async fn stopped_from_executor_running_in_db_calls_upsert() {
 
 #[tokio::test]
 async fn running_from_executor_stopped_in_db_calls_stop_not_delete() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Stopped, DeploymentStatus::Running).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Stopped,
+		LocalDeploymentStatus::Running,
+	)
+	.await;
 
 	let mock = setup.mock_state.clone();
 	periodic_check(
@@ -124,7 +139,7 @@ async fn running_from_executor_stopped_in_db_calls_stop_not_delete() {
 async fn duplicate_status_not_re_reported() {
 	let setup = setup().await;
 	let id = setup
-		.create_test_deployment_with_status(DeploymentStatus::Deploying)
+		.create_test_deployment_with_status(LocalDeploymentStatus::Deploying)
 		.await;
 
 	// Mock reports Running — first CheckStatus should update DB and report.
@@ -133,7 +148,7 @@ async fn duplicate_status_not_re_reported() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(id, DeploymentStatus::Running);
+		.insert(id, LocalDeploymentStatus::Running);
 
 	setup.notify_upsert(id);
 
@@ -176,8 +191,11 @@ async fn duplicate_status_not_re_reported() {
 
 #[tokio::test]
 async fn deploying_in_db_errored_from_executor_updates_db() {
-	let (setup, id) =
-		setup_with_statuses(DeploymentStatus::Deploying, DeploymentStatus::Errored).await;
+	let (setup, id) = setup_with_statuses(
+		LocalDeploymentStatus::Deploying,
+		LocalDeploymentStatus::Errored,
+	)
+	.await;
 
 	wait_for_deployment_status(&setup.database, id, "errored", Duration::from_secs(5)).await;
 }

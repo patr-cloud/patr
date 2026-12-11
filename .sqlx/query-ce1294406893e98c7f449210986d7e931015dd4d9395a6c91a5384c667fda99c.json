@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE FUNCTION RESOLVE_DEPLOYMENT_STATUS(should_run BOOLEAN, observed_status OBSERVED_DEPLOYMENT_STATUS, is_connected BOOLEAN, last_seen TIMESTAMPTZ) RETURNS DEPLOYMENT_STATUS AS $$ SELECT CASE WHEN NOT IS_RUNNER_ONLINE(is_connected, last_seen) THEN 'unreachable' WHEN NOT should_run AND COALESCE(observed_status, 'stopped') = 'stopped' THEN 'stopped' WHEN NOT should_run THEN 'stopping' WHEN COALESCE(observed_status, 'stopped') = 'stopped' THEN 'deploying' ELSE observed_status::TEXT::DEPLOYMENT_STATUS END; $$ LANGUAGE SQL STABLE;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ce1294406893e98c7f449210986d7e931015dd4d9395a6c91a5384c667fda99c"
+}
