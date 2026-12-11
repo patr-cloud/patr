@@ -17,14 +17,15 @@ use crate::prelude::*;
 /// object as its `patr.owner` label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Owner {
+	/// The runner itself, which owns the ingress, the tunnel, Alloy and the
+	/// network. It sorts first, so it's reconciled first when owners are due
+	/// together, since the other owners' objects use its network.
+	System,
 	/// A deployment, which owns its service, config mounts, volumes and ingress
 	/// snippet.
 	Deployment(Uuid),
 	/// A managed URL, which owns its ingress snippet.
 	ManagedUrl(Uuid),
-	/// The runner itself, which owns the ingress, the tunnel, Alloy and the
-	/// network.
-	System,
 }
 
 impl Display for Owner {
