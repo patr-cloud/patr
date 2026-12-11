@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id FROM managed_url ORDER BY id;",
+  "query": "SELECT id FROM managed_url WHERE deployment_id = $1;",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "e142545cd8af7e0305c6cba27e5186c80277d4b137175ab140bdaa3a6d76195b"
+  "hash": "52cfb1c32e177750758aa7f24cf231a90831e4bbf228bdd10fbdcc633ae79bbe"
 }

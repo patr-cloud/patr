@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id FROM deployment WHERE deleted IS NULL ORDER BY id;",
+  "query": "SELECT id FROM deployment;",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "d6f759bfe49e3cdae3ba34abffe129b3074bbc12b41ac4bd523653f844fb4e58"
+  "hash": "a31b45658c973266bb002ee40c3604dcf1ba82ed7a594396609b3a89dc500d4d"
 }
