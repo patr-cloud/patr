@@ -1,18 +1,21 @@
 allowBuilds:
-  '@parcel/watcher': true
-  esbuild: true
+    "@parcel/watcher": true
+    esbuild: true
 
 ignoredBuiltDependencies:
-  - "@parcel/watcher"
+    - "@parcel/watcher"
 
 onlyBuiltDependencies:
-  - esbuild
+    - esbuild
 
 # The secretlint tree sees every secret users type into the env editor, so
 # nothing in it may move without an audit — see CLAUDE.md. Core pins its own
 # @secretlint/* deps exactly; these hold the ones it only declares by range.
 overrides:
-  "@secretlint/core>debug": 4.4.3
-  "@secretlint/core>structured-source": 4.0.0
-  "structured-source>boundary": 2.0.0
-  "debug@4.4.3>ms": 2.1.3
+    "@secretlint/core>debug": 4.4.3
+    "@secretlint/core>structured-source": 4.0.0
+    "structured-source>boundary": 2.0.0
+    "debug@4.4.3>ms": 2.1.3
+    # vinxi and @vinxi/listhen pin h3 to exactly 1.15.3, and vinxi ships in the
+    # SSR server, so lift that pin to the patched release.
+    "h3@1.15.3": 1.15.11
