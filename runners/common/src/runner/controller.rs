@@ -14,7 +14,7 @@ use tokio::{
 	time::{self, Duration, Instant, Sleep},
 };
 
-use super::{db_helpers, observer::ObserverMessage};
+use super::{db_helpers, websocket::WebSocketMessage};
 use crate::prelude::*;
 
 /// Bumped whenever how objects are applied changes, so every object's hash
@@ -30,6 +30,14 @@ const INITIAL_RETRY_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Maximum delay between retries of an owner whose objects fail to apply.
 const MAX_RETRY_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// How soon a deployment whose status is still settling is observed again:
+/// while it deploys, since the backend may report nothing when it fails to,
+/// or after observing it failed.
+const OBSERVE_RECHECK: Duration = Duration::from_secs(5);
+
+/// How soon an owner with objects waiting to be deleted is reconciled again.
+const WAITING_RECHECK: Duration = Duration::from_secs(30);
 
 /// Returns how long an owner goes between reconciles when nothing else wakes
 /// it, so nothing is lost if a change is missed. 10 seconds in debug, 10
@@ -106,15 +114,16 @@ impl Stream for Wakeups {
 }
 
 /// Reconciles owners until the runner exits, one at a time: makes the objects
-/// on the backend match what the local state expects. An owner is reconciled
-/// when an upstream change names it, when its retry is due, and otherwise every
-/// [`reconcile_interval`].
+/// on the backend match what the local state expects, and records each
+/// deployment's observed status after its reconcile. An owner is reconciled
+/// when an upstream change or the backend's events name it, when its retry or
+/// recheck is due, and otherwise every [`reconcile_interval`].
 ///
 /// It reaps every object the local state doesn't expect, so it must never start
 /// on a freshly created database before a resync has filled it.
 pub async fn run<E: RunnerExecutor>(
 	mut receiver: mpsc::UnboundedReceiver<Owner>,
-	observer_tx: mpsc::UnboundedSender<ObserverMessage>,
+	websocket_tx: mpsc::UnboundedSender<WebSocketMessage>,
 	executor: E,
 	config: RunnerSettings<E::Settings>,
 	database: sqlx::Pool<DatabaseType>,
@@ -148,6 +157,9 @@ pub async fn run<E: RunnerExecutor>(
 	for owner in all_owners(&executor, &database).await {
 		wakeups.schedule(owner, Duration::ZERO);
 	}
+	// The backend's events. The stream reconnects on its own, and an event it
+	// misses anyway is caught by the owner's next reconcile.
+	let mut watch = Box::pin(executor.watch().fuse());
 
 	loop {
 		let owner = async {
@@ -159,6 +171,13 @@ pub async fn run<E: RunnerExecutor>(
 					Some(owner) = receiver.recv() => {
 						backoff.remove(&owner);
 						wakeups.schedule(owner, Duration::ZERO);
+					}
+					// An owner waiting for a retry reads `Errored` until then,
+					// whatever the backend says
+					Some(owner) = watch.next() => {
+						if !backoff.contains_key(&owner) {
+							wakeups.schedule(owner, Duration::ZERO);
+						}
 					}
 					Some(owner) = wakeups.next() => break owner,
 				}
@@ -182,12 +201,20 @@ pub async fn run<E: RunnerExecutor>(
 			}
 		});
 
-		if let Owner::Deployment(deployment_id) = owner {
-			let _ = observer_tx.send(ObserverMessage::ApplyOutcome {
-				deployment_id,
-				failed: outcome.failed,
-			});
-		}
+		let recheck = match owner {
+			Owner::Deployment(deployment_id) => {
+				observe(
+					&executor,
+					&database,
+					&websocket_tx,
+					deployment_id,
+					outcome.failed,
+				)
+				.with_cancel_check()
+				.await?
+			}
+			Owner::System | Owner::ManagedUrl(_) => None,
+		};
 
 		// The ingress mounts other owners' routes, so it follows their changes
 		if owner != Owner::System && outcome.changed {
@@ -202,8 +229,11 @@ pub async fn run<E: RunnerExecutor>(
 			wakeups.schedule(owner, delay);
 		} else {
 			backoff.remove(&owner);
-			if !outcome.gone {
-				wakeups.schedule(owner, reconcile_interval());
+			let next = recheck
+				.or_else(|| outcome.waiting.then_some(WAITING_RECHECK))
+				.or_else(|| (!outcome.gone).then(reconcile_interval));
+			if let Some(next) = next {
+				wakeups.schedule(owner, next);
 			}
 		}
 	}
@@ -381,6 +411,59 @@ pub async fn reconcile<E: RunnerExecutor>(
 
 	outcome.gone = expected.nodes.is_empty() && !outcome.waiting;
 	Ok(outcome)
+}
+
+/// Records a deployment's observed status after its reconcile, and sends it
+/// upstream if it changed: `Errored` if the reconcile failed, otherwise what
+/// the backend reports. Returns how soon to observe it again, if its status is
+/// still settling.
+async fn observe<E: RunnerExecutor>(
+	executor: &E,
+	database: &sqlx::Pool<DatabaseType>,
+	websocket_tx: &mpsc::UnboundedSender<WebSocketMessage>,
+	deployment_id: Uuid,
+	failed: bool,
+) -> Option<Duration> {
+	let status = if failed {
+		ObservedDeploymentStatus::Errored
+	} else {
+		match executor.observe(deployment_id).await {
+			Ok(status) => status,
+			Err(err) => {
+				warn!(%deployment_id, ?err, "Failed to observe deployment");
+				return Some(OBSERVE_RECHECK);
+			}
+		}
+	};
+
+	match query!(
+		r#"
+		UPDATE
+			deployment
+		SET
+			observed_status = $1
+		WHERE
+			id = $2 AND
+			observed_status IS NOT $1;
+		"#,
+		status,
+		deployment_id
+	)
+	.execute(database)
+	.await
+	{
+		// Unchanged, or the deployment is gone
+		Ok(result) if result.rows_affected() == 0 => {}
+		Ok(_) => {
+			let _ = websocket_tx.send(WebSocketMessage::SendStatusUpdate {
+				resource_id: deployment_id,
+				status,
+			});
+		}
+		Err(err) => error!(%deployment_id, ?err, "Failed to record the observed status"),
+	}
+
+	(status == ObservedDeploymentStatus::Deploying).then_some(OBSERVE_RECHECK)
 }
 
 /// Runs one finalizer of an object, recording its progress in
