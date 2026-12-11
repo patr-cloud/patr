@@ -38,7 +38,6 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@solidjs/start-devtools": "1.0.0-next.0",
 		"@solid-devtools/overlay": "^0.33.5",
 		"@tailwindcss/vite": "^4.3.3",
 		"@tanstack/router-cli": "^1.167.45",
