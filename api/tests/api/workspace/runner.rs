@@ -1357,6 +1357,107 @@ async fn runner_reports_write_observed_status_only() {
 	);
 }
 
+/// The transaction that last wrote a deployment's row.
+async fn deployment_xmin(setup: &TestSetup, deployment_id: Uuid) -> String {
+	sqlx::query_scalar::<_, String>("SELECT xmin::TEXT FROM deployment WHERE id = $1")
+		.bind(deployment_id)
+		.fetch_one(setup.database())
+		.await
+		.expect("xmin query")
+}
+
+/// A runner reports every deployment's status on every reconcile, so most
+/// reports are of the status already stored. Those must not write the row.
+#[tokio::test]
+async fn repeated_status_report_writes_nothing() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let deployment = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	let sentinel = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+
+	let mut runner_stream = connect_runner(&setup, workspace.id, runner.id, &runner.token).await;
+
+	report_status(
+		&mut runner_stream,
+		deployment.id,
+		ObservedDeploymentStatus::Running,
+	)
+	.await;
+	assert_eq!(
+		wait_for_deployment_status(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			deployment.id,
+			DeploymentStatus::Stopping,
+		)
+		.await,
+		DeploymentStatus::Stopping
+	);
+	let written = deployment_xmin(&setup, deployment.id).await;
+
+	report_status(
+		&mut runner_stream,
+		deployment.id,
+		ObservedDeploymentStatus::Running,
+	)
+	.await;
+	report_status(
+		&mut runner_stream,
+		sentinel.id,
+		ObservedDeploymentStatus::Running,
+	)
+	.await;
+	assert_eq!(
+		wait_for_deployment_status(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			sentinel.id,
+			DeploymentStatus::Stopping,
+		)
+		.await,
+		DeploymentStatus::Stopping,
+		"the report after the repeated one should be handled"
+	);
+	assert_eq!(
+		deployment_xmin(&setup, deployment.id).await,
+		written,
+		"a report of the stored status must not write the row"
+	);
+
+	report_status(
+		&mut runner_stream,
+		deployment.id,
+		ObservedDeploymentStatus::Stopped,
+	)
+	.await;
+	assert_eq!(
+		wait_for_deployment_status(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			deployment.id,
+			DeploymentStatus::Observed(ObservedDeploymentStatus::Stopped),
+		)
+		.await,
+		DeploymentStatus::Observed(ObservedDeploymentStatus::Stopped)
+	);
+	assert_ne!(
+		deployment_xmin(&setup, deployment.id).await,
+		written,
+		"a report of a new status should write the row"
+	);
+}
+
 /// A runner is online while it's connected and was seen in the last two
 /// minutes. A runner left marked connected by an API crash goes offline once
 /// that runs out.

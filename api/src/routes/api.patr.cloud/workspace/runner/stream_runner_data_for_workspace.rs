@@ -536,28 +536,46 @@ async fn update_deployment_status(
 		return Ok(());
 	}
 
-	let rows_affected = query!(
+	let on_runner = query!(
 		r#"
-		UPDATE
-			deployment
-		SET
-			observed_status = $1
-		WHERE
-			id = $2 AND
-			runner = $3 AND
-			workspace_id = $4 AND
-			deleted IS NULL;
+		WITH target AS (
+			SELECT
+				id,
+				observed_status
+			FROM
+				deployment
+			WHERE
+				id = $2 AND
+				runner = $3 AND
+				workspace_id = $4 AND
+				deleted IS NULL
+		), updated AS (
+			UPDATE
+				deployment
+			SET
+				observed_status = $1
+			FROM
+				target
+			WHERE
+				deployment.id = target.id AND
+				deployment.runner = $3 AND
+				deployment.workspace_id = $4 AND
+				deployment.deleted IS NULL AND
+				target.observed_status IS DISTINCT FROM $1
+		)
+		SELECT
+			EXISTS(SELECT 1 FROM target) AS "on_runner!";
 		"#,
 		status,
 		id,
 		runner_id,
 		workspace_id,
 	)
-	.execute(&state.database)
+	.fetch_one(&state.database)
 	.await?
-	.rows_affected();
+	.on_runner;
 
-	if rows_affected == 0 {
+	if !on_runner {
 		warn!(
 			"Runner {} reported a status for deployment {}, which isn't on that runner",
 			runner_id, id
