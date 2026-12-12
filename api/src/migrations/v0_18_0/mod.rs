@@ -40,3 +40,4 @@ mod m037_index_deployment_env_var_secret_id;
 mod m038_runner_workspace_fk;
 mod m039_managed_url_path_check;
 mod m040_oauth_provider;
+mod m041_oauth_login_resources;
