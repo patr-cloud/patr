@@ -9,6 +9,7 @@ import { HYDRATION_TIMEOUT } from '@/helpers/config';
 //       (detail: metrics / info / environment / logs)
 //   .../deployments/-components/{info,metrics,logs,port,probe-input,config-mount}.tsx
 //   .../deployments/-components/{environment,env-list,env-input,env-convert-modal}.tsx
+//   .../deployments/-components/env-file-editor-modal.tsx
 //
 // Registry + runner pickers are InputDropdowns: an <input> (by placeholder) that
 // opens a Portal of option <div>s (by label text). Selecting = click input,
@@ -127,9 +128,10 @@ export function noEditAccessNote(page: Page, section: string) {
 
 // ---------- .env upload modal (env-upload-modal.tsx) ----------
 
-// Opens the review modal and hands it `contents` as a .env file. The file input
-// is hidden behind a dropzone, so set it directly; `name="env-file"` keeps this
-// off the config-mount FileInputs ("deployment-config") on the same page.
+// Uploads `contents` as a .env file, then waits for the file editor it opens
+// in, merged into the variables. The file input is hidden behind a dropzone,
+// so set it directly; `name="env-file"` keeps this off the config-mount
+// FileInputs ("deployment-config") on the same page.
 export async function uploadEnvFile(page: Page, contents: string): Promise<void> {
 	await page.getByRole('button', { name: /Upload your \.env file/i }).click();
 	await page.locator('input[name="env-file"]').setInputFiles({
@@ -137,25 +139,55 @@ export async function uploadEnvFile(page: Page, contents: string): Promise<void>
 		mimeType: 'text/plain',
 		buffer: Buffer.from(contents),
 	});
+	await expect(envFileEditorLines(page)).toBeVisible({ timeout: HYDRATION_TIMEOUT });
 }
 
-// "Parsed N variables from .env" summary shown once a file is ingested.
-export function envUploadSummary(page: Page) {
-	return page.getByText(/Parsed\s+\d+\s+variables?\s+from/i);
+// ---------- Edit as a file (env-file-editor-modal.tsx) ----------
+
+export function envFileEditorHeading(page: Page) {
+	return page.getByRole('heading', { name: 'Edit as a file', exact: true });
 }
 
-// Key inputs of the parsed rows, in order ("KEY" placeholder). Assert contents
-// with toHaveValue: the value is a DOM property, not a matchable attribute.
-export function envUploadKeys(page: Page) {
-	return page.locator('input[placeholder="KEY"]');
+// The editor's rendered lines. Monaco loads lazily, so wait on this.
+export function envFileEditorLines(page: Page) {
+	return page.locator('.monaco-editor .view-lines');
 }
 
-export function addToDeploymentButton(page: Page) {
-	return page.getByRole('button', { name: /Add to deployment/i });
+export async function openEnvFileEditor(page: Page): Promise<void> {
+	await page.getByRole('button', { name: /Edit as a file/i }).click();
+	await expect(envFileEditorLines(page)).toBeVisible({ timeout: HYDRATION_TIMEOUT });
 }
 
-export async function submitEnvUpload(page: Page): Promise<void> {
-	await addToDeploymentButton(page).click();
+// Replaces everything in the editor with `contents`. insertText skips
+// Monaco's typing aids (auto-indent, auto-close), so it lands as given.
+export async function replaceEnvFileText(page: Page, contents: string): Promise<void> {
+	await envFileEditorLines(page).click();
+	await page.keyboard.press('ControlOrMeta+A');
+	await page.keyboard.press('Delete');
+	await page.keyboard.insertText(contents);
+}
+
+// Opens a file in the editor, which replaces its text. Like the upload's, the
+// input is hidden ("open one" clicks it), so set it directly.
+export async function openFileInEnvEditor(page: Page, contents: string | Buffer): Promise<void> {
+	await page.locator('input[name="env-file-open"]').setInputFiles({
+		name: '.env',
+		mimeType: 'text/plain',
+		buffer: typeof contents === 'string' ? Buffer.from(contents) : contents,
+	});
+}
+
+// The rows of the editor's suggestions popup, while it's open.
+export function envFileSuggestions(page: Page) {
+	return page.locator('.monaco-editor .suggest-widget.visible .monaco-list-row');
+}
+
+export function envFileSaveButton(page: Page) {
+	return page.getByRole('button', { name: 'Save', exact: true });
+}
+
+export function envFileDiscardButton(page: Page) {
+	return page.getByRole('button', { name: 'Discard', exact: true });
 }
 
 // ---------- Convert to a secret (env-list.tsx + env-convert-modal.tsx) ----------
