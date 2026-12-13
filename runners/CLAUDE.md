@@ -10,6 +10,10 @@ Runners reconcile Patr resources (deployments + managed URLs) onto a backend. Se
 - The runner is **its own identity**: config `apiToken` is its `patr_rn_…` runner token (Bearer to the API and WebSocket, Basic password to loki/mimir/openbao). Its permissions are fixed in the API (`api/src/models/permissions/runner.rs`): read across its workspace, `runner::{view,edit}` on itself. A new API call from the runner therefore needs `Runner` in the endpoint's `client_type` and a permission that map holds; widening the map is an access-control change. A rejected token or `RunnerAlreadyConnected` is logged with the `patr runner setup reconnect` fix and retried, never fatal.
 - Architecture is a **ractor actor tree**: `RunnerSupervisor → ResourceSupervisor + WebSocketActor → DeploymentActor`. Deployments are actor-backed; managed URLs are reconciled statelessly. (This actor refactor is done, not pending.)
 
+## Spec version
+
+**Bump `SPEC_VERSION` (`common/src/utils/mod.rs`, `constants`) whenever a change alters the spec an executor builds for an object it manages**: a Swarm service's fields, labels, mounts or networks, a config's content, the Caddyfile, anything that ends up on the backend. A deployment is only applied again when its spec hash changes, and the hash covers its inputs (the deployment, its running details, its secrets' versions, the runner's settings) plus `SPEC_VERSION`. A code change that builds a different spec from the same inputs changes none of those, so without the bump no running deployment picks it up. The bump applies everything again on every runner, so don't do it for changes that leave the spec as it was. `the_hashed_spec_is_pinned` (`common/tests/reconcile.rs`) pins the hashed inputs and has to be updated with it.
+
 ## Adding a runner
 
 New crate depending on `common`, implement `RunnerExecutor`, `main = Runner::<E>::init().await?.run().await`, add a `config/runner.<name>.sample.json`, register in workspace members. Config filename is derived from the **binary name** at runtime (`runner_internal_name()`), so renaming the binary silently changes which config file is read.

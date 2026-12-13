@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Duration};
 
 use models::utils::constants;
 use reqwest::Client;
@@ -74,9 +74,12 @@ pub async fn get_secret_value(
 }
 
 /// Initialize a reqwest client that can be used across the application to make
-/// requests
+/// requests. A request that hangs fails instead, so nothing waits on the
+/// secrets store forever.
 fn initialize_client() -> Client {
 	Client::builder()
+		.connect_timeout(Duration::from_secs(10))
+		.timeout(Duration::from_secs(30))
 		.build()
 		.expect("failed to initialize client")
 }

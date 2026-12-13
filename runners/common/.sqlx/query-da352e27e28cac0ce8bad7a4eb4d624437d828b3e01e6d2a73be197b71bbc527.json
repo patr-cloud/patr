@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO meta_data(id, value) VALUES ('last_resync', $1);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "da352e27e28cac0ce8bad7a4eb4d624437d828b3e01e6d2a73be197b71bbc527"
+}

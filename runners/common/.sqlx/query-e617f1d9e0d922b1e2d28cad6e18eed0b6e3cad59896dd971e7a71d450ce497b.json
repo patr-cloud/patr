@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE deployment SET startup_probe_port = NULL, startup_probe_path = NULL, startup_probe_port_type = NULL, liveness_probe_port = NULL, liveness_probe_path = NULL, liveness_probe_port_type = NULL WHERE id = $1 AND deleted IS NOT NULL;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e617f1d9e0d922b1e2d28cad6e18eed0b6e3cad59896dd971e7a71d450ce497b"
+}

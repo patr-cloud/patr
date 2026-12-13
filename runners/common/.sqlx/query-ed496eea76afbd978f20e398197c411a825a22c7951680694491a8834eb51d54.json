@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id FROM managed_url ORDER BY id;",
+  "query": "SELECT value FROM meta_data WHERE id = 'last_resync';",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "value",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "managed_url",
-            "name": "id"
+            "table": "meta_data",
+            "name": "value"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "e142545cd8af7e0305c6cba27e5186c80277d4b137175ab140bdaa3a6d76195b"
+  "hash": "ed496eea76afbd978f20e398197c411a825a22c7951680694491a8834eb51d54"
 }

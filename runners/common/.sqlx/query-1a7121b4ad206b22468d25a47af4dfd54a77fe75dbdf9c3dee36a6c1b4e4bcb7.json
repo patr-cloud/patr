@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT deployment.id, deployment.should_run, deployment_exposed_port.port FROM deployment INNER JOIN deployment_exposed_port ON deployment_exposed_port.deployment_id = deployment.id WHERE deployment.deleted IS NULL ORDER BY deployment.id, deployment_exposed_port.port;",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployment",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "should_run",
+        "ordinal": 1,
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "deployment",
+            "name": "should_run"
+          }
+        }
+      },
+      {
+        "name": "port",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployment_exposed_port",
+            "name": "port"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1a7121b4ad206b22468d25a47af4dfd54a77fe75dbdf9c3dee36a6c1b4e4bcb7"
+}

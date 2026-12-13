@@ -1,20 +1,19 @@
 //! Tests for the common runner components, including the executor.
 //!
-//! These tests make sure that the runner supervisor and executor can be started
-//! and can run a simple workflow.
+//! These tests make sure that the controller and the WebSocket loop do what
+//! they should against a mock executor, and that the local database holds up.
 
 mod mock_executor;
 mod setup;
 mod utils;
 
-mod actor_lifecycle;
 mod config;
+mod controller;
 mod edge_cases;
 mod managed_mode;
 mod managed_server;
+mod reconcile;
 mod schema;
-mod status_reconciliation;
-mod supervision;
 mod volumes;
 
 mod prelude {
