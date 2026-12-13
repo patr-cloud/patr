@@ -1,51 +1,43 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+	collections::{BTreeSet, HashMap},
+	time::Duration,
+};
 
+use ::time::OffsetDateTime;
 use bollard::{
 	Docker,
-	models::{NetworkCreateRequest, SwarmInitRequest, SwarmSpec},
+	errors::Error as DockerError,
+	models::{EventMessageTypeEnum, SwarmInitRequest, SwarmSpec},
+	query_parameters::{
+		EventsOptions,
+		ListConfigsOptions,
+		ListServicesOptions,
+		ListVolumesOptions,
+	},
 };
-use futures::Stream;
+use common::runner::controller::spec_hash;
+use futures::{Stream, StreamExt, stream};
 use models::api::workspace::{deployment::*, runner::*};
-use tokio::sync::Mutex;
 
 use crate::prelude::*;
-
-/// Shared state passed from `initialize` into every cloned [`DockerRunner`].
-///
-/// `ingress_lock` serializes writes to the single `patr-ingress` swarm service.
-/// Without it, concurrent deployment actors race on swarmkit's optimistic
-/// version index and one of them gets "update out of sequence".
-#[derive(Debug, Clone)]
-pub struct DockerRunnerState {
-	/// The [`Docker`] client (cheaply clonable; internally an `Arc`).
-	pub docker: Docker,
-	/// Mutex guarding all reads-then-writes of the shared `patr-ingress`
-	/// service.
-	pub ingress_lock: Arc<Mutex<()>>,
-}
 
 /// A Patr runner that uses Docker to run deployments.
 #[derive(Debug, Clone)]
 pub struct DockerRunner {
-	/// The [`Docker`] client.
+	/// The [`Docker`] client (cheaply clonable; internally an `Arc`).
 	pub docker: Docker,
 	/// The runner settings.
 	pub settings: RunnerSettings<DockerSettings>,
-	/// Shared lock to serialize ingress-service writes across all actor clones.
-	pub ingress_lock: Arc<Mutex<()>>,
 }
 
 impl RunnerExecutor for DockerRunner {
-	type InitializedState = DockerRunnerState;
 	type Settings = DockerSettings;
 
 	fn runner_exposure_type(settings: &RunnerSettings<Self::Settings>) -> RunnerExposureType {
 		settings.data.runner_exposure_type.clone()
 	}
 
-	async fn initialize(
-		settings: &RunnerSettings<Self::Settings>,
-	) -> Result<Self::InitializedState, RunnerError> {
+	async fn initialize(settings: &RunnerSettings<Self::Settings>) -> Result<Self, RunnerError> {
 		// Honors the DOCKER_HOST env var, falling back to the platform-default
 		// local socket when unset.
 		let docker = Docker::connect_with_defaults()
@@ -72,170 +64,225 @@ impl RunnerExecutor for DockerRunner {
 				.map_err(RunnerError::host)?;
 		}
 
-		let network = docker
-			.inspect_network(constants::INGRESS_NETWORK_NAME, None)
-			.await
-			.ok();
-
-		if network.and_then(|network| network.id).is_none() {
-			docker
-				.create_network(NetworkCreateRequest {
-					name: String::from(constants::INGRESS_NETWORK_NAME),
-					driver: Some(String::from("overlay")),
-					ingress: Some(false),
-					config_only: Some(false),
-					enable_ipv4: Some(true),
-					enable_ipv6: Some(settings.data.enable_ipv6),
-					labels: Some(HashMap::from([
-						("managed-by".to_string(), "patr".to_string()),
-						(
-							"patr.version".to_string(),
-							constants::PATR_VERSION.to_string(),
-						),
-					])),
-					..Default::default()
-				})
-				.await
-				.map_err(RunnerError::host)?;
-		}
-
-		// None of this is required if the runner is not using a tunnel
-		if settings.data.runner_exposure_type.requires_tunnel() {
-			let RunnerSettings {
-				workspace_id,
-				runner_id,
-				api_token,
-				user_agent,
-				..
-			} = settings.clone();
-
-			let existing_tunnel_token = docker
-				.inspect_config(constants::TUNNEL_TOKEN_CONFIG_NAME)
-				.await
-				.ok()
-				.and_then(|config| config.spec)
-				.and_then(|spec| spec.data);
-
-			let new_tunnel_token = client::make_request(
-				ApiRequest::<GetIngressTokenForRunnerRequest>::builder()
-					.path(GetIngressTokenForRunnerPath {
-						workspace_id,
-						runner_id,
-					})
-					.headers(GetIngressTokenForRunnerRequestHeaders {
-						authorization: api_token.clone(),
-						user_agent: user_agent.clone(),
-					})
-					.build(),
-			)
-			.await
-			.map_err(|err| err.body.error)
-			.map(|response| response.body.token);
-
-			match (existing_tunnel_token, new_tunnel_token) {
-				(None, Err(err)) => {
-					error!(
-						"Cannot get tunnel token for runner: {err}. {}",
-						"Are you connected to the internet?"
-					);
-					return Err(RunnerError::UpstreamServerError(err));
-				}
-				(Some(_), Err(err)) => {
-					warn!("Cannot get tunnel token for runner: {err}");
-					warn!(concat!(
-						"Using existing tunnel token, but this may cause ",
-						"connectivity issues if the token has changed or is invalid."
-					));
-				}
-				(Some(existing), Ok(new)) if existing == new => {
-					debug!("Tunnel token has not changed, using existing token");
-				}
-				(Some(_), Ok(new)) | (None, Ok(new)) => {
-					ingress::update_ingress_tunnel_token(&docker, new).await?;
-				}
-			}
-		}
-
-		// Setup ingress, if it doesn't exist
-		ingress::update_ingress_configs(&docker, settings).await?;
-
-		// Setup Alloy log collector for managed mode
-		alloy::update_alloy_service(&docker, settings).await?;
-
-		Ok(DockerRunnerState {
+		Ok(Self {
 			docker,
-			ingress_lock: Arc::new(Mutex::new(())),
-		})
-	}
-
-	async fn new(settings: &RunnerSettings<Self::Settings>, state: Self::InitializedState) -> Self {
-		Self {
-			docker: state.docker,
 			settings: settings.clone(),
-			ingress_lock: state.ingress_lock,
-		}
+		})
 	}
 
 	async fn upsert_deployment(
 		&self,
 		deployment: WithId<Deployment>,
 		running_details: DeploymentRunningDetails,
-	) -> Result<(), RunnerError> {
-		deployment::upsert(self, deployment, running_details).await?;
-
-		let _guard = self.ingress_lock.lock().await;
-		ingress::update_ingress_configs(&self.docker, &self.settings).await
+		spec_hash: &str,
+	) -> Result<ReconcileOutcome, RunnerError> {
+		deployment::upsert(self, deployment, running_details, spec_hash).await
 	}
 
-	async fn list_running_deployments<'a>(&self) -> impl Stream<Item = Uuid> + 'a {
-		deployment::list_running(self).await
+	async fn list(&self) -> Result<BTreeSet<Key>, RunnerError> {
+		let filters = HashMap::from([(
+			String::from("label"),
+			vec![String::from("managed-by=patr"), String::from("patr.owner")],
+		)]);
+
+		let services = self
+			.docker
+			.list_services(Some(ListServicesOptions {
+				filters: Some(filters.clone()),
+				status: None,
+			}))
+			.await
+			.map_err(RunnerError::host)?;
+		let configs = self
+			.docker
+			.list_configs(Some(ListConfigsOptions {
+				filters: Some(filters.clone()),
+			}))
+			.await
+			.map_err(RunnerError::host)?;
+		let volumes = self
+			.docker
+			.list_volumes(Some(ListVolumesOptions {
+				filters: Some(filters),
+			}))
+			.await
+			.map_err(RunnerError::host)?
+			.volumes
+			.unwrap_or_default();
+
+		// An owner that doesn't parse isn't ours to touch.
+		Ok(services
+			.into_iter()
+			.filter_map(|service| service.spec?.labels)
+			.chain(configs.into_iter().filter_map(|config| config.spec?.labels))
+			.chain(volumes.into_iter().map(|volume| volume.labels))
+			.filter_map(|labels| labels.get("patr.owner")?.parse().ok())
+			.collect())
 	}
 
-	async fn delete_deployment(&self, id: Uuid) -> Result<(), RunnerError> {
-		deployment::delete(self, id).await?;
-
-		let _guard = self.ingress_lock.lock().await;
-		ingress::delete_deployment_config(&self.docker, &self.settings, id).await
+	async fn delete_deployment(&self, id: Uuid) -> Result<ReconcileOutcome, RunnerError> {
+		deployment::delete(self, id).await
 	}
 
-	async fn stop_deployment(&self, id: Uuid) -> Result<(), RunnerError> {
-		deployment::stop(self, id).await?;
+	async fn reconcile_system(&self, routes: &[Route]) -> Result<ReconcileOutcome, RunnerError> {
+		// What the runner's own services are built from, besides the configs
+		// they mount.
+		let hash = spec_hash(&(
+			&self.settings.data,
+			common::prelude::constants::SPEC_VERSION,
+		))?;
 
-		let _guard = self.ingress_lock.lock().await;
-		ingress::delete_deployment_config(&self.docker, &self.settings, id).await
+		let ingress_configs = ingress::reconcile(self, routes, &hash).await?;
+		let alloy_config = alloy::reconcile(&self.docker, &self.settings, &hash).await?;
+
+		// Clean up excess config mounts:
+		// The services now use exactly these configs, so any other config of
+		// the runner's own is left over: an earlier Caddyfile, or a page or
+		// Alloy config that has since changed.
+		let expected_configs = ingress_configs
+			.into_iter()
+			.chain([alloy_config])
+			.collect::<BTreeSet<_>>();
+		let existing_configs = self
+			.docker
+			.list_configs(Some(ListConfigsOptions {
+				filters: Some(HashMap::from([(
+					String::from("label"),
+					crate::utils::object_labels(Key::System)
+						.into_iter()
+						.map(|(key, value)| format!("{key}={value}"))
+						.collect(),
+				)])),
+			}))
+			.await
+			.map_err(RunnerError::host)?
+			.into_iter()
+			.filter_map(|config| config.spec?.name)
+			.collect::<BTreeSet<_>>();
+		for name in existing_configs.difference(&expected_configs) {
+			match self.docker.delete_config(name).await {
+				Ok(()) |
+				Err(DockerError::DockerResponseServerError {
+					status_code: 404, ..
+				}) => {}
+				// Still in use by a task that hasn't gone yet
+				Err(DockerError::DockerResponseServerError {
+					status_code: 400 | 409,
+					..
+				}) => return Ok(ReconcileOutcome::RequeueAfter(Duration::from_secs(2))),
+				Err(err) => return Err(RunnerError::host(err)),
+			}
+		}
+
+		Ok(ReconcileOutcome::Done)
 	}
 
-	async fn get_deployment_status(
+	async fn update_ingress_token(&self, token: String) -> Result<bool, RunnerError> {
+		ingress::update_ingress_tunnel_token(&self.docker, token).await
+	}
+
+	async fn observe_deployment(
 		&self,
 		deployment_id: Uuid,
-	) -> Result<LocalDeploymentStatus, RunnerError> {
-		deployment::get_status(self, deployment_id).await
+	) -> Result<Option<ObservedDeployment>, RunnerError> {
+		deployment::observe(self, deployment_id).await
 	}
 
-	async fn next_deployment_status(
-		&self,
-		deployment_id: Uuid,
-	) -> Result<LocalDeploymentStatus, RunnerError> {
-		tokio::time::sleep(Duration::from_secs(5)).await;
-		self.get_deployment_status(deployment_id).await
-	}
+	fn watch(&self) -> impl Stream<Item = Key> + Send + use<> {
+		// The events that change what `observe` reports, or a service. Health
+		// checks run as execs, so with `exec_*` events every health check would
+		// reconcile its deployment.
+		let options = |since: i64| EventsOptions {
+			since: Some(since.to_string()),
+			until: None,
+			filters: Some(HashMap::from([
+				(
+					String::from("type"),
+					vec![String::from("container"), String::from("service")],
+				),
+				(
+					String::from("event"),
+					[
+						"start",
+						"die",
+						"oom",
+						"health_status",
+						"create",
+						"update",
+						"remove",
+					]
+					.map(String::from)
+					.to_vec(),
+				),
+			])),
+		};
+		let since = OffsetDateTime::now_utc().unix_timestamp();
 
-	async fn upsert_managed_url(
-		&self,
-		managed_url_id: Uuid,
-		host: String,
-		path: String,
-		deployment_id: Uuid,
-		port: u16,
-	) -> Result<(), RunnerError> {
-		managed_url::upsert(self, managed_url_id, host, path, deployment_id, port).await
-	}
+		stream::unfold(
+			(
+				self.docker.clone(),
+				Box::pin(self.docker.events(Some(options(since)))),
+				since,
+				0u32,
+			),
+			move |(docker, mut events, mut since, mut failures)| async move {
+				loop {
+					let event = match events.next().await {
+						Some(Ok(event)) => event,
+						// `None` if Docker ended the stream
+						error => {
+							// The event stream should never fail. After enough
+							// failures in a row it ends, and the runner with it.
+							failures += 1;
+							if failures >= constants::MAX_WATCH_FAILURES {
+								error!(?error, "Docker's event stream keeps failing");
+								return None;
+							}
+							let delay = Duration::from_secs(1) * 2u32.pow(failures);
+							warn!(
+								?error,
+								?delay,
+								"Docker's event stream stopped, reconnecting"
+							);
+							tokio::time::sleep(delay).await;
+							// Docker replays the events since the last one seen
+							events = Box::pin(docker.events(Some(options(since))));
+							continue;
+						}
+					};
+					failures = 0;
+					since = event.time.unwrap_or(since);
 
-	async fn delete_managed_url(&self, managed_url_id: Uuid) -> Result<(), RunnerError> {
-		managed_url::delete(self, managed_url_id).await
-	}
-
-	async fn list_running_managed_urls(&self) -> Result<Vec<Uuid>, RunnerError> {
-		managed_url::list_running(self).await
+					let Some(attributes) = event.actor.and_then(|actor| actor.attributes) else {
+						continue;
+					};
+					// Docker's events carry the service's name, not its labels.
+					let service = match event.typ {
+						Some(EventMessageTypeEnum::CONTAINER) => {
+							attributes.get("com.docker.swarm.service.name")
+						}
+						Some(EventMessageTypeEnum::SERVICE) => attributes.get("name"),
+						_ => None,
+					};
+					let key = service.and_then(|name| {
+						if let Some(id) = name.strip_prefix("patr-") &&
+							let Ok(id) = id.parse()
+						{
+							return Some(Key::Deployment(id));
+						}
+						[
+							constants::INGRESS_SERVICE_NAME,
+							constants::TUNNEL_SERVICE_NAME,
+							constants::ALLOY_SERVICE_NAME,
+						]
+						.contains(&name.as_str())
+						.then_some(Key::System)
+					});
+					if let Some(key) = key {
+						return Some((key, (docker, events, since, failures)));
+					}
+				}
+			},
+		)
 	}
 }

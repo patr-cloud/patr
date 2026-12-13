@@ -16,12 +16,23 @@ pub enum ReconcileOutcome {
 	RequeueAfter(Duration),
 }
 
+/// How far the backend is with applying a deployment's spec.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppliedSpec {
+	/// The spec with this hash is fully applied: everything it needs is
+	/// there, and nothing is left over from an earlier one.
+	Complete(String),
+	/// No spec is fully applied. It was never applied, an apply was cut short,
+	/// or something of an earlier spec is still there. Applying it again is
+	/// what finishes it.
+	Incomplete,
+}
+
 /// What the backend has of a deployment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservedDeployment {
-	/// The spec hash it was last applied with. `None` if it has none, or if it
-	/// isn't fully applied.
-	pub spec_hash: Option<String>,
+	/// The spec that is applied to it.
+	pub applied_spec: AppliedSpec,
 	/// The status it is in.
 	pub status: ObservedDeploymentStatus,
 }
@@ -98,8 +109,9 @@ pub trait RunnerExecutor: Sized {
 	/// [`RequeueAfter`][ReconcileOutcome::RequeueAfter]: the deployment is
 	/// reconciled again, and this is only called if
 	/// [`observe_deployment`][RunnerExecutor::observe_deployment] doesn't
-	/// report `spec_hash` for it. So a backend that returns one, with work
-	/// left to do, must not report the hash until that work is done.
+	/// report `spec_hash` as [`Complete`][AppliedSpec::Complete] for it. So a
+	/// backend that returns one, with work left to do, must report
+	/// [`Incomplete`][AppliedSpec::Incomplete] until that work is done.
 	fn upsert_deployment(
 		&self,
 		deployment: WithId<Deployment>,

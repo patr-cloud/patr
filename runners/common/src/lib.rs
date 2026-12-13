@@ -31,7 +31,14 @@ pub mod prelude {
 
 	pub use crate::{
 		error::RunnerError,
-		executor::{ObservedDeployment, ReconcileOutcome, Route, RouteHost, RunnerExecutor},
+		executor::{
+			AppliedSpec,
+			ObservedDeployment,
+			ReconcileOutcome,
+			Route,
+			RouteHost,
+			RunnerExecutor,
+		},
 		runner::{Runner, controller::Key},
 		utils::{client, config::*, constants, ext_traits::*, secrets},
 	};

@@ -400,7 +400,9 @@ where
 
 			match observed {
 				// In sync: nothing to apply, so report what it is
-				Some(running) if running.spec_hash.as_deref() == Some(spec_hash.as_str()) => {
+				Some(running)
+					if running.applied_spec == AppliedSpec::Complete(spec_hash.clone()) =>
+				{
 					_ = status_sender.send((id, running.status));
 					Ok(match running.status {
 						// The backend may report nothing when a workload fails

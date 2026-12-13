@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use bollard::{
 	Docker,
 	models::{Mount, MountType},
-	query_parameters::UpdateServiceOptionsBuilder,
 	service::{
 		NetworkAttachmentConfig,
 		ServiceSpec,
@@ -18,11 +17,13 @@ use bollard::{
 use crate::prelude::*;
 
 /// Ensure the Grafana Alloy log collector service is running with the latest
-/// config. Creates or updates the Alloy Docker config and global Swarm service.
-pub async fn update_alloy_service(
+/// config. Creates or updates the Alloy Docker config and global Swarm service,
+/// and returns the name of the config it mounts.
+pub async fn reconcile(
 	docker: &Docker,
 	settings: &RunnerSettings<DockerSettings>,
-) -> Result<(), RunnerError> {
+	hash: &str,
+) -> Result<String, RunnerError> {
 	let RunnerSettings {
 		workspace_id,
 		runner_id,
@@ -44,10 +45,10 @@ pub async fn update_alloy_service(
 		generate_alloy_config(workspace_id, runner_id, api_token, loki_url, mimir_url);
 
 	// Create or reuse the Docker config for Alloy (content-hash naming)
-	let (alloy_config_id, alloy_config_name) = crate::utils::update_config(
+	let (alloy_config_id, alloy_config_name) = crate::utils::ensure_config(
 		docker,
 		constants::ALLOY_CONFIG_NAME,
-		HashMap::from([(String::from("managed-by"), String::from("patr"))]),
+		crate::utils::object_labels(Key::System),
 		alloy_config_text,
 	)
 	.await?;
@@ -71,23 +72,12 @@ pub async fn update_alloy_service(
 
 	let service_spec = ServiceSpec {
 		name: Some(String::from(constants::ALLOY_SERVICE_NAME)),
-		labels: Some(HashMap::from([
-			(String::from("managed-by"), String::from("patr")),
-			(
-				String::from("patr.version"),
-				String::from(constants::PATR_VERSION),
-			),
-		])),
+		// Set by `ensure_service`, which adds the spec hash to them
+		labels: None,
 		task_template: Some(TaskSpec {
 			container_spec: Some(TaskSpecContainerSpec {
 				image: Some(String::from(constants::ALLOY_IMAGE)),
-				labels: Some(HashMap::from([
-					(String::from("managed-by"), String::from("patr")),
-					(
-						String::from("patr.version"),
-						String::from(constants::PATR_VERSION),
-					),
-				])),
+				labels: Some(crate::utils::object_labels(Key::System)),
 				command: Some(vec![
 					String::from("alloy"),
 					String::from("run"),
@@ -102,7 +92,7 @@ pub async fn update_alloy_service(
 						gid: Some(String::from("0")),
 					}),
 					config_id: Some(alloy_config_id),
-					config_name: Some(alloy_config_name),
+					config_name: Some(alloy_config_name.clone()),
 					runtime: None,
 				}]),
 				mounts: Some(vec![
@@ -173,34 +163,9 @@ pub async fn update_alloy_service(
 	};
 
 	// Create or update the Alloy service
-	let alloy_service = docker
-		.inspect_service(constants::ALLOY_SERVICE_NAME, None)
-		.await
-		.ok();
+	crate::utils::ensure_service(docker, service_spec, hash).await?;
 
-	if let Some(version) = alloy_service
-		.and_then(|service| service.version)
-		.and_then(|version| version.index)
-	{
-		docker
-			.update_service(
-				constants::ALLOY_SERVICE_NAME,
-				service_spec,
-				UpdateServiceOptionsBuilder::new()
-					.version(version as i32)
-					.build(),
-				None,
-			)
-			.await
-			.map_err(RunnerError::host)?;
-	} else {
-		docker
-			.create_service(service_spec, None)
-			.await
-			.map_err(RunnerError::host)?;
-	}
-
-	Ok(())
+	Ok(alloy_config_name)
 }
 
 /// Generate the Alloy configuration string with interpolated values.
@@ -217,15 +182,22 @@ discovery.docker "patr" {{
   host = "unix:///var/run/docker.sock"
   filter {{
     name = "label"
-    values = ["patr.deploymentId"]
+    values = ["patr.owner"]
   }}
 }}
 
 discovery.relabel "patr" {{
   targets = discovery.docker.patr.targets
 
+  // Leave out the runner's own containers, whose owner is `system`.
   rule {{
-    source_labels = ["__meta_docker_container_label_patr_deploymentId"]
+    source_labels = ["__meta_docker_container_label_patr_owner"]
+    regex         = "deployment/.+"
+    action        = "keep"
+  }}
+  rule {{
+    source_labels = ["__meta_docker_container_label_patr_owner"]
+    regex         = "deployment/(.+)"
     target_label  = "deployment_id"
   }}
   rule {{
@@ -304,7 +276,8 @@ prometheus.relabel "containers" {{
   forward_to = [prometheus.remote_write.mimir.receiver]
 
   rule {{
-    source_labels = ["container_label_patr_deploymentId"]
+    source_labels = ["container_label_patr_owner"]
+    regex         = "deployment/(.+)"
     target_label  = "deployment_id"
   }}
 
@@ -379,8 +352,8 @@ prometheus.relabel "containers" {{
   // Drop orphan cgroup series (root cgroup, Alloy itself, non-Patr
   // containers) that don't belong to a Patr deployment.
   rule {{
-    source_labels = ["container_label_patr_deploymentId"]
-    regex         = ".+"
+    source_labels = ["container_label_patr_owner"]
+    regex         = "deployment/.+"
     action        = "keep"
   }}
   rule {{

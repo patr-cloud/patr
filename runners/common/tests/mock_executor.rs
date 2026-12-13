@@ -220,7 +220,9 @@ impl RunnerExecutor for MockExecutor {
 				},
 			);
 		Ok(Some(ObservedDeployment {
-			spec_hash: held.spec_hash,
+			applied_spec: held
+				.spec_hash
+				.map_or(AppliedSpec::Incomplete, AppliedSpec::Complete),
 			status,
 		}))
 	}
