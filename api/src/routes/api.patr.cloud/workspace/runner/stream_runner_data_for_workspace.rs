@@ -536,51 +536,58 @@ async fn update_deployment_status(
 		return Ok(());
 	}
 
-	let on_runner = query!(
+	let stored = query!(
 		r#"
-		WITH target AS (
-			SELECT
-				id,
-				observed_status
-			FROM
-				deployment
-			WHERE
-				id = $2 AND
-				runner = $3 AND
-				workspace_id = $4 AND
-				deleted IS NULL
-		), updated AS (
-			UPDATE
-				deployment
-			SET
-				observed_status = $1
-			FROM
-				target
-			WHERE
-				deployment.id = target.id AND
-				deployment.runner = $3 AND
-				deployment.workspace_id = $4 AND
-				deployment.deleted IS NULL AND
-				target.observed_status IS DISTINCT FROM $1
-		)
 		SELECT
-			EXISTS(SELECT 1 FROM target) AS "on_runner!";
+			observed_status
+		FROM
+			deployment
+		WHERE
+			id = $1 AND
+			runner = $2 AND
+			workspace_id = $3 AND
+			deleted IS NULL;
+		"#,
+		id,
+		runner_id,
+		workspace_id,
+	)
+	.fetch_optional(&state.database)
+	.await?;
+
+	let Some(stored) = stored else {
+		warn!(
+			"Runner {} reported a status for deployment {}, which isn't on that runner",
+			runner_id, id
+		);
+		return Ok(());
+	};
+
+	// A runner reports every status on every reconcile, so most reports are of
+	// the status already stored, and those write nothing.
+	if stored.observed_status == Some(status) {
+		return Ok(());
+	}
+
+	query!(
+		r#"
+		UPDATE
+			deployment
+		SET
+			observed_status = $1
+		WHERE
+			id = $2 AND
+			runner = $3 AND
+			workspace_id = $4 AND
+			deleted IS NULL;
 		"#,
 		status,
 		id,
 		runner_id,
 		workspace_id,
 	)
-	.fetch_one(&state.database)
-	.await?
-	.on_runner;
-
-	if !on_runner {
-		warn!(
-			"Runner {} reported a status for deployment {}, which isn't on that runner",
-			runner_id, id
-		);
-	}
+	.execute(&state.database)
+	.await?;
 
 	Ok(())
 }
