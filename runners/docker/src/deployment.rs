@@ -146,21 +146,25 @@ pub(crate) async fn upsert(
 	// that can't run here is never scheduled. A lookup that fails leaves them
 	// out, and Swarm reports whatever happens.
 	let platforms = if should_run {
-		docker
-			.inspect_registry_image(&image, registry_auth.clone())
-			.await
-			.inspect_err(|err| warn!(%err, "Failed to look up the image's platforms"))
-			.ok()
-			.map(|image| {
-				image
-					.platforms
-					.into_iter()
-					.map(|platform| Platform {
-						architecture: platform.architecture,
-						os: platform.os,
-					})
-					.collect::<Vec<_>>()
-			})
+		tokio::time::timeout(
+			constants::REGISTRY_LOOKUP_TIMEOUT,
+			docker.inspect_registry_image(&image, registry_auth.clone()),
+		)
+		.await
+		.map_err(RunnerError::host)
+		.and_then(|image| image.map_err(RunnerError::host))
+		.inspect_err(|err| warn!(%err, "Failed to look up the image's platforms"))
+		.ok()
+		.map(|image| {
+			image
+				.platforms
+				.into_iter()
+				.map(|platform| Platform {
+					architecture: platform.architecture,
+					os: platform.os,
+				})
+				.collect::<Vec<_>>()
+		})
 	} else {
 		None
 	};
@@ -700,11 +704,15 @@ pub(crate) async fn observe(
 				..Default::default()
 			});
 		matches!(
-			docker.inspect_registry_image(image, registry_auth).await,
-			Err(DockerError::DockerResponseServerError {
+			tokio::time::timeout(
+				constants::REGISTRY_LOOKUP_TIMEOUT,
+				docker.inspect_registry_image(image, registry_auth),
+			)
+			.await,
+			Ok(Err(DockerError::DockerResponseServerError {
 				status_code: 401 | 403 | 404,
 				..
-			})
+			}))
 		)
 	} else {
 		false

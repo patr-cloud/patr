@@ -206,6 +206,9 @@ pub mod constants {
 	/// Older failures are history: Swarm keeps them long after a deployment
 	/// has recovered.
 	pub const CRASHING_WINDOW: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+	/// How long asking a registry about an image can take. Reconciles run one
+	/// at a time, so a registry that never answers must not hold up the rest.
+	pub const REGISTRY_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 	/// How many times in a row Docker's event stream can fail before the
 	/// runner gives up on it.
 	pub const MAX_WATCH_FAILURES: u32 = 5;
