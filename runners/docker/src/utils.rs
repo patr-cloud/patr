@@ -180,9 +180,6 @@ pub fn deployment_volume_name(deployment_id: Uuid, path: &str) -> String {
 
 /// All commonly used constants in the Docker runner.
 pub mod constants {
-	/// The current crate version, stamped onto every `managed-by=patr` Swarm
-	/// resource via the `patr.version` label.
-	pub const PATR_VERSION: &str = env!("CARGO_PKG_VERSION");
 	/// The name of the patr overlay network for service discovery.
 	/// NOTE: This must NOT be "ingress" - that's Docker Swarm's built-in
 	/// routing mesh network which does not support DNS-based service discovery.

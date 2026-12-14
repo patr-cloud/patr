@@ -52,12 +52,14 @@ impl<L, NL, R, NR> EitherExt<L, R> for Either<(L, NL), (R, NR)> {
 pub trait ExitableFuture<T> {
 	/// Returns the value of the future if it completes before the exit signal
 	/// is triggered. If the exit signal is triggered before the future
-	/// completes, then this function will return [`None`].
+	/// completes, then this function will return
+	/// [`RunnerError::ExitSignalReceived`].
 	fn with_cancel_check(self) -> impl Future<Output = Result<T, RunnerError>>;
 
 	/// Returns the value of the future if it completes before the exit signal
 	/// is triggered. If the exit signal is triggered before the future
-	/// completes, then this function will return [`None`].
+	/// completes, then this function will return
+	/// [`RunnerError::ExitSignalReceived`].
 	/// This function takes a [`CancellationToken`] as an argument, which
 	/// allows you to specify a custom cancellation token for the future.
 	/// This is basically the same as
