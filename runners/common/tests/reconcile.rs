@@ -62,9 +62,10 @@ async fn applies_once_and_reports_every_time() {
 	let progress = setup.reconcile(Key::Deployment(id)).await.unwrap();
 	assert!(matches!(progress, ReconcileOutcome::RequeueAfter(_)));
 	assert_eq!(upserts(&setup, id), 1);
+	// What the backend has right after the apply, not a guess.
 	assert_eq!(
 		setup.sent_statuses(),
-		[(id, ObservedDeploymentStatus::Deploying)]
+		[(id, ObservedDeploymentStatus::Running)]
 	);
 
 	for _ in 0..3 {
@@ -107,7 +108,7 @@ async fn a_deploying_deployment_is_pending() {
 }
 
 /// Stopping and starting are the same upsert with a different spec. Nothing is
-/// ever deleted, and a stop reports nothing until it is observed stopped.
+/// ever deleted, and each apply reports what the backend has right after it.
 #[tokio::test]
 async fn stopping_and_starting_go_through_the_same_upsert() {
 	let setup = setup().await;
@@ -129,7 +130,10 @@ async fn stopping_and_starting_go_through_the_same_upsert() {
 	setup.reconcile(Key::Deployment(id)).await.unwrap();
 	assert_eq!(upserts(&setup, id), 2);
 	assert!(!setup.mock_state.held(id).unwrap().should_run);
-	assert_eq!(setup.sent_statuses(), []);
+	assert_eq!(
+		setup.sent_statuses(),
+		[(id, ObservedDeploymentStatus::Stopped)]
+	);
 
 	setup.reconcile(Key::Deployment(id)).await.unwrap();
 	assert_eq!(
@@ -144,7 +148,7 @@ async fn stopping_and_starting_go_through_the_same_upsert() {
 	assert!(setup.mock_state.held(id).unwrap().should_run);
 	assert_eq!(
 		setup.sent_statuses(),
-		[(id, ObservedDeploymentStatus::Deploying)]
+		[(id, ObservedDeploymentStatus::Running)]
 	);
 
 	assert!(

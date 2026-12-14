@@ -1108,7 +1108,7 @@ async fn a_deployment_flows_to_the_backend_and_its_status_back() {
 		|| {
 			server.reported_statuses(runner_id, id) ==
 				[
-					ObservedDeploymentStatus::Deploying,
+					ObservedDeploymentStatus::Running,
 					ObservedDeploymentStatus::Running,
 				]
 		},

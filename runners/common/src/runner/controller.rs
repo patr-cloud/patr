@@ -418,24 +418,15 @@ where
 				// it became
 				_ => {
 					info!(deployment_id = %id, "Applying deployment");
-					let should_run = deployment.should_run;
 					let applied = executor
 						.upsert_deployment(WithId::new(id, deployment), running_details, &spec_hash)
 						.await?;
 
-					// Nothing has observed the new spec yet, so one that should run is
-					// reported as deploying. One that shouldn't is left alone: the API
-					// is already showing `stopping` on its own until it is observed
-					// stopped, and reporting `deploying` for one that was already stopped
-					// would briefly blip it if it's already stopped.
-					//
-					// For example: a secret is rotated while a deployment is stopped.
-					// Its spec changed, so it is applied again, at zero replicas. If
-					// that reported `deploying`, the API would show `stopping` even
-					// thought it was just showing `stopped` for a few seconds, until
-					// it is observed stopped again, though nothing was running.
-					if should_run {
-						_ = status_sender.send((id, ObservedDeploymentStatus::Deploying));
+					// Reported as the backend has it now, not as a guess: an edit that
+					// changes nothing that runs, like a rename, stays `running`, and one
+					// that shouldn't run reads as it is until it is observed stopped.
+					if let Some(observed) = executor.observe_deployment(id).await? {
+						_ = status_sender.send((id, observed.status));
 					}
 
 					Ok(ReconcileOutcome::RequeueAfter(match applied {

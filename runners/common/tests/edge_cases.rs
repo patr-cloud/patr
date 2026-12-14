@@ -30,9 +30,13 @@ async fn create_with_deploy_on_create_false_stays_stopped() {
 		1
 	);
 	assert!(!setup.mock_state.held(id).unwrap().should_run);
+	// Once when it is applied, and once when it is looked at again.
 	assert_eq!(
 		setup.sent_statuses(),
-		[(id, ObservedDeploymentStatus::Stopped)]
+		[
+			(id, ObservedDeploymentStatus::Stopped),
+			(id, ObservedDeploymentStatus::Stopped)
+		]
 	);
 }
 

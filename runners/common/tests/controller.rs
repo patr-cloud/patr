@@ -314,7 +314,7 @@ async fn one_failure_is_silent_and_the_second_in_a_row_is_reported() {
 		Duration::from_secs(12),
 	)
 	.await;
-	assert_eq!(earlier, [(id, ObservedDeploymentStatus::Deploying)]);
+	assert_eq!(earlier, []);
 	assert_eq!(calls(&setup, ExecutorCall::Upsert(id)), 3);
 
 	// A new spec fails once, and then applies: nothing is reported as errored.
@@ -327,7 +327,7 @@ async fn one_failure_is_silent_and_the_second_in_a_row_is_reported() {
 	let earlier = wait_for_status(
 		&mut controller,
 		id,
-		ObservedDeploymentStatus::Deploying,
+		ObservedDeploymentStatus::Running,
 		Duration::from_secs(5),
 	)
 	.await;
@@ -349,10 +349,11 @@ async fn the_sweep_leaves_waiting_and_backed_off_keys_alone() {
 	);
 	let started = std::time::Instant::now();
 	let controller = setup.spawn_controller();
+	// Before its apply, right after it, and when it is looked at again.
 	wait_for_calls(
 		&setup,
 		ExecutorCall::Observe(settled),
-		2,
+		3,
 		Duration::from_secs(10),
 	)
 	.await;
@@ -371,15 +372,16 @@ async fn the_sweep_leaves_waiting_and_backed_off_keys_alone() {
 	wait_for_calls(
 		&setup,
 		ExecutorCall::Observe(settled),
-		3,
+		4,
 		Duration::from_secs(3),
 	)
 	.await;
 	tokio::time::sleep(Duration::from_secs(2)).await;
 
-	assert_eq!(calls(&setup, ExecutorCall::Observe(waiting)), 1);
+	// Before its one apply and right after it, and not again.
+	assert_eq!(calls(&setup, ExecutorCall::Observe(waiting)), 2);
 	assert_eq!(calls(&setup, ExecutorCall::Upsert(failing)), 5);
-	assert_eq!(calls(&setup, ExecutorCall::Observe(settled)), 3);
+	assert_eq!(calls(&setup, ExecutorCall::Observe(settled)), 4);
 }
 
 /// A sweep that can't list what to reconcile acts on nothing, reconnects to
