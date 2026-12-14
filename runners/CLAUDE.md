@@ -5,10 +5,10 @@ Runners reconcile Patr resources (deployments + managed URLs) onto a backend. Se
 ## The model
 
 - `runners/common` is the framework; a concrete runner (docker) is a thin binary that implements the single **`RunnerExecutor`** trait (`common/src/executor.rs`) and calls `Runner::<E>::init().await?.run().await`.
-- State lives in a local **SQLite** DB (desired state); the executor reports actual state; the runner reconciles.
+- State lives in a local **SQLite** DB (desired state); the executor reports actual state; the runner reconciles. Statuses are never stored: every reconcile observes the backend and reports what it sees.
 - The runner is headless: it always connects to the Patr API over WebSocket, and serves no HTTP API or UI of its own — see below.
 - The runner is **its own identity**: config `apiToken` is its `patr_rn_…` runner token (Bearer to the API and WebSocket, Basic password to loki/mimir/openbao). Its permissions are fixed in the API (`api/src/models/permissions/runner.rs`): read across its workspace, `runner::{view,edit}` on itself. A new API call from the runner therefore needs `Runner` in the endpoint's `client_type` and a permission that map holds; widening the map is an access-control change. A rejected token or `RunnerAlreadyConnected` is logged with the `patr runner setup reconnect` fix and retried, never fatal.
-- Architecture is a **ractor actor tree**: `RunnerSupervisor → ResourceSupervisor + WebSocketActor → DeploymentActor`. Deployments are actor-backed; managed URLs are reconciled statelessly. (This actor refactor is done, not pending.)
+- Architecture is **two loops joined in `Runner::run`** (`common/src/runner/`). `websocket.rs` keeps SQLite current (stream messages, plus a resync on every connect and on a timer), queues the keys they affect and sends statuses upstream. `controller.rs` is a work queue of `Key::{System, Deployment(id)}`, fed by those, by the executor's `watch` events and by a periodic sweep; it reconciles one key at a time, with per-key backoff. A managed URL isn't a key: it's a `Route`, and **only `System` writes routes**.
 
 ## Spec version
 
@@ -18,11 +18,11 @@ Runners reconcile Patr resources (deployments + managed URLs) onto a backend. Se
 
 New crate depending on `common`, implement `RunnerExecutor`, `main = Runner::<E>::init().await?.run().await`, add a `config/runner.<name>.sample.json`, register in workspace members. Config filename is derived from the **binary name** at runtime (`runner_internal_name()`), so renaming the binary silently changes which config file is read.
 
-Adding a new *resource type* (database, static site) is scaffolded for but not wired: `ResourceSupervisorMessage` carries a `resource_type` field that's currently `#[allow(dead_code)]`.
+Adding a new *resource type* (database, static site) means a new `Key` variant (`common/src/runner/controller.rs`): `reconcile` matches on it, the executor's `list` and `watch` return it, and its `Display`/`FromStr` are what an executor writes as the owner of what it creates (`patr.owner` in Docker).
 
 ## `runners/kubernetes` — reference only, not built
 
-Crate name is `controller`. It predates the common-library/actor design, does **not** depend on `common`, doesn't implement `RunnerExecutor`, and its `main` is effectively dead. It's `exclude`d from the workspace, so nothing builds it and its `workspace = true` dependency inheritance no longer resolves — it's kept purely as a reference for a future Kubernetes runner. **Don't extend it or wire it back up without rewriting it against `RunnerExecutor`.**
+Crate name is `controller`. It predates the common-library design, does **not** depend on `common`, doesn't implement `RunnerExecutor`, and its `main` is effectively dead. It's `exclude`d from the workspace, so nothing builds it and its `workspace = true` dependency inheritance no longer resolves — it's kept purely as a reference for a future Kubernetes runner. **Don't extend it or wire it back up without rewriting it against `RunnerExecutor`.**
 
 ## Self-hosted operation
 
