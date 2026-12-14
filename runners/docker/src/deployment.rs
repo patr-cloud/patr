@@ -685,9 +685,20 @@ pub(crate) async fn observe(
 	// in prose that differs between its image stores. The registry answers in
 	// status codes, so when a task was rejected, it is asked for the image:
 	// one that isn't there, or that the runner may not pull, is why.
-	let image_pull_failed = if current_tasks
-		.iter()
-		.any(|status| status.state == Some(TaskState::REJECTED)) &&
+	//
+	// Only while the service is short of its tasks, and only for a recent
+	// rejection: Swarm keeps a rejected task in its history long after the
+	// deployment has recovered, and a running deployment whose tag has since
+	// been deleted hasn't failed a pull.
+	let image_pull_failed = if running < desired &&
+		current_tasks
+			.iter()
+			.filter(|status| status.state == Some(TaskState::REJECTED))
+			.any(|status| {
+				status
+					.timestamp
+					.is_some_and(|at| at >= OffsetDateTime::now_utc() - constants::CRASHING_WINDOW)
+			}) &&
 		let Some(image) = service
 			.spec
 			.as_ref()

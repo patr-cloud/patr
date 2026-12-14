@@ -98,9 +98,20 @@ where
 			}
 			// Reconcile this resource now. And when I say now, I mean eventually.
 			key = reconcile_receiver.recv() => {
-				// The channel closes only when the WebSocket loop has ended.
+				// The channel closes only when the WebSocket loop has ended. On
+				// the exit signal it ends first if a reconcile was still running
+				// here, and that isn't a failure.
 				let Some(key) = key else {
-					return Err(RunnerError::host("the WebSocket loop's channel closed"));
+					return Err(
+						if GLOBAL_CANCEL_TOKEN
+							.get_or_init(CancellationToken::new)
+							.is_cancelled()
+						{
+							RunnerError::ExitSignalReceived
+						} else {
+							RunnerError::host("the WebSocket loop's channel closed")
+						},
+					);
 				};
 				// What upstream wants of it changed, so its backoff starts
 				// over.
