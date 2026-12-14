@@ -6,12 +6,19 @@ import {
 	createUserWithWorkspace,
 	createSecondMemberWithRole,
 	getPermissionId,
+	RunnerHandle,
 } from '@/prelude';
-import type { ApiClient, UserHandle } from '@/prelude';
+import type { ApiClient, DockerVersion, UserHandle } from '@/prelude';
 import { seedMachineType } from '@/helpers/db';
-import { createContainerRepo } from '@/helpers/registry';
+import { createContainerRepo, pushCommandImage } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
-import { createDeploymentAPI, DEPLOYMENT_METRIC_NAMES } from '@/helpers/deployment-api';
+import { waitFor } from '@/helpers/process';
+import {
+	createDeploymentAPI,
+	getDeploymentLogsAPI,
+	DEPLOYMENT_METRIC_NAMES,
+} from '@/helpers/deployment-api';
+import { waitForDeploymentStatus } from '@/helpers/deployment';
 import { openDeploymentDetail, metricsTab } from '@/helpers/ui/deployment';
 import {
 	configureObservability,
@@ -270,5 +277,85 @@ test.describe('deployment > logs/metrics RBAC [API]', () => {
 				clientIp: member.clientIp,
 			}),
 		).rejects.toThrow(/401/);
+	});
+});
+
+// Everything above reads canned data from the observability stub. This one is
+// the real path: a container on a real runner prints a line, the runner's Alloy
+// service picks it up from Docker and pushes it through the API's loki proxy
+// with the runner token, and the deployment logs endpoint reads it back. The
+// workspace is left unconfigured in the stub, so both the push and the read
+// reach the real Loki.
+test.describe('deployment > logs @docker', () => {
+	test('a line a running deployment prints is read back from its logs', async ({
+		api,
+		browser,
+	}, testInfo) => {
+		test.setTimeout(420_000);
+		await using user = await createUserWithWorkspace(api);
+		await using runner = await RunnerHandle.connect({
+			api,
+			user,
+			workspaceId: user.workspaceId,
+			dockerVersion: (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion,
+		});
+
+		const marker = `e2e-log-${crypto.randomUUID()}`;
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		await pushCommandImage({
+			dockerHost: runner.docker.dockerHost,
+			workspaceId: user.workspaceId,
+			repoName: repo.name,
+			tag: 'latest',
+			apiToken: runner.apiToken,
+			command: `echo ${marker}; exec sleep 3600`,
+		});
+
+		const dep = await createDeploymentAPI(api, user, user.workspaceId, {
+			repositoryId: repo.id,
+			runnerId: runner.runnerId,
+			imageTag: 'latest',
+			port: 80,
+			deployOnCreate: true,
+		});
+		await waitForDeploymentStatus(api, user, user.workspaceId, dep.id, 'running', {
+			timeoutMs: 180_000,
+		});
+
+		let lines: string[] = [];
+		await waitFor(
+			async () => {
+				lines = (await getDeploymentLogsAPI(api, user, user.workspaceId, dep.id)).map(
+					(l) => l.log,
+				);
+				return lines.some((line) => line.includes(marker));
+			},
+			{ timeoutMs: 180_000, intervalMs: 5000, label: 'deployment log line in loki' },
+		).catch(() => {});
+		expect(lines.join('\n')).toContain(marker);
+
+		// A search narrows to it, and one that matches nothing comes back empty.
+		const found = await getDeploymentLogsAPI(
+			api,
+			user,
+			user.workspaceId,
+			dep.id,
+			`?search=${marker}`,
+		);
+		expect(found.map((l) => l.log).join('\n')).toContain(marker);
+		expect(
+			await getDeploymentLogsAPI(api, user, user.workspaceId, dep.id, '?search=e2e-no-such'),
+		).toEqual([]);
+
+		// And the dashboard's Logs tab shows it.
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'logs');
+			await expect(page.getByText(marker)).toBeVisible({ timeout: 15_000 });
+		} finally {
+			await context.close();
+		}
 	});
 });

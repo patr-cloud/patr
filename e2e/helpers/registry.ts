@@ -200,6 +200,38 @@ export async function pushImageToPatrRegistry(opts: {
 	return { ref };
 }
 
+// Push a busybox image whose default command is `sh -c <command>` into the Patr
+// registry. A deployment can't override its image's command, so a test that
+// needs a container to print a line, exit non-zero or listen on nothing bakes
+// that into the image. Made by committing a created (never started) busybox
+// container with a new CMD, which needs no build context.
+export async function pushCommandImage(opts: {
+	dockerHost: string;
+	workspaceId: string;
+	repoName: string;
+	tag: string;
+	apiToken: string;
+	command: string;
+}): Promise<{ ref: string }> {
+	const ref = `${REGISTRY_HOST}/${opts.workspaceId}/${opts.repoName}:${opts.tag}`;
+	const docker = (args: string[]) => execa('docker', ['-H', opts.dockerHost, ...args]);
+
+	await docker(['pull', 'busybox:latest']);
+	const { stdout: containerId } = await docker(['create', 'busybox:latest']);
+	await docker([
+		'commit',
+		'--change',
+		`CMD ${JSON.stringify(['sh', '-c', opts.command])}`,
+		containerId.trim(),
+		ref,
+	]);
+	await docker(['rm', containerId.trim()]);
+	await docker(['login', REGISTRY_HOST, '-u', 'patr', '-p', opts.apiToken]);
+	await docker(['push', ref]);
+
+	return { ref };
+}
+
 export type DockerResult = { ok: boolean; stdout: string; stderr: string };
 
 // `docker login` against the Patr registry, returning the result without

@@ -38,7 +38,10 @@ use bollard::{
 	},
 };
 use futures::{StreamExt, TryStreamExt, future};
-use models::api::workspace::{container_registry::*, deployment::*};
+use models::{
+	api::workspace::{container_registry::*, deployment::*},
+	utils::constants::CONTAINER_REGISTRY_URL,
+};
 
 use crate::prelude::*;
 
@@ -526,7 +529,9 @@ pub(crate) async fn delete(
 
 /// What Docker has of a deployment, or `None` if it has nothing.
 pub(crate) async fn observe(
-	DockerRunner { docker, .. }: &DockerRunner,
+	DockerRunner {
+		docker, settings, ..
+	}: &DockerRunner,
 	deployment_id: Uuid,
 ) -> Result<Option<ObservedDeployment>, RunnerError> {
 	let owner = HashMap::from([(
@@ -633,15 +638,27 @@ pub(crate) async fn observe(
 		.await
 		.map_err(RunnerError::host)?;
 
-	// Tasks created since the service was last updated run its current spec.
-	// Older ones are history from earlier versions.
+	// A task is of the service's current spec if it was made from the same
+	// template. Others are history from earlier specs. Timestamps can't tell:
+	// Swarm moves the service's `UpdatedAt` on its own, sometimes to just after
+	// its first task was created. `Runtime` is left out because Docker only
+	// fills it in on the task.
+	let template = service
+		.spec
+		.as_ref()
+		.and_then(|spec| spec.task_template.clone())
+		.map(|template| TaskSpec {
+			runtime: None,
+			..template
+		});
 	let current_tasks = tasks
 		.iter()
 		.filter(|task| task.service_id.is_some() && task.service_id == service.id)
 		.filter(|task| {
-			task.created_at
-				.zip(service.updated_at)
-				.is_none_or(|(created, updated)| created >= updated)
+			task.spec.clone().map(|spec| TaskSpec {
+				runtime: None,
+				..spec
+			}) == template
 		})
 		.filter_map(|task| task.status.as_ref())
 		.collect::<Vec<_>>();
@@ -660,10 +677,43 @@ pub(crate) async fn observe(
 		.and_then(|status| status.state)
 		.is_some_and(|state| state == ServiceUpdateStatusStateEnum::UPDATING);
 
+	// A node rejects a task for more than one reason, and Docker only says why
+	// in prose that differs between its image stores. The registry answers in
+	// status codes, so when a task was rejected, it is asked for the image:
+	// one that isn't there, or that the runner may not pull, is why.
+	let image_pull_failed = if current_tasks
+		.iter()
+		.any(|status| status.state == Some(TaskState::REJECTED)) &&
+		let Some(image) = service
+			.spec
+			.as_ref()
+			.and_then(|spec| spec.task_template.as_ref())
+			.and_then(|task| task.container_spec.as_ref())
+			.and_then(|container| container.image.as_ref())
+	{
+		let registry_auth = image
+			.starts_with(&format!("{CONTAINER_REGISTRY_URL}/"))
+			.then(|| DockerCredentials {
+				username: Some("patr".to_string()),
+				password: Some(settings.api_token.0.token().to_string()),
+				serveraddress: Some(String::from(CONTAINER_REGISTRY_URL)),
+				..Default::default()
+			});
+		matches!(
+			docker.inspect_registry_image(image, registry_auth).await,
+			Err(DockerError::DockerResponseServerError {
+				status_code: 401 | 403 | 404,
+				..
+			})
+		)
+	} else {
+		false
+	};
+
 	// The first rule that matches wins.
 	let status = if has_task(TaskState::PENDING, "unsupported platform") {
 		ObservedDeploymentStatus::InvalidArchitecture
-	} else if has_task(TaskState::REJECTED, "No such image") {
+	} else if image_pull_failed {
 		ObservedDeploymentStatus::ImagePullFailed
 	} else if !unhealthy_containers.is_empty() || has_task(TaskState::FAILED, "unhealthy") {
 		ObservedDeploymentStatus::HealthCheckFailing
