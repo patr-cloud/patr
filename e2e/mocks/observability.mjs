@@ -8,13 +8,15 @@
 //   - assert the exact LogQL/PromQL + step/limit and the x-scope-orgid header
 //     (every request is recorded),
 //   - and still see real data end-to-end: an un-configured workspace is
-//     proxied to the real Loki/Mimir compose services (REAL_LOKI / REAL_MIMIR).
+//     proxied to the real Loki/Mimir compose services (REAL_LOKI / REAL_MIMIR),
+//     the tail websocket included.
 //
 // State is keyed by the x-scope-orgid header (= workspace id) so parallel tests
 // don't collide. Control plane: POST /__configure, GET /__requests, POST /__reset.
 // Plain node:http (+ hand-rolled WS frames for the tail), no deps.
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import { connect } from 'node:net';
 
 const PORT = Number(process.env.OBS_MOCK_PORT ?? 13900);
 const REAL_LOKI = process.env.REAL_LOKI ?? 'http://127.0.0.1:13100';
@@ -146,8 +148,10 @@ const server = createServer(async (req, res) => {
 // --- Loki tail (server→client websocket) ---
 // Minimal hand-rolled WS: complete the handshake, then push the org's configured
 // tail frames as Loki tail messages ({streams:[{values:[[ns,line]]}]}). Server
-// frames are unmasked text frames; we never read client frames.
-server.on('upgrade', (req, socket) => {
+// frames are unmasked text frames; we never read client frames. An un-configured
+// workspace's tail is piped to the real Loki instead, bytes in both directions,
+// so the dashboard's log stream shows what a real runner pushed.
+server.on('upgrade', (req, socket, head) => {
   const [path, search = ''] = (req.url ?? '').split(/\?(.*)/s);
   const org = String(req.headers['x-scope-orgid'] ?? '');
   if (path !== '/loki/api/v1/tail') {
@@ -160,6 +164,26 @@ server.on('upgrade', (req, socket) => {
     query: Object.fromEntries(new URLSearchParams(search)),
     headers: { 'x-scope-orgid': org },
   });
+
+  if (!configs.has(org)) {
+    const real = new URL(REAL_LOKI);
+    const upstream = connect(Number(real.port || 80), real.hostname, () => {
+      // The handshake is replayed as it came, with only the host rewritten.
+      const headers = [];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const name = req.rawHeaders[i];
+        headers.push(`${name}: ${name.toLowerCase() === 'host' ? real.host : req.rawHeaders[i + 1]}`);
+      }
+      upstream.write(`${req.method} ${req.url} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`);
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+    socket.on('close', () => upstream.destroy());
+    upstream.on('close', () => socket.destroy());
+    return;
+  }
 
   const key = req.headers['sec-websocket-key'];
   const accept = createHash('sha1')

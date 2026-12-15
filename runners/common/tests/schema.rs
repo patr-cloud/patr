@@ -1,4 +1,6 @@
-use common::{db, prelude::*};
+use std::collections::BTreeMap;
+
+use common::{db, prelude::*, runner::db_helpers};
 
 /// A runner config around the database at `file`, for the migrations, which
 /// take one.
@@ -17,8 +19,12 @@ fn settings(file: String) -> RunnerSettings<()> {
 	}
 }
 
-#[tokio::test]
-async fn fresh_db_has_all_tables() {
+/// A freshly initialized database in a temp directory, and its config.
+async fn fresh_database() -> (
+	sqlx::Pool<DatabaseType>,
+	RunnerSettings<()>,
+	tempfile::TempDir,
+) {
 	let temp_dir = tempfile::TempDir::new().unwrap();
 	let db_path = temp_dir.path().join("test.db");
 
@@ -26,6 +32,13 @@ async fn fresh_db_has_all_tables() {
 
 	let database = db::connect(&config.database).await.unwrap();
 	db::initialize(&database, &config).await.unwrap();
+
+	(database, config, temp_dir)
+}
+
+#[tokio::test]
+async fn fresh_db_has_all_tables() {
+	let (database, _config, _temp_dir) = fresh_database().await;
 
 	let tables = sqlx::query("SELECT name FROM sqlite_schema WHERE type = 'table'")
 		.fetch_all(&database)
@@ -45,6 +58,8 @@ async fn fresh_db_has_all_tables() {
 		"deployment_config_mounts",
 		"deployment_deploy_history",
 		"deployment_volume",
+		"managed_url",
+		"secret",
 	];
 
 	for table in expected {
@@ -57,24 +72,18 @@ async fn fresh_db_has_all_tables() {
 
 #[tokio::test]
 async fn named_constraint_violation_includes_constraint_name() {
-	let temp_dir = tempfile::TempDir::new().unwrap();
-	let db_path = temp_dir.path().join("test.db");
+	let (database, _config, _temp_dir) = fresh_database().await;
 
-	let config = settings(db_path.to_string_lossy().to_string());
-
-	let database = db::connect(&config.database).await.unwrap();
-	db::initialize(&database, &config).await.unwrap();
-
-	// Try to insert a deployment with an invalid status.
+	// Try to insert a deployment that scales further than is allowed.
 	let result = sqlx::query(
 		r#"
 		INSERT INTO deployment(
-			id, name, registry, image_name, image_tag, status,
+			id, name, registry, image_name, image_tag, should_run,
 			min_horizontal_scale, max_horizontal_scale, machine_type,
 			deploy_on_push
 		) VALUES (
-			'test-id', 'test', 'docker.io', 'nginx', 'latest', 'bogus_status',
-			1, 1, 'b3cf3771-fa39-4281-bfdf-eb2e65a061b6', 0
+			'test-id', 'test', 'docker.io', 'nginx', 'latest', 1,
+			1, 300, 'b3cf3771fa394281bfdfeb2e65a061b6', 0
 		)
 		"#,
 	)
@@ -83,7 +92,378 @@ async fn named_constraint_violation_includes_constraint_name() {
 
 	let err = result.unwrap_err().to_string();
 	assert!(
-		err.contains("deployment_chk_status_enum"),
+		err.contains("deployment_chk_max_horizontal_scale_range"),
 		"expected error to mention constraint name, got: {err}"
 	);
+}
+
+/// A fresh database has never completed a resync, which is what keeps the
+/// controller from starting on it.
+#[tokio::test]
+async fn fresh_db_has_no_last_resync() {
+	let (database, _config, _temp_dir) = fresh_database().await;
+
+	let last_resync = sqlx::query("SELECT value FROM meta_data WHERE id = 'last_resync'")
+		.fetch_optional(&database)
+		.await
+		.unwrap();
+
+	assert!(last_resync.is_none());
+}
+
+/// The `deployment` table as it was before `m007_deployment_should_run`.
+const PRE_M007_DEPLOYMENT: &str = r#"
+	CREATE TABLE deployment(
+		id TEXT NOT NULL PRIMARY KEY,
+		name TEXT NOT NULL,
+		registry TEXT NOT NULL,
+		image_name TEXT,
+		repository_id TEXT,
+		image_tag TEXT NOT NULL,
+		status TEXT NOT NULL,
+		min_horizontal_scale INTEGER NOT NULL,
+		max_horizontal_scale INTEGER NOT NULL,
+		machine_type TEXT NOT NULL,
+		deploy_on_push BOOLEAN NOT NULL,
+		startup_probe_port INTEGER,
+		startup_probe_path TEXT,
+		startup_probe_port_type TEXT
+			CONSTRAINT deployment_chk_startup_probe_port_type_enum
+			CHECK(startup_probe_port_type IN ('http')),
+		liveness_probe_port INTEGER,
+		liveness_probe_path TEXT,
+		liveness_probe_port_type TEXT
+			CONSTRAINT deployment_chk_liveness_probe_port_type_enum
+			CHECK(liveness_probe_port_type IN ('http')),
+		current_live_digest TEXT,
+		deleted DATETIME,
+
+		CONSTRAINT deployment_chk_registry_image_name_repository_id_exclusivity CHECK(
+			(
+				registry = 'registry.patr.cloud' AND
+				repository_id IS NOT NULL AND
+				image_name IS NULL
+			) OR (
+				registry != 'registry.patr.cloud' AND
+				image_name IS NOT NULL AND
+				repository_id IS NULL
+			)
+		),
+
+		CONSTRAINT deployment_chk_status_enum CHECK(
+			status IN (
+				'created',
+				'pushed',
+				'deploying',
+				'running',
+				'stopped',
+				'errored',
+				'deleted'
+			)
+		),
+
+		CONSTRAINT deployment_chk_min_horizontal_scale_range CHECK(
+			min_horizontal_scale >= 0 AND
+			min_horizontal_scale <= 256 AND
+			min_horizontal_scale <= max_horizontal_scale
+		),
+
+		CONSTRAINT deployment_chk_max_horizontal_scale_range CHECK(
+			max_horizontal_scale >= 0 AND
+			max_horizontal_scale <= 256 AND
+			max_horizontal_scale >= min_horizontal_scale
+		),
+
+		CONSTRAINT deployment_chk_image_name_nonempty
+			CHECK(LENGTH(TRIM(image_name)) > 0),
+		CONSTRAINT deployment_chk_image_tag_nonempty
+			CHECK(LENGTH(TRIM(image_tag)) > 0),
+
+		CONSTRAINT deployment_chk_startup_probe_cohesion CHECK(
+			(
+				startup_probe_port IS NULL AND
+				startup_probe_path IS NULL AND
+				startup_probe_port_type IS NULL
+			) OR (
+				startup_probe_port IS NOT NULL AND
+				startup_probe_path IS NOT NULL AND
+				startup_probe_port_type IS NOT NULL
+			)
+		),
+
+		CONSTRAINT deployment_chk_liveness_probe_cohesion CHECK(
+			(
+				liveness_probe_port IS NULL AND
+				liveness_probe_path IS NULL AND
+				liveness_probe_port_type IS NULL
+			) OR (
+				liveness_probe_port IS NOT NULL AND
+				liveness_probe_path IS NOT NULL AND
+				liveness_probe_port_type IS NOT NULL
+			)
+		),
+
+		FOREIGN KEY(machine_type) REFERENCES deployment_machine_type(id),
+		FOREIGN KEY(id, startup_probe_port, startup_probe_port_type)
+			REFERENCES deployment_exposed_port(deployment_id, port, port_type),
+		FOREIGN KEY(id, liveness_probe_port, liveness_probe_port_type)
+			REFERENCES deployment_exposed_port(deployment_id, port, port_type)
+	);
+"#;
+
+/// The `CREATE` statement of the `deployment` table, with all whitespace
+/// removed.
+async fn deployment_table_sql(database: &sqlx::Pool<DatabaseType>) -> String {
+	sqlx::query("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'deployment'")
+		.fetch_one(database)
+		.await
+		.unwrap()
+		.get::<String, _>("sql")
+		.chars()
+		.filter(|c| !c.is_whitespace())
+		.collect()
+}
+
+/// Actually executes `m007_deployment_should_run`, against a database at the
+/// schema before it that holds a deployment in every status, with rows in
+/// every table that points at one. A fresh database marks every migration
+/// applied without running it, so this rebuilds the old `deployment` table by
+/// hand, fills it, un-marks the migration, and runs the same initialization an
+/// upgraded runner does.
+#[tokio::test]
+async fn m007_migrates_a_populated_database() {
+	let (database, config, _temp_dir) = fresh_database().await;
+
+	for statement in [
+		"DROP TABLE deployment",
+		PRE_M007_DEPLOYMENT,
+		"DELETE FROM migrations WHERE name = 'm007_deployment_should_run'",
+	] {
+		sqlx::query(statement).execute(&database).await.unwrap();
+	}
+
+	let deployments = [
+		"created",
+		"pushed",
+		"deploying",
+		"running",
+		"errored",
+		"stopped",
+		"deleted",
+	]
+	.map(|status| (status, Uuid::new_v4()));
+	let [.., (_, running), _, (_, stopped), _] = deployments;
+	let repository = Uuid::new_v4();
+	let secret = Uuid::new_v4();
+	let machine_type = Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap();
+
+	for (status, id) in deployments {
+		// The stopped one is on Patr's registry, and was deleted too.
+		let on_patr_registry = id == stopped;
+		sqlx::query(
+			r#"
+			INSERT INTO deployment(
+				id, name, registry, image_name, repository_id, image_tag, status,
+				min_horizontal_scale, max_horizontal_scale, machine_type,
+				deploy_on_push, current_live_digest, deleted
+			) VALUES (
+				$1, $2, $3, $4, $5, 'latest', $6, 1, 2, $7, 1, 'sha256:abc', $8
+			)
+			"#,
+		)
+		.bind(id)
+		.bind(format!("deployment-{status}"))
+		.bind(
+			if on_patr_registry {
+				"registry.patr.cloud"
+			} else {
+				"docker.io"
+			},
+		)
+		.bind((!on_patr_registry).then_some("nginx"))
+		.bind(on_patr_registry.then_some(repository))
+		.bind(status)
+		.bind(machine_type)
+		.bind(on_patr_registry.then_some("2026-10-01T00:00:00Z"))
+		.execute(&database)
+		.await
+		.unwrap();
+	}
+
+	// Rows in every table that points at the running deployment, and its
+	// probe, which points back at one of them.
+	for statement in [
+		"INSERT INTO deployment_exposed_port(deployment_id, port, port_type) VALUES ($1, 80, 'http')",
+		"UPDATE deployment SET startup_probe_port = 80, startup_probe_path = '/health', startup_probe_port_type = 'http' WHERE id = $1",
+		"INSERT INTO deployment_environment_variable(deployment_id, name, value) VALUES ($1, 'PLAIN', 'value')",
+		"INSERT INTO deployment_config_mounts(deployment_id, path, file) VALUES ($1, '/etc/app.conf', x'6b6579')",
+		"INSERT INTO deployment_volume(deployment_id, path) VALUES ($1, '/data')",
+		"INSERT INTO deployment_deploy_history(deployment_id, image_digest, registry, image_tag, image_name, created) VALUES ($1, 'sha256:abc', 'docker.io', 'latest', 'nginx', '2026-10-01T00:00:00Z')",
+		"INSERT INTO managed_url(id, host, path, deployment_id, port) VALUES ('managed-url', 'app.example.com', '/', $1, 80)",
+	] {
+		sqlx::query(statement)
+			.bind(running)
+			.execute(&database)
+			.await
+			.unwrap();
+	}
+	sqlx::query(
+		"INSERT INTO deployment_environment_variable(deployment_id, name, secret_id) VALUES ($1, 'SECRET', $2)",
+	)
+	.bind(running)
+	.bind(secret)
+	.execute(&database)
+	.await
+	.unwrap();
+	sqlx::query("INSERT INTO secret(id, last_updated) VALUES ($1, '2026-10-01T00:00:00Z')")
+		.bind(secret)
+		.execute(&database)
+		.await
+		.unwrap();
+
+	db::initialize(&database, &config)
+		.await
+		.expect("m007 must apply to a populated database");
+
+	// Only a deployment that was stopped, or deleted, shouldn't run.
+	let should_run = sqlx::query("SELECT id, should_run FROM deployment")
+		.fetch_all(&database)
+		.await
+		.unwrap()
+		.into_iter()
+		.map(|row| (row.get::<Uuid, _>("id"), row.get::<bool, _>("should_run")))
+		.collect::<BTreeMap<_, _>>();
+	assert_eq!(
+		should_run,
+		deployments
+			.into_iter()
+			.map(|(status, id)| (id, !["stopped", "deleted"].contains(&status)))
+			.collect()
+	);
+
+	// The migrated table is exactly the fresh one, and the copy it was
+	// rebuilt from is gone.
+	let (fresh, _fresh_config, _fresh_dir) = fresh_database().await;
+	assert_eq!(
+		deployment_table_sql(&database).await,
+		deployment_table_sql(&fresh).await
+	);
+	let leftovers = sqlx::query("SELECT name FROM sqlite_schema WHERE name = 'deployment_old'")
+		.fetch_all(&database)
+		.await
+		.unwrap();
+	assert!(leftovers.is_empty());
+
+	// Everything else on the rows survived.
+	let row = sqlx::query(
+		"SELECT registry, repository_id, max_horizontal_scale, current_live_digest, deleted FROM deployment WHERE id = $1",
+	)
+	.bind(stopped)
+	.fetch_one(&database)
+	.await
+	.unwrap();
+	assert_eq!(row.get::<String, _>("registry"), "registry.patr.cloud");
+	assert_eq!(row.get::<Uuid, _>("repository_id"), repository);
+	assert_eq!(row.get::<i64, _>("max_horizontal_scale"), 2);
+	assert_eq!(row.get::<String, _>("current_live_digest"), "sha256:abc");
+	assert_eq!(row.get::<String, _>("deleted"), "2026-10-01T00:00:00Z");
+
+	for (table, expected) in [
+		("deployment_exposed_port", 1),
+		("deployment_environment_variable", 2),
+		("deployment_config_mounts", 1),
+		("deployment_volume", 1),
+		("deployment_deploy_history", 1),
+		("managed_url", 1),
+		("secret", 1),
+	] {
+		let count = sqlx::query(sqlx::AssertSqlSafe(format!(
+			"SELECT COUNT(*) AS count FROM {table}"
+		)))
+		.fetch_one(&database)
+		.await
+		.unwrap()
+		.get::<i64, _>("count");
+		assert_eq!(count, expected, "unexpected row count in {table}");
+	}
+
+	// Every row that pointed at a deployment still points at one, and new
+	// ones are still checked.
+	let violations = sqlx::query("PRAGMA foreign_key_check")
+		.fetch_all(&database)
+		.await
+		.unwrap();
+	assert!(violations.is_empty(), "foreign keys must still hold");
+	let orphan = sqlx::query(
+		"INSERT INTO deployment_volume(deployment_id, path) VALUES ('nothing', '/data')",
+	)
+	.execute(&database)
+	.await;
+	assert!(orphan.is_err(), "foreign keys must still be enforced");
+
+	// And the runner reads the migrated deployment the way it reads any other.
+	let (deployment, running_details) = db_helpers::get_local_deployment_info(&database, running)
+		.await
+		.unwrap();
+	assert!(deployment.should_run);
+	assert_eq!(running_details.startup_probe.unwrap().path, "/health");
+	assert_eq!(running_details.environment_variables.len(), 2);
+}
+
+/// A migration that fails leaves the database as it was, the table it had
+/// already rebuilt included, so the next start runs it again from the top.
+#[tokio::test]
+async fn m007_rolls_back_when_it_fails() {
+	let (database, config, _temp_dir) = fresh_database().await;
+
+	// The old table with a deployment and a row that points at it, and a
+	// trigger that fails the migration at its very last write: recording that
+	// it was applied.
+	for statement in [
+		"DROP TABLE deployment",
+		PRE_M007_DEPLOYMENT,
+		"DELETE FROM migrations WHERE name = 'm007_deployment_should_run'",
+		"INSERT INTO deployment(id, name, registry, image_name, image_tag, status, min_horizontal_scale, max_horizontal_scale, machine_type, deploy_on_push) VALUES ('kept', 'kept', 'docker.io', 'nginx', 'latest', 'stopped', 1, 1, 'b3cf3771fa394281bfdfeb2e65a061b6', 0)",
+		"INSERT INTO deployment_exposed_port(deployment_id, port, port_type) VALUES ('kept', 80, 'http')",
+		"CREATE TRIGGER fail_m007 BEFORE INSERT ON migrations BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+	] {
+		sqlx::query(statement).execute(&database).await.unwrap();
+	}
+
+	db::initialize(&database, &config)
+		.await
+		.expect_err("the migration can't be recorded");
+
+	let status = sqlx::query("SELECT status FROM deployment WHERE id = 'kept'")
+		.fetch_one(&database)
+		.await
+		.unwrap()
+		.get::<String, _>("status");
+	assert_eq!(status, "stopped");
+	let leftovers = sqlx::query("SELECT name FROM sqlite_schema WHERE name = 'deployment_old'")
+		.fetch_all(&database)
+		.await
+		.unwrap();
+	assert!(leftovers.is_empty());
+
+	// With whatever failed it out of the way, it applies.
+	sqlx::query("DROP TRIGGER fail_m007")
+		.execute(&database)
+		.await
+		.unwrap();
+	db::initialize(&database, &config)
+		.await
+		.expect("m007 must apply once it can be recorded");
+
+	let should_run = sqlx::query("SELECT should_run FROM deployment WHERE id = 'kept'")
+		.fetch_one(&database)
+		.await
+		.unwrap()
+		.get::<bool, _>("should_run");
+	assert!(!should_run);
+	let violations = sqlx::query("PRAGMA foreign_key_check")
+		.fetch_all(&database)
+		.await
+		.unwrap();
+	assert!(violations.is_empty(), "foreign keys must still hold");
 }

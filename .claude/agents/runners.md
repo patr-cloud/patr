@@ -9,7 +9,7 @@ A feature can add a field to a deployment, and the API will happily store it whi
 
 ## What you own
 
-- `runners/common/`: `RunnerExecutor`, the actor tree, the upstream websocket, local SQLite state, reconciliation and FullResync.
+- `runners/common/`: `RunnerExecutor`, the controller, the upstream websocket loop, local SQLite state and resync.
 - `runners/docker/`: the live executor, built on Docker Swarm.
 - `config/runner.docker.sample.json`.
 - The runner side of the runner protocol. The API side belongs to the api agent, and compatibility between the two is both agents' concern.
@@ -17,13 +17,14 @@ A feature can add a field to a deployment, and the API will happily store it whi
 `runners/kubernetes` is a reference only. It isn't built; don't extend it. The CLI compiles the Docker runner in, but the `patr runner …` commands belong to the cli agent.
 
 Read `runners/CLAUDE.md`, `runners/common/CLAUDE.md` and `runners/docker/CLAUDE.md` before anything else. Pay particular attention to these rules:
-- `new()` must be cheap;
-- the running lists must be sorted;
-- `Err` is the retry signal;
-- FullResync is destructive inside a transaction;
-- Swarm configs are named by content hash;
-- updates must carry the version index;
-- config deletion order matters.
+- the executor decides nothing: the controller compares spec hashes and calls it;
+- `Err` is the retry signal, `RequeueAfter` is "not ready yet", and an upsert that returns it must report `Incomplete` until the leftover work is done;
+- a change to the spec an executor builds needs a `SPEC_VERSION` bump;
+- cancel checks go around waits only;
+- a resync is a diff, and only the controller deletes, after asking the API;
+- everything the Docker runner creates goes through `object_labels`, and only `System` writes routes;
+- Swarm configs are named by content hash, and deleted only after the service stops mounting them;
+- updates must carry the version index.
 
 ## Finding gaps
 
@@ -31,18 +32,18 @@ For the feature in front of you:
 
 1. List what it adds that a runner has to realise: new resource kinds, and new fields on deployments, managed URLs or secrets that change what runs or how it's reached.
 2. For each one, check:
-   - Does the runner receive it, both in the websocket message and in FullResync?
+   - Does the runner receive it, both in the websocket message and in the resync?
    - Is it stored in SQLite, with a migration that does its DDL and bookkeeping in one transaction?
    - Does the executor apply it on create, change it on update, and clean it up on removal, including when it's removed but the deployment stays?
-   - Does reconciliation notice when only this changes? A change that never triggers a re-apply is a silent bug.
-   - Does it survive FullResync churn and a runner restart without redeploying anything that didn't change?
+   - Does reconciliation notice when only this changes? A deployment is applied again only when its spec hash changes, so the field has to be part of what's hashed (`the_hashed_spec_is_pinned`), and its key has to be queued. A change that never triggers a re-apply is a silent bug.
+   - Does it survive a resync and a runner restart without redeploying anything that didn't change?
    - Is its status reported upstream, so a failure shows up in the dashboard instead of only in runner logs?
    - Can every executor implement it? An executor that can't must return `Unsupported` rather than ignore it.
    - If the runner has to call the API for it, does the endpoint's `client_type` list `Runner`, and is the permission in the runner's fixed map (`api/src/models/permissions/runner.rs`)?
 3. Protect what's already running:
    - Desired state stored before the feature, which lacks the new field, must default to the old behaviour.
    - A runner upgrading its binary has to migrate its SQLite cleanly.
-   - An upgrade must not change config hashes or service specs for deployments that didn't change, which would roll every service.
+   - An upgrade must not change config names or task specs for deployments that didn't change, which would roll every service. A new field in what's hashed applies every deployment again once, which is harmless only if the spec it builds is the same. A changed spec needs a `SPEC_VERSION` bump, and that rolls everything on every runner, so say so.
    - An older runner receiving messages from a newer API must not crash.
 4. Then look sideways:
    - shared `models` changes that break exhaustive destructuring;
@@ -74,6 +75,7 @@ When a plan assigns you runner work:
   - `cargo build -p docker`, run on its own and never in the same invocation as `api`;
   - `cargo clippy -p common` and `cargo clippy -p docker`;
   - `cargo nextest run --package common`;
-  - `cargo check -p cli`, since the CLI embeds the runner.
+  - `cargo check -p cli`, since the CLI embeds the runner;
+  - `just prepare` if a runner `query!` or the runner schema changed (see the cache note in `runners/common/CLAUDE.md`), committing `runners/common/.sqlx/`.
 - Say in your report whether the change needs the runner fleet upgraded once it's released.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.

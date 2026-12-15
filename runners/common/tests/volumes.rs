@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use common::actors::db_helpers;
+use common::runner::db_helpers;
 
 use crate::prelude::*;
 
@@ -55,7 +55,7 @@ async fn stored_volumes(database: &sqlx::Pool<DatabaseType>, id: Uuid) -> Vec<St
 
 /// Regression: a deployment carrying a volume used to FK-violate on insert
 /// (the old mount table pointed at a volume table nothing ever populated),
-/// which rolled back the upstream transaction and wedged the WebSocket actor
+/// which rolled back the upstream transaction and wedged the WebSocket loop
 /// in a retry loop. The upsert must commit, and must round-trip.
 #[tokio::test]
 async fn upsert_with_volumes_commits_and_round_trips() {
@@ -151,7 +151,7 @@ async fn m006_replaces_the_volume_tables() {
 	common::migrations::run_migrations(
 		&mut conn,
 		&common::utils::constants::DATABASE_VERSION,
-		&setup.config,
+		&setup.config.clone().into_base(),
 	)
 	.await
 	.expect("m006 must apply");
@@ -204,6 +204,9 @@ async fn delete_removes_volume_rows() {
 	.await
 	.unwrap();
 
+	db_helpers::mark_deployment_deleted_in_database(&mut conn, id)
+		.await
+		.unwrap();
 	db_helpers::delete_deployment_in_database(&mut conn, id)
 		.await
 		.expect("delete must succeed with volume rows present");

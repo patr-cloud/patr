@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE deployment SET deleted = $2 WHERE id = $1 AND deleted IS NULL;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "35c5eece12f1382eead8e27b25b25c979189ee0b6abd1eeec4e821fecdfd4896"
+}

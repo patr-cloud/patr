@@ -43,7 +43,7 @@ async function taskContainerId(runner: RunnerHandle, deploymentId: string): Prom
 		'ps',
 		'-q',
 		'--filter',
-		`label=patr.deploymentId=${deploymentId}`,
+		`label=patr.owner=deployment/${deploymentId}`,
 	]);
 	return stdout.trim();
 }

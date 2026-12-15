@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM deployment_config_mounts WHERE deployment_id IN (SELECT id FROM deployment WHERE id = $1 AND deleted IS NOT NULL);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5a9f10db3385a2f6ef8e8b60845b5b1493eeccbd446a66a30cbdf878db311437"
+}

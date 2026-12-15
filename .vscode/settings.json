@@ -4,4 +4,11 @@
     "evenBetterToml.formatter.reorderInlineTables": true,
     "evenBetterToml.formatter.reorderArrays": false,
     "evenBetterToml.formatter.columnWidth": 200,
+    "rust-analyzer.check.workspace": false,
+    "rust-analyzer.check.extraEnv": {
+        "SQLX_OFFLINE": "true",
+    },
+    "rust-analyzer.cargo.extraEnv": {
+        "SQLX_OFFLINE": "true",
+    },
 }

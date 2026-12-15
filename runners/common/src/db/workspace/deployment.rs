@@ -47,7 +47,7 @@ pub async fn initialize_deployment_tables(
 			image_name TEXT,
 			repository_id TEXT,
 			image_tag TEXT NOT NULL,
-			status TEXT NOT NULL,
+			should_run BOOLEAN NOT NULL,
 			min_horizontal_scale INTEGER NOT NULL,
 			max_horizontal_scale INTEGER NOT NULL,
 			machine_type TEXT NOT NULL,
@@ -74,18 +74,6 @@ pub async fn initialize_deployment_tables(
 					registry != 'registry.patr.cloud' AND
 					image_name IS NOT NULL AND
 					repository_id IS NULL
-				)
-			),
-
-			CONSTRAINT deployment_chk_status_enum CHECK(
-				status IN (
-					'created',
-					'pushed',
-					'deploying',
-					'running',
-					'stopped',
-					'errored',
-					'deleted'
 				)
 			),
 

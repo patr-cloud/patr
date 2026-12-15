@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT observed_status FROM deployment WHERE id = $1 AND runner = $2 AND workspace_id = $3 AND deleted IS NULL;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "observed_status",
+        "type_info": {
+          "Custom": {
+            "name": "observed_deployment_status",
+            "kind": {
+              "Enum": [
+                "deploying",
+                "running",
+                "crashing",
+                "health_check_failing",
+                "image_pull_failed",
+                "invalid_architecture",
+                "errored",
+                "stopped"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "deployment",
+            "name": "observed_status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bee6184f9a2ade7d43111a87e89ed9382c121f699ce163c844b266c52e01ee16"
+}

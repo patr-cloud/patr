@@ -1,134 +1,166 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use bollard::{Docker, models::ConfigSpec, query_parameters::ListConfigsOptions};
+use bollard::{
+	Docker,
+	auth::DockerCredentials,
+	errors::Error as DockerError,
+	models::{ConfigSpec, ServiceSpec},
+	query_parameters::UpdateServiceOptionsBuilder,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::prelude::*;
 
-/// Create or reuse a Docker config using content-hash naming.
+/// Creates the config holding `data` if it doesn't exist, and returns its ID
+/// and name.
 ///
-/// Docker Swarm configs are immutable — data cannot be updated after creation.
-/// This function works around that by including a hash of the data in the
-/// config name: `{base_name}-{sha256(data)[:16]}`. The full hash is stored in a
-/// `patr.configHash` label for reliable matching.
-///
-/// Returns `(config_id, config_name)`. If a config with the same hash already
-/// exists, it is reused (no-op). Otherwise, a new config is created and old
-/// configs with the same labels are cleaned up.
-pub async fn update_config(
+/// Swarm configs are immutable, so new content gets a new config under a new
+/// name: `{base_name}-{sha256(data)[..16]}`. If a config of that name holds
+/// something else, the name takes one more character of the hash until it
+/// doesn't.
+pub async fn ensure_config(
 	docker: &Docker,
 	base_name: &str,
-	mut labels: HashMap<String, String>,
+	labels: HashMap<String, String>,
 	data: impl AsRef<[u8]>,
 ) -> Result<(String, String), RunnerError> {
-	let data = data.as_ref();
-	let full_hash = Sha256::digest(data)
+	let full_hash = Sha256::digest(data.as_ref())
 		.iter()
-		.map(|byte| format!("{:02x}", byte))
+		.map(|byte| format!("{byte:02x}"))
 		.collect::<String>();
+	// Docker expects `Data` base64-encoded, and returns it that way. bollard
+	// doesn't encode it.
+	let data = BASE64.encode(data);
 
-	// Scope list/cleanup to configs with the same base_name. Without this,
-	// callers that share labels across multiple logical configs (e.g. one per
-	// deployment mount ordinal) would have cleanup trample siblings.
-	labels.insert(String::from("patr.configBaseName"), String::from(base_name));
+	let mut hash_len = 16;
+	loop {
+		let name = format!("{base_name}-{}", &full_hash[..hash_len]);
+		match docker.inspect_config(&name).await {
+			Ok(config) => {
+				let same_data = config
+					.spec
+					.as_ref()
+					.and_then(|spec| spec.data.as_ref())
+					.is_some_and(|existing| existing == &data);
+				if same_data || hash_len == full_hash.len() {
+					let id = config
+						.id
+						.ok_or_else(|| RunnerError::host(format!("config `{name}` has no ID")))?;
+					return Ok((id, name));
+				}
+				hash_len += 1;
+			}
+			Err(DockerError::DockerResponseServerError {
+				status_code: 404, ..
+			}) => {
+				let id = docker
+					.create_config(ConfigSpec {
+						name: Some(name.clone()),
+						labels: Some(labels),
+						data: Some(data),
+						templating: None,
+					})
+					.await
+					.map_err(RunnerError::host)?
+					.id;
+				return Ok((id, name));
+			}
+			Err(err) => return Err(RunnerError::host(err)),
+		}
+	}
+}
 
-	// List existing configs that share the same labels (excluding the hash label)
-	let label_filter = labels
-		.iter()
-		.map(|(k, v)| format!("{}={}", k, v))
-		.collect::<Vec<_>>();
+/// The labels on everything the runner creates for `owner`.
+pub fn object_labels(owner: Key) -> HashMap<String, String> {
+	HashMap::from([
+		(String::from("managed-by"), String::from("patr")),
+		(String::from("patr.owner"), owner.to_string()),
+	])
+}
 
-	let existing_configs = docker
-		.list_configs(Some(ListConfigsOptions {
-			filters: Some(HashMap::from([(String::from("label"), label_filter)])),
-		}))
+/// Creates a service, or updates it if it exists.
+pub async fn upsert_service(
+	docker: &Docker,
+	spec: ServiceSpec,
+	registry_auth: Option<DockerCredentials>,
+) -> Result<(), RunnerError> {
+	let name = spec.name.clone().unwrap_or_default();
+	let version = match docker.inspect_service(&name, None).await {
+		Ok(service) => service
+			.version
+			.and_then(|version| version.index)
+			.unwrap_or(0),
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => {
+			docker
+				.create_service(spec, registry_auth)
+				.await
+				.map_err(RunnerError::host)?;
+			return Ok(());
+		}
+		Err(err) => return Err(RunnerError::host(err)),
+	};
+
+	docker
+		.update_service(
+			&name,
+			spec,
+			UpdateServiceOptionsBuilder::new()
+				.version(i32::try_from(version).map_err(RunnerError::host)?)
+				.build(),
+			registry_auth,
+		)
 		.await
 		.map_err(RunnerError::host)?;
 
-	// Pick the shortest hash suffix (starting at 16) that doesn't collide with
-	// an existing config that has different data.
-	let mut hash_len = 16;
-	let config_name = loop {
-		let candidate = format!(
-			"{}-{}",
-			base_name,
-			full_hash.chars().take(hash_len).collect::<String>()
-		);
-		let collision = existing_configs.iter().any(|c| {
-			let same_name = c
-				.spec
-				.as_ref()
-				.and_then(|s| s.name.as_ref())
-				.is_some_and(|n| n == &candidate);
-			let different_hash = c
-				.spec
-				.as_ref()
-				.and_then(|s| s.labels.as_ref())
-				.and_then(|l| l.get("patr.configHash"))
-				.is_some_and(|h| h != &full_hash);
-			same_name && different_hash
-		});
-		if !collision || hash_len == full_hash.len() {
-			break candidate;
-		}
-		hash_len += 1;
+	Ok(())
+}
+
+/// Creates or updates one of the runner's own services, unless it is already
+/// as it should be: applied with this hash, and mounting exactly the configs
+/// this spec mounts.
+pub async fn ensure_service(
+	docker: &Docker,
+	mut spec: ServiceSpec,
+	hash: &str,
+) -> Result<(), RunnerError> {
+	let mounts = |spec: &ServiceSpec| {
+		spec.task_template
+			.as_ref()
+			.and_then(|task| task.container_spec.as_ref())
+			.and_then(|container| container.configs.as_ref())
+			.into_iter()
+			.flatten()
+			.filter_map(|config| config.config_name.clone())
+			.collect::<BTreeSet<_>>()
 	};
 
-	// Check if a config with the same hash already exists
-	// If it does, reuse it (no-op). This handles the common case of unchanged
-	// configs without unnecessary churn
-	for config in &existing_configs {
-		let hash_matches = config
-			.spec
-			.as_ref()
-			.and_then(|spec| spec.labels.as_ref())
-			.and_then(|labels| labels.get("patr.configHash"))
-			.is_some_and(|h| h == &full_hash);
-
-		if hash_matches && let Some(id) = &config.id {
-			let name = config
-				.spec
-				.as_ref()
-				.and_then(|s| s.name.clone())
-				.unwrap_or_else(|| config_name.clone());
-			return Ok((id.clone(), name));
+	let name = spec.name.clone().unwrap_or_default();
+	match docker.inspect_service(&name, None).await {
+		Ok(service) => {
+			if let Some(applied) = service.spec &&
+				applied
+					.labels
+					.as_ref()
+					.and_then(|labels| labels.get("patr.specHash")) ==
+					Some(&String::from(hash)) &&
+				mounts(&applied) == mounts(&spec)
+			{
+				return Ok(());
+			}
 		}
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => {}
+		Err(err) => return Err(RunnerError::host(err)),
 	}
 
-	// Data changed (or first creation) — create new config with hashed name
-	labels.insert(String::from("patr.configHash"), full_hash);
-	labels.insert(
-		String::from("patr.version"),
-		String::from(constants::PATR_VERSION),
-	);
-
-	// Docker's POST /configs/create expects `Data` base64-encoded. bollard 0.21
-	// exposes it as a raw String and does not encode for us.
-	let new_id = docker
-		.create_config(ConfigSpec {
-			name: Some(config_name.clone()),
-			labels: Some(labels),
-			data: Some(BASE64.encode(data)),
-			templating: None,
-		})
-		.await
-		.map_err(RunnerError::host)?
-		.id;
-
-	// Clean up old configs with the same base_name but different content hashes.
-	// The label filter above already scopes to this base_name family, so there's
-	// no risk of deleting configs owned by other callers.
-	for config in existing_configs {
-		if let Some(id) = config.id &&
-			id != new_id &&
-			let Err(err) = docker.delete_config(&id).await
-		{
-			warn!("Failed to clean up old config {}: {}", id, err);
-		}
-	}
-
-	Ok((new_id, config_name))
+	let mut labels = object_labels(Key::System);
+	labels.insert(String::from("patr.specHash"), String::from(hash));
+	spec.labels = Some(labels);
+	upsert_service(docker, spec, None).await
 }
 
 /// The Docker volume name backing a deployment volume:
@@ -148,9 +180,6 @@ pub fn deployment_volume_name(deployment_id: Uuid, path: &str) -> String {
 
 /// All commonly used constants in the Docker runner.
 pub mod constants {
-	/// The current crate version, stamped onto every `managed-by=patr` Swarm
-	/// resource via the `patr.version` label.
-	pub const PATR_VERSION: &str = env!("CARGO_PKG_VERSION");
 	/// The name of the patr overlay network for service discovery.
 	/// NOTE: This must NOT be "ingress" - that's Docker Swarm's built-in
 	/// routing mesh network which does not support DNS-based service discovery.
@@ -170,6 +199,16 @@ pub mod constants {
 	pub const ALLOY_SERVICE_NAME: &str = "patr-alloy";
 	/// The name of the Docker config for the Alloy configuration.
 	pub const ALLOY_CONFIG_NAME: &str = "patr-alloy-config";
+	/// How far back a deployment's failed tasks count towards it crashing.
+	/// Older failures are history: Swarm keeps them long after a deployment
+	/// has recovered.
+	pub const CRASHING_WINDOW: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+	/// How long asking a registry about an image can take. Reconciles run one
+	/// at a time, so a registry that never answers must not hold up the rest.
+	pub const REGISTRY_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+	/// How many times in a row Docker's event stream can fail before the
+	/// runner gives up on it.
+	pub const MAX_WATCH_FAILURES: u32 = 5;
 	/// The pinned Grafana Alloy image version.
 	pub const ALLOY_IMAGE: &str = "grafana/alloy:v1.13.2";
 }

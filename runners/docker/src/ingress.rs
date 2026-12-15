@@ -1,14 +1,10 @@
-use std::{
-	collections::{BTreeMap, HashMap},
-	io::Error as IoError,
-	iter,
-};
+use std::sync::LazyLock;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use bollard::{
 	Docker,
-	models::{ConfigSpec, Mount, MountType},
-	query_parameters::{ListConfigsOptions, UpdateServiceOptionsBuilder},
+	errors::Error as DockerError,
+	models::{ConfigSpec, HealthConfig, Mount, MountType, NetworkCreateRequest},
 	service::{
 		EndpointPortConfig,
 		EndpointPortConfigProtocolEnum,
@@ -18,350 +14,276 @@ use bollard::{
 		ServiceSpec,
 		ServiceSpecMode,
 		ServiceSpecModeReplicated,
+		ServiceSpecUpdateConfig,
+		ServiceSpecUpdateConfigOrderEnum,
 		TaskSpec,
 		TaskSpecContainerSpec,
 		TaskSpecContainerSpecConfigs,
 		TaskSpecContainerSpecFile1,
 	},
 };
+use common::runner::controller::spec_hash;
+use models::utils::constants::MANAGED_URL_PATH_REGEX;
+use regex::Regex;
 
 use crate::prelude::*;
 
-/// Ensure the ingress service is running, updating the configs with the
-/// latest deployment configs, if required.
-///
-/// This will first check if the ingress service exists, and create it if it
-/// does not. Then, it will update the deployment configs for all deployments
-/// and then mount all the configs into the ingress service and reload ingress
-/// to pick up the new configs.
-pub async fn update_ingress_configs(
-	docker: &Docker,
-	settings: &RunnerSettings<DockerSettings>,
-) -> Result<(), RunnerError> {
-	// Always deploy Caddy as the ingress service, regardless of exposure type
-	let ingress_service_spec = build_ingress_spec(docker, settings).await?;
+/// Brings the ingress up to date, serving exactly `routes`: the network, the
+/// Caddyfile and error pages, the ingress service and, on a private runner,
+/// the tunnel. Returns the names of the configs they use.
+pub(crate) async fn reconcile(
+	DockerRunner {
+		docker, settings, ..
+	}: &DockerRunner,
+	routes: &[Route],
+	hash: &str,
+) -> Result<Vec<String>, RunnerError> {
+	let labels = crate::utils::object_labels(Key::System);
 
-	let ingress = docker
-		.inspect_service(constants::INGRESS_SERVICE_NAME, None)
+	match docker
+		.inspect_network(constants::INGRESS_NETWORK_NAME, None)
 		.await
-		.ok();
-
-	if let Some(version) = ingress
-		.and_then(|ingress| ingress.version)
-		.and_then(|version| version.index)
 	{
-		docker
-			.update_service(
-				constants::INGRESS_SERVICE_NAME,
-				ingress_service_spec,
-				UpdateServiceOptionsBuilder::new()
-					.version(version as i32)
-					.build(),
-				None,
-			)
-			.await
-			.map_err(RunnerError::host)?;
-	} else {
-		docker
-			.create_service(ingress_service_spec, None)
-			.await
-			.map_err(RunnerError::host)?;
-	}
-
-	// For private runners, also deploy the Cloudflare tunnel as a separate service
-	if settings.data.runner_exposure_type.is_private() {
-		let tunnel_service_spec = get_cloudflare_spec(docker, settings).await?;
-
-		let tunnel = docker
-			.inspect_service(constants::TUNNEL_SERVICE_NAME, None)
-			.await
-			.ok();
-
-		if let Some(version) = tunnel
-			.and_then(|tunnel| tunnel.version)
-			.and_then(|version| version.index)
-		{
+		Ok(_) => {}
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => {
 			docker
-				.update_service(
-					constants::TUNNEL_SERVICE_NAME,
-					tunnel_service_spec,
-					UpdateServiceOptionsBuilder::new()
-						.version(version as i32)
-						.build(),
-					None,
-				)
-				.await
-				.map_err(RunnerError::host)?;
-		} else {
-			docker
-				.create_service(tunnel_service_spec, None)
+				.create_network(NetworkCreateRequest {
+					name: String::from(constants::INGRESS_NETWORK_NAME),
+					driver: Some(String::from("overlay")),
+					ingress: Some(false),
+					config_only: Some(false),
+					enable_ipv4: Some(true),
+					enable_ipv6: Some(settings.data.enable_ipv6),
+					labels: Some(labels.clone()),
+					..Default::default()
+				})
 				.await
 				.map_err(RunnerError::host)?;
 		}
+		Err(err) => return Err(RunnerError::host(err)),
 	}
 
-	Ok(())
-}
-
-/// Generate the Caddyfile config for a deployment, given the deployment ID and
-/// the port the deployment is listening on. This will read the Caddyfile
-/// template from the assets folder and replace the placeholders with the actual
-/// values.
-pub fn generate_config_for_deployment(deployment_id: Uuid, port: u16, is_private: bool) -> String {
-	format!(
-		include_str!("../../../assets/runner/Caddyfile.deployment-default-url.template"),
-		scheme = if is_private { "http://" } else { "" },
-		deployment_id = deployment_id,
-		port = port
+	// The whole Caddyfile: the base, then one site per route. A route that
+	// isn't safe to write is left out, and the rest still apply.
+	let mut caddyfile = String::from(include_str!("../../../assets/runner/Caddyfile.base"));
+	for route in routes {
+		match generate_config_for_route(route, settings.data.runner_exposure_type.is_private()) {
+			Ok(config) => caddyfile.push_str(&config),
+			Err(err) => warn!(?route, %err, "Leaving out a route that isn't safe to serve"),
+		}
+	}
+	let (ingress_config_id, ingress_config_name) = crate::utils::ensure_config(
+		docker,
+		constants::INGRESS_CONFIG_NAME,
+		labels.clone(),
+		caddyfile,
 	)
+	.await?;
+
+	// Where each config is mounted in the ingress, with its ID and name
+	let mut ingress_configs = vec![(
+		"/etc/caddy/Caddyfile",
+		ingress_config_id,
+		ingress_config_name,
+	)];
+
+	// The pages Caddy serves for its own errors: 503 for a route to a
+	// deployment that shouldn't run, 502 when it can't reach one.
+	for (path, base_name, page) in [
+		(
+			"/etc/caddy/pages/503.html",
+			"patr-error-page-503",
+			include_str!("../../../assets/error-pages/deployment-stopped.html"),
+		),
+		(
+			"/etc/caddy/pages/502.html",
+			"patr-error-page-502",
+			include_str!("../../../assets/error-pages/connection-error.html"),
+		),
+	] {
+		// The pages are shared with the Cloudflare worker and Cloudflare's own
+		// error pages. Cloudflare fills the `cloudflare` block, so the runner
+		// drops it, and marks the page as its own in the `origin` slot.
+		let mut page = String::from(page);
+		if let Some(start) = page.find("<!-- cloudflare -->") &&
+			let Some(end) = page.find("<!-- /cloudflare -->")
+		{
+			page.replace_range(start..end + "<!-- /cloudflare -->".len(), "");
+		}
+		let page = page.replace(
+			"<!-- origin -->",
+			&format!(
+				r#"<p style="margin: 14px 0 0; font-size: 9px; color: #4a4260;">via runner {}</p>"#,
+				settings.runner_id
+			),
+		);
+		let (config_id, config_name) =
+			crate::utils::ensure_config(docker, base_name, labels.clone(), page).await?;
+		ingress_configs.push((path, config_id, config_name));
+	}
+
+	let ingress_config_names = ingress_configs
+		.iter()
+		.map(|(_, _, name)| name.clone())
+		.collect::<Vec<_>>();
+
+	// Always deploy Caddy as the ingress service, regardless of exposure type
+	crate::utils::ensure_service(docker, build_ingress_spec(settings, ingress_configs), hash)
+		.await?;
+
+	// For private runners, also deploy the Cloudflare tunnel as a separate
+	// service. It can't run until the WebSocket loop has stored its token.
+	if settings.data.runner_exposure_type.is_private() &&
+		let Some(token) = tunnel_token(docker).await?
+	{
+		// The token is passed in, not mounted, so it has to be in the hash.
+		let hash = spec_hash(&(hash, &token))?;
+		crate::utils::ensure_service(docker, get_cloudflare_spec(token), &hash).await?;
+	}
+
+	// The tunnel token isn't mounted, but the tunnel is built from its config
+	Ok(ingress_config_names
+		.into_iter()
+		.chain([String::from(constants::TUNNEL_TOKEN_CONFIG_NAME)])
+		.collect())
 }
 
-/// Update the cloudflare tunnel token for the ingress service, if the tunnel
-/// token config has changed. This is done by first checking if the config
-/// exists, and if it does, deleting it and creating a new one with the updated
-/// token. Then, the ingress service is updated to pick up the new config.
+/// A host that's safe to write into a Caddyfile site address: lowercase DNS
+/// labels separated by dots.
+static HOST: LazyLock<Regex> = LazyLock::new(|| {
+	Regex::new(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
+		.expect("the host regex is valid")
+});
+
+/// A path that's safe to write into a Caddyfile site address, the same rule
+/// the API enforces when the URL is created.
+static PATH: LazyLock<Regex> =
+	LazyLock::new(|| Regex::new(MANAGED_URL_PATH_REGEX).expect("the path regex is valid"));
+
+/// Generate the Caddyfile config for a route. This will read the Caddyfile
+/// template from the assets folder and replace the placeholders with the actual
+/// values. A route to a deployment that shouldn't run answers 503.
+///
+/// `is_private` corresponds to runners fronted by a Cloudflare Tunnel — TLS
+/// terminates at Cloudflare and `cloudflared` forwards to Caddy as HTTP. The
+/// site address gets an explicit `http://` prefix so Caddy doesn't auto-enable
+/// HTTPS and generate an HTTP→HTTPS redirect that would loop back through
+/// `cloudflared`. Public runners terminate TLS at Caddy itself, so we leave
+/// the scheme blank and let auto-HTTPS do its thing.
+pub fn generate_config_for_route(route: &Route, is_private: bool) -> Result<String, RunnerError> {
+	let address = match &route.host {
+		RouteHost::Default => format!("{}-{}.onpatr.cloud", route.port, route.deployment_id),
+		RouteHost::Managed(host) => {
+			if !HOST.is_match(host) || !PATH.is_match(&route.path) {
+				return Err(RunnerError::host(format!(
+					"host `{host}` or path `{}` can't be routed safely",
+					route.path
+				)));
+			}
+			// The `*` makes Caddy's site-address path matcher a
+			// substring-prefix instead of the default exact match — so a
+			// managed URL at `/api` routes `/api`, `/api/foo`, `/api/v1/users`,
+			// etc. Root-path managed URLs land on `host/*` which matches
+			// everything.
+			format!("{host}{}*", route.path)
+		}
+	};
+	Ok(format!(
+		include_str!("../../../assets/runner/Caddyfile.route.template"),
+		scheme = if is_private { "http://" } else { "" },
+		address = address,
+		handler = if route.should_run {
+			format!(
+				"reverse_proxy {}.onpatr.local:{}",
+				route.deployment_id, route.port
+			)
+		} else {
+			String::from("error 503")
+		},
+	))
+}
+
+/// Read the cloudflare tunnel token from its config, if it has one.
+pub(crate) async fn tunnel_token(docker: &Docker) -> Result<Option<String>, RunnerError> {
+	// `inspect_config` returns Data base64-encoded (Docker re-encodes the
+	// stored bytes for transport). We decode it back to the raw token.
+	let data = match docker
+		.inspect_config(constants::TUNNEL_TOKEN_CONFIG_NAME)
+		.await
+	{
+		Ok(config) => config.spec.and_then(|spec| spec.data),
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => None,
+		Err(err) => return Err(RunnerError::host(err)),
+	};
+	data.map(|data| {
+		String::from_utf8(BASE64.decode(data).map_err(RunnerError::host)?)
+			.map_err(RunnerError::host)
+	})
+	.transpose()
+}
+
+/// Update the cloudflare tunnel token, if it has changed, and return whether
+/// it did. This is done by deleting the config, if it exists, and creating a
+/// new one with the updated token.
 pub async fn update_ingress_tunnel_token(
 	docker: &Docker,
 	new_token: String,
-) -> Result<(), RunnerError> {
+) -> Result<bool, RunnerError> {
+	if tunnel_token(docker).await?.as_deref() == Some(new_token.as_str()) {
+		return Ok(false);
+	}
+
 	// Tunnel token config is NOT mounted in any service (cloudflare spec reads
 	// it via inspect_config and passes as env var), so we can delete + recreate.
-	let existing_config_id = docker
-		.list_configs(Some(ListConfigsOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![format!(
-					"patr.deploymentId={}",
-					constants::INGRESS_SERVICE_NAME
-				)],
-			)])),
-		}))
+	match docker
+		.delete_config(constants::TUNNEL_TOKEN_CONFIG_NAME)
 		.await
-		.map_err(RunnerError::host)?
-		.into_iter()
-		.find(|config| {
-			config
-				.spec
-				.as_ref()
-				.and_then(|spec| spec.name.as_ref())
-				.filter(|&name| name == constants::TUNNEL_TOKEN_CONFIG_NAME)
-				.is_some()
-		})
-		.and_then(|config| config.id);
-
-	if let Some(config_id) = existing_config_id {
-		docker
-			.delete_config(&config_id)
-			.await
-			.map_err(RunnerError::host)?;
+	{
+		Ok(()) |
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => {}
+		Err(err) => return Err(RunnerError::host(err)),
 	}
 
 	docker
 		.create_config(ConfigSpec {
 			name: Some(String::from(constants::TUNNEL_TOKEN_CONFIG_NAME)),
-			labels: Some(HashMap::from([
-				(String::from("managed-by"), String::from("patr")),
-				(
-					String::from("patr.version"),
-					String::from(constants::PATR_VERSION),
-				),
-				(
-					String::from("patr.deploymentId"),
-					String::from(constants::INGRESS_SERVICE_NAME),
-				),
-			])),
+			labels: Some(crate::utils::object_labels(Key::System)),
 			data: Some(BASE64.encode(new_token.as_bytes())),
 			templating: None,
 		})
 		.await
 		.map_err(RunnerError::host)?;
 
-	Ok(())
+	Ok(true)
 }
 
-/// Delete a deployment's ingress config. This rebuilds Caddy without the
-/// deployment's config (unmounting it), then deletes the Docker config.
-pub async fn delete_deployment_config(
-	docker: &Docker,
+/// Build the service spec for the ingress service, with the given configs
+/// mounted in the service.
+fn build_ingress_spec(
 	settings: &RunnerSettings<DockerSettings>,
-	deployment_id: Uuid,
-) -> Result<(), RunnerError> {
-	// Find the deployment's configs by label
-	let deployment_configs = docker
-		.list_configs(Some(ListConfigsOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![format!("patr.deploymentId={}", deployment_id)],
-			)])),
-		}))
-		.await
-		.map_err(RunnerError::host)?;
-
-	let config_ids_to_remove = deployment_configs
-		.iter()
-		.filter_map(|c| c.id.clone())
-		.collect::<Vec<_>>();
-
-	// Build the ingress spec and remove this deployment's configs from
-	// the mount list so that updating the service unmounts them.
-	let mut ingress_service_spec = build_ingress_spec(docker, settings).await?;
-
-	if let Some(configs) = ingress_service_spec
-		.task_template
-		.as_mut()
-		.and_then(|task| task.container_spec.as_mut())
-		.and_then(|container| container.configs.as_mut())
-	{
-		configs.retain(|c| {
-			c.config_id
-				.as_ref()
-				.is_none_or(|id| !config_ids_to_remove.contains(id))
-		});
-	}
-
-	// Update Caddy — this unmounts the configs
-	let ingress = docker
-		.inspect_service(constants::INGRESS_SERVICE_NAME, None)
-		.await
-		.ok();
-
-	if let Some(version) = ingress
-		.and_then(|ingress| ingress.version)
-		.and_then(|version| version.index)
-	{
-		docker
-			.update_service(
-				constants::INGRESS_SERVICE_NAME,
-				ingress_service_spec,
-				UpdateServiceOptionsBuilder::new()
-					.version(version as i32)
-					.build(),
-				None,
-			)
-			.await
-			.map_err(RunnerError::host)?;
-	}
-
-	// Now the configs are unmounted — safe to delete
-	for config in deployment_configs {
-		if let Some(id) = config.id {
-			docker.delete_config(&id).await.map_err(|err| {
-				error!("Error removing config {}: {}", id, err);
-				RunnerError::host(err)
-			})?;
-		}
-	}
-
-	Ok(())
-}
-
-/// Build the service spec for the ingress service, with the latest
-/// deployment configs mounted in the service.
-pub(crate) async fn build_ingress_spec(
-	docker: &Docker,
-	settings: &RunnerSettings<DockerSettings>,
-) -> Result<ServiceSpec, RunnerError> {
-	// Per-deployment Caddyfile snippets are uniquely identified by
-	// `patr.configBaseName` starting with `ingress-`; per-managed-URL by
-	// `managed-url-`. Data config-mounts use `config-{id}-{N}`, and the main
-	// Caddyfile.base uses `patr-ingress-config` (mounted separately at
-	// /etc/caddy/Caddyfile, not under /etc/caddy/urls).
-	let config_ids = docker
-		.list_configs(Some(ListConfigsOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![String::from("patr.configBaseName")],
-			)])),
-		}))
-		.await
-		.map_err(|err| {
-			error!("Error listing configs: {:?}", err);
-			RunnerError::host(err)
-		})?
-		.into_iter()
-		.filter_map(|config| {
-			let labels = config.spec.as_ref()?.labels.as_ref()?;
-			let base_name = labels.get("patr.configBaseName")?;
-			let resource_id = if base_name.starts_with("ingress-") {
-				labels.get("patr.deploymentId")?.parse::<Uuid>().ok()?
-			} else if base_name.starts_with("managed-url-") {
-				labels.get("patr.managedUrlId")?.parse::<Uuid>().ok()?
-			} else {
-				return None;
-			};
-			Some((
-				resource_id,
-				config.created_at,
-				config.id.clone()?,
-				config.spec.as_ref()?.name.clone()?,
-			))
-		})
-		// Dedupe by resource_id, keeping the most-recently-created config.
-		// `update_config`'s best-effort cleanup leaves stale siblings around
-		// when they're still referenced by patr-ingress; without this dedupe
-		// the spec would mount both at the same target path and
-		// `update_service` would reject it. Once this spec replaces the old
-		// one the stale configs become unreferenced and the next
-		// `update_config` call sweeps them up.
-		//
-		// BTreeMap (not HashMap) so iteration order is deterministic across
-		// calls. A non-deterministic order makes every `update_service` see a
-		// "changed" TaskSpec.Configs[] and triggers a hot reload loop.
-		.fold(
-			BTreeMap::<Uuid, (_, String, String)>::new(),
-			|mut acc, (rid, created, id, name)| {
-				if acc.get(&rid).is_none_or(|(prev, ..)| created > *prev) {
-					acc.insert(rid, (created, id, name));
-				}
-				acc
-			},
-		)
-		.into_iter()
-		.map(|(rid, (_, id, name))| (rid, id, name))
-		.collect::<Vec<_>>();
-
-	let base_ingress_config = include_str!("../../../assets/runner/Caddyfile.base");
-
-	let (ingress_config_id, ingress_config_name) = crate::utils::update_config(
-		docker,
-		constants::INGRESS_CONFIG_NAME,
-		HashMap::from([
-			(String::from("managed-by"), String::from("patr")),
-			(
-				String::from("patr.deploymentId"),
-				String::from(constants::INGRESS_SERVICE_NAME),
-			),
-		]),
-		base_ingress_config.to_string(),
-	)
-	.await?;
-
+	configs: Vec<(&str, String, String)>,
+) -> ServiceSpec {
 	let networks = Some(vec![NetworkAttachmentConfig {
 		target: Some(String::from(constants::INGRESS_NETWORK_NAME)),
 		aliases: Some(vec![String::from("patr-ingress"), String::from("ingress")]),
 		driver_opts: None,
 	}]);
 
-	Ok(ServiceSpec {
+	ServiceSpec {
 		name: Some(String::from(constants::INGRESS_SERVICE_NAME)),
-		labels: Some(HashMap::from([
-			(String::from("managed-by"), String::from("patr")),
-			(
-				String::from("patr.version"),
-				String::from(constants::PATR_VERSION),
-			),
-		])),
+		// Set by `ensure_service`, which adds the spec hash to them
+		labels: None,
 		task_template: Some(TaskSpec {
 			plugin_spec: None,
 			container_spec: Some(TaskSpecContainerSpec {
 				image: Some(String::from("caddy:2")),
-				labels: Some(HashMap::from([
-					(String::from("managed-by"), String::from("patr")),
-					(
-						String::from("patr.version"),
-						String::from(constants::PATR_VERSION),
-					),
-				])),
+				labels: Some(crate::utils::object_labels(Key::System)),
 				env: Some(vec![format!(
 					"ACME_CA_URL={}",
 					if cfg!(debug_assertions) {
@@ -371,12 +293,12 @@ pub(crate) async fn build_ingress_spec(
 					}
 				)]),
 				configs: Some(
-					config_ids
+					configs
 						.into_iter()
 						.map(
-							|(resource_id, config_id, config_name)| TaskSpecContainerSpecConfigs {
+							|(path, config_id, config_name)| TaskSpecContainerSpecConfigs {
 								file: Some(TaskSpecContainerSpecFile1 {
-									name: Some(format!("/etc/caddy/urls/{}.caddy", resource_id)),
+									name: Some(String::from(path)),
 									mode: Some(0o444),
 									uid: Some("0".to_string()),
 									gid: Some("0".to_string()),
@@ -386,19 +308,25 @@ pub(crate) async fn build_ingress_spec(
 								runtime: None,
 							},
 						)
-						.chain(iter::once(TaskSpecContainerSpecConfigs {
-							file: Some(TaskSpecContainerSpecFile1 {
-								name: Some(String::from("/etc/caddy/Caddyfile")),
-								mode: Some(0o444),
-								uid: Some("0".to_string()),
-								gid: Some("0".to_string()),
-							}),
-							config_id: Some(ingress_config_id),
-							config_name: Some(ingress_config_name),
-							runtime: None,
-						}))
 						.collect(),
 				),
+				// The new task only takes traffic, and the old one only stops,
+				// once Caddy has loaded the whole Caddyfile: the metrics
+				// listener is part of it.
+				health_check: Some(HealthConfig {
+					test: Some(vec![
+						String::from("CMD"),
+						String::from("wget"),
+						String::from("-q"),
+						String::from("--spider"),
+						String::from("http://localhost:9180/metrics"),
+					]),
+					interval: Some(5_000_000_000), // 5s in nanoseconds
+					timeout: Some(3_000_000_000),  // 3s in nanoseconds
+					retries: Some(3),
+					start_period: Some(5_000_000_000), // 5s in nanoseconds
+					..Default::default()
+				}),
 				// Mount a named volume to store the TLS certs, so they persist across service
 				// updates and restarts
 				mounts: Some(vec![Mount {
@@ -415,6 +343,12 @@ pub(crate) async fn build_ingress_spec(
 		}),
 		mode: Some(ServiceSpecMode {
 			replicated: Some(ServiceSpecModeReplicated { replicas: Some(1) }),
+			..Default::default()
+		}),
+		// Start the new task before stopping the old one, so a route change
+		// doesn't drop traffic
+		update_config: Some(ServiceSpecUpdateConfig {
+			order: Some(ServiceSpecUpdateConfigOrderEnum::START_FIRST),
 			..Default::default()
 		}),
 		// Only publish ports for public runners — private runners receive
@@ -443,63 +377,26 @@ pub(crate) async fn build_ingress_spec(
 			})
 		},
 		..Default::default()
-	})
+	}
 }
 
-/// Get the service spec for the cloudflare tunnel service, with the latest
+/// Get the service spec for the cloudflare tunnel service, with the given
 /// ingress token
-async fn get_cloudflare_spec(
-	docker: &Docker,
-	_: &RunnerSettings<DockerSettings>,
-) -> Result<ServiceSpec, RunnerError> {
-	// `inspect_config` returns Data base64-encoded (Docker re-encodes the
-	// stored bytes for transport). We decode it back to the raw token before
-	// shoving it into the env var.
-	let tunnel_token_encoded = docker
-		.inspect_config(constants::TUNNEL_TOKEN_CONFIG_NAME)
-		.await
-		.map_err(RunnerError::host)?
-		.spec
-		.and_then(|spec| spec.data)
-		.ok_or(RunnerError::CloudflareTunnelSetupError(IoError::other(
-			"could not find cloudflare tunnel token config",
-		)))?;
-	let tunnel_token = String::from_utf8(BASE64.decode(&tunnel_token_encoded).map_err(|err| {
-		RunnerError::CloudflareTunnelSetupError(IoError::other(format!(
-			"tunnel token config data is not valid base64: {err}"
-		)))
-	})?)
-	.map_err(|err| {
-		RunnerError::CloudflareTunnelSetupError(IoError::other(format!(
-			"tunnel token config data is not valid utf-8: {err}"
-		)))
-	})?;
-
+fn get_cloudflare_spec(tunnel_token: String) -> ServiceSpec {
 	let networks = Some(vec![NetworkAttachmentConfig {
 		target: Some(String::from(constants::INGRESS_NETWORK_NAME)),
 		..Default::default()
 	}]);
 
-	Ok(ServiceSpec {
+	ServiceSpec {
 		name: Some(String::from(constants::TUNNEL_SERVICE_NAME)),
-		labels: Some(HashMap::from([
-			(String::from("managed-by"), String::from("patr")),
-			(
-				String::from("patr.version"),
-				String::from(constants::PATR_VERSION),
-			),
-		])),
+		// Set by `ensure_service`, which adds the spec hash to them
+		labels: None,
 		task_template: Some(TaskSpec {
 			plugin_spec: None,
 			container_spec: Some(TaskSpecContainerSpec {
 				image: Some(String::from("cloudflare/cloudflared:latest")),
-				labels: Some(HashMap::from([
-					(String::from("managed-by"), String::from("patr")),
-					(
-						String::from("patr.version"),
-						String::from(constants::PATR_VERSION),
-					),
-				])),
+				labels: Some(crate::utils::object_labels(Key::System)),
 				command: Some(vec![
 					String::from("cloudflared"),
 					String::from("tunnel"),
@@ -516,5 +413,5 @@ async fn get_cloudflare_spec(
 			..Default::default()
 		}),
 		..Default::default()
-	})
+	}
 }

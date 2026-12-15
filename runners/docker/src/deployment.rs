@@ -1,35 +1,47 @@
-use std::collections::HashMap;
+use std::{
+	collections::{BTreeSet, HashMap},
+	time::Duration,
+};
 
+use ::time::OffsetDateTime;
 use bollard::{
 	auth::DockerCredentials,
+	errors::Error as DockerError,
 	models::{
 		HealthConfig,
 		Mount,
 		MountType,
 		MountVolumeOptions,
 		NetworkAttachmentConfig,
+		Platform,
 		ServiceSpec,
 		ServiceSpecMode,
 		ServiceSpecModeReplicated,
 		ServiceSpecUpdateConfig,
 		ServiceSpecUpdateConfigOrderEnum,
+		ServiceUpdateStatusStateEnum,
 		TaskSpec,
 		TaskSpecContainerSpec,
 		TaskSpecContainerSpecConfigs,
 		TaskSpecContainerSpecFile1,
+		TaskSpecPlacement,
+		TaskState,
 		VolumeCreateRequest,
 	},
 	query_parameters::{
 		ListConfigsOptions,
+		ListContainersOptions,
 		ListServicesOptions,
-		ListServicesOptionsBuilder,
+		ListTasksOptions,
 		ListVolumesOptions,
 		RemoveVolumeOptions,
-		UpdateServiceOptionsBuilder,
 	},
 };
-use futures::{Stream, StreamExt, TryStreamExt};
-use models::api::workspace::{container_registry::*, deployment::*};
+use futures::{StreamExt, TryStreamExt, future};
+use models::{
+	api::workspace::{container_registry::*, deployment::*},
+	utils::constants::CONTAINER_REGISTRY_URL,
+};
 
 use crate::prelude::*;
 
@@ -43,11 +55,11 @@ pub(crate) async fn upsert(
 		id,
 		data:
 			Deployment {
-				name,
+				name: _,
 				registry,
 				image_tag,
 				status: _, // TODO handle paused deployments
-				should_run: _,
+				should_run,
 				machine_type: _, // TODO
 				runner: _,
 				current_live_digest,
@@ -56,19 +68,17 @@ pub(crate) async fn upsert(
 	DeploymentRunningDetails {
 		deploy_on_push: _,
 		min_horizontal_scale,
-		max_horizontal_scale,
-		ports,
+		max_horizontal_scale: _,
+		ports: _,
 		environment_variables,
 		startup_probe,
 		liveness_probe,
 		config_mounts,
 		volumes,
 	}: DeploymentRunningDetails,
-) -> Result<(), RunnerError> {
+	spec_hash: &str,
+) -> Result<ReconcileOutcome, RunnerError> {
 	let service_name = format!("patr-{}", id);
-
-	// Check if the service exists
-	let existing_service = docker.inspect_service(&service_name, None).await.ok();
 
 	// Resolve the image path. PatrRegistry deployments only carry a
 	// `repository_id` locally — look up the repo name via the API to build the
@@ -132,6 +142,33 @@ pub(crate) async fn upsert(
 		None
 	};
 
+	// Tell Swarm which platforms the image has, as the `docker` CLI does, so one
+	// that can't run here is never scheduled. A lookup that fails leaves them
+	// out, and Swarm reports whatever happens.
+	let platforms = if should_run {
+		tokio::time::timeout(
+			constants::REGISTRY_LOOKUP_TIMEOUT,
+			docker.inspect_registry_image(&image, registry_auth.clone()),
+		)
+		.await
+		.map_err(RunnerError::host)
+		.and_then(|image| image.map_err(RunnerError::host))
+		.inspect_err(|err| warn!(%err, "Failed to look up the image's platforms"))
+		.ok()
+		.map(|image| {
+			image
+				.platforms
+				.into_iter()
+				.map(|platform| Platform {
+					architecture: platform.architecture,
+					os: platform.os,
+				})
+				.collect::<Vec<_>>()
+		})
+	} else {
+		None
+	};
+
 	// Build health check from probes. Docker Swarm only supports a single
 	// healthcheck, so we prefer liveness_probe over startup_probe if both are
 	// provided. The health check will be used for container health monitoring.
@@ -176,24 +213,23 @@ pub(crate) async fn upsert(
 	// container spec. Each mount gets its own config with base_name
 	// `config-{id}-{N}` where N is the ordinal after sorting the mounts by path
 	// — explicit sort keeps the ordinal stable regardless of map type.
-	// Per-ordinal base_name means update_config's cleanup is scoped to this
-	// mount only (so siblings survive) and same-content-at-different-paths
-	// never clashes on the final Docker config name.
-	let mount_count = config_mounts.len();
+	// Per-ordinal base_name means same-content-at-different-paths never
+	// clashes on the final Docker config name. The names are remembered: they
+	// are the only config mounts this deployment should have.
 	let mut sorted_mounts = config_mounts.iter().collect::<Vec<_>>();
 	sorted_mounts.sort_by(|(a, _), (b, _)| a.cmp(b));
-	let mut mount_configs = Vec::with_capacity(mount_count);
+	let mut mount_configs = Vec::with_capacity(config_mounts.len());
+	let mut expected_configs = BTreeSet::new();
+
 	for (ordinal, (path, content)) in sorted_mounts.into_iter().enumerate() {
-		let (config_id, config_name) = crate::utils::update_config(
+		let (config_id, config_name) = crate::utils::ensure_config(
 			docker,
 			&format!("config-{}-{}", id, ordinal),
-			HashMap::from([
-				(String::from("managed-by"), String::from("patr")),
-				(String::from("patr.deploymentId"), id.to_string()),
-			]),
+			crate::utils::object_labels(Key::Deployment(id)),
 			content.as_slice(),
 		)
 		.await?;
+		expected_configs.insert(config_name.clone());
 
 		mount_configs.push(TaskSpecContainerSpecConfigs {
 			file: Some(TaskSpecContainerSpecFile1 {
@@ -216,14 +252,7 @@ pub(crate) async fn upsert(
 	// Volumes are created explicitly (rather than by the daemon on first
 	// mount) so they carry the labels `delete()` sweeps on. The same labels go
 	// on the mount too, for the case where the daemon creates one anyway.
-	let volume_labels = HashMap::from([
-		(String::from("managed-by"), String::from("patr")),
-		(
-			String::from("patr.version"),
-			String::from(constants::PATR_VERSION),
-		),
-		(String::from("patr.deploymentId"), id.to_string()),
-	]);
+	let volume_labels = crate::utils::object_labels(Key::Deployment(id));
 	let mut volume_mounts = Vec::with_capacity(volumes.len());
 	for path in volumes.keys() {
 		let volume_name = crate::utils::deployment_volume_name(id, path);
@@ -276,29 +305,22 @@ pub(crate) async fn upsert(
 
 	let service_spec = ServiceSpec {
 		name: Some(service_name.clone()),
-		labels: Some(HashMap::from([
-			(String::from("managed-by"), String::from("patr")),
-			(
-				String::from("patr.version"),
-				String::from(constants::PATR_VERSION),
-			),
-			(String::from("patr.deploymentId"), id.to_string()),
-			(String::from("patr.deploymentName"), name.clone()),
-			(
-				String::from("patr.minHorizontalScale"),
-				min_horizontal_scale.to_string(),
-			),
-			(
-				String::from("patr.maxHorizontalScale"),
-				max_horizontal_scale.to_string(),
-			),
-		])),
+		// Nothing else goes on the service: the spec hash is what says
+		// whether it is applied.
+		labels: Some({
+			let mut labels = crate::utils::object_labels(Key::Deployment(id));
+			labels.insert(String::from("patr.specHash"), String::from(spec_hash));
+			labels
+		}),
 		task_template: Some(TaskSpec {
 			container_spec: Some(TaskSpecContainerSpec {
 				image: Some(image.clone()),
 				hostname: Some(format!("{}.onpatr.cloud", id)),
+				// A stopped deployment is its service scaled to zero. It carries
+				// no env, so stopping never waits on the secrets store.
 				env: Some(
 					futures::stream::iter(environment_variables)
+						.filter(|_| future::ready(should_run))
 						.then(|(key, value)| async move {
 							let value = match value {
 								EnvironmentVariableValue::String(value) => value,
@@ -324,15 +346,8 @@ pub(crate) async fn upsert(
 						.try_collect::<Vec<_>>()
 						.await?,
 				),
-				labels: Some(HashMap::from([
-					(String::from("managed-by"), String::from("patr")),
-					(
-						String::from("patr.version"),
-						String::from(constants::PATR_VERSION),
-					),
-					(String::from("patr.deploymentId"), id.to_string()),
-					(String::from("patr.deploymentName"), name.clone()),
-				])),
+				// Any other label would restart every task when it changes.
+				labels: Some(crate::utils::object_labels(Key::Deployment(id))),
 				health_check,
 				hosts: Some(vec![format!("{host_ip} host.docker.internal")]),
 				mounts: if volume_mounts.is_empty() {
@@ -348,13 +363,23 @@ pub(crate) async fn upsert(
 				..Default::default()
 			}),
 			networks,
+			placement: platforms.map(|platforms| TaskSpecPlacement {
+				platforms: Some(platforms),
+				..Default::default()
+			}),
 			..Default::default()
 		}),
 		mode: Some(ServiceSpecMode {
 			replicated: Some(ServiceSpecModeReplicated {
 				// Use min_horizontal_scale as the initial replica count
 				// Autoscaling between min and max would require external tools
-				replicas: Some(min_horizontal_scale as i64),
+				replicas: Some(
+					if should_run {
+						min_horizontal_scale as i64
+					} else {
+						0
+					},
+				),
 			}),
 			..Default::default()
 		}),
@@ -379,317 +404,358 @@ pub(crate) async fn upsert(
 		..Default::default()
 	};
 
-	if let Some(service) = existing_service {
-		// Update existing service
-		let version = service.version.as_ref().and_then(|v| v.index).unwrap_or(0);
+	crate::utils::upsert_service(docker, service_spec, registry_auth).await?;
+	info!("Service applied");
 
-		let options = UpdateServiceOptionsBuilder::default()
-			.version(version as i32)
-			.build();
-
-		docker
-			.update_service(&service_name, service_spec, options, registry_auth.clone())
-			.await
-			.map_err(|err| {
-				error!("Error updating service: {:?}", err);
-				RunnerError::host(err)
-			})?;
-		info!("Service updated");
-	} else {
-		// Create new service
-		docker
-			.create_service(service_spec, registry_auth)
-			.await
-			.map_err(|err| {
-				error!("Error creating service: {:?}", err);
-				RunnerError::host(err)
-			})?;
-		info!("Service created");
-	}
-
-	// Clean up configs whose mount ordinal is past the current mount count
-	// (i.e. a mount was removed from this deployment). `update_config`'s own
-	// cleanup is scoped per base_name, so it only handles content churn within
-	// an ordinal — not a whole ordinal going away.
+	// Its service now mounts exactly the expected configs, so any other config
+	// mount of this deployment is left over from an earlier spec.
 	//
 	// There is deliberately no volume analogue of this sweep. A volume whose
 	// path was removed from the deployment must survive, so re-adding the path
 	// gets the data back. Volumes are only reclaimed by `delete()`.
-	let base_name_prefix = format!("config-{}-", id);
-	let existing_mount_configs = docker
+	let existing_configs = docker
 		.list_configs(Some(ListConfigsOptions {
 			filters: Some(HashMap::from([(
 				String::from("label"),
-				vec![format!("patr.deploymentId={}", id)],
+				crate::utils::object_labels(Key::Deployment(id))
+					.into_iter()
+					.map(|(key, value)| format!("{key}={value}"))
+					.collect(),
 			)])),
 		}))
 		.await
-		.map_err(RunnerError::host)?;
-
-	for config in existing_mount_configs {
-		let Some(base) = config
-			.spec
-			.as_ref()
-			.and_then(|spec| spec.labels.as_ref())
-			.and_then(|labels| labels.get("patr.configBaseName"))
-		else {
-			continue;
-		};
-		let Some(ordinal_str) = base.strip_prefix(&base_name_prefix) else {
-			continue;
-		};
-		let Ok(ordinal) = ordinal_str.parse::<usize>() else {
-			continue;
-		};
-		if ordinal < mount_count {
-			continue;
-		}
-
-		if let Some(config_id) = config.id.as_ref() &&
-			let Err(err) = docker.delete_config(config_id).await
-		{
-			warn!(
-				"Failed to clean up orphaned mount config {} (base={}): {}",
-				config_id, base, err
-			);
-		}
-	}
-
-	info!("Updating ingress config for deployment: {}", id);
-
-	let mut config = String::new();
-	for (port, _) in ports
+		.map_err(RunnerError::host)?
 		.into_iter()
-		.filter(|(_, r#type)| matches!(r#type, ExposedPortType::Http))
-	{
-		config.push_str(&ingress::generate_config_for_deployment(
-			id,
-			port.value(),
-			settings.data.runner_exposure_type.is_private(),
-		));
+		.filter_map(|config| config.spec?.name)
+		.collect::<BTreeSet<_>>();
+
+	for name in existing_configs.difference(&expected_configs) {
+		match docker.delete_config(name).await {
+			Ok(()) |
+			Err(DockerError::DockerResponseServerError {
+				status_code: 404, ..
+			}) => {}
+			// Still in use by a task that hasn't gone yet
+			Err(DockerError::DockerResponseServerError {
+				status_code: 400 | 409,
+				..
+			}) => return Ok(ReconcileOutcome::RequeueAfter(Duration::from_secs(2))),
+			Err(err) => return Err(RunnerError::host(err)),
+		}
 	}
 
-	// Only create/update the ingress config if there are HTTP ports.
-	// Docker rejects configs with 0 bytes of data.
-	if !config.is_empty() {
-		crate::utils::update_config(
-			docker,
-			&format!("ingress-{}", id),
-			HashMap::from([
-				(String::from("managed-by"), String::from("patr")),
-				(String::from("patr.deploymentId"), id.to_string()),
-			]),
-			config,
-		)
-		.await?;
-	}
-
-	Ok(())
+	Ok(ReconcileOutcome::Done)
 }
 
-/// List all running deployments. This will return a stream of deployment IDs.
-/// The stream will yield deployment IDs as they are found. If no deployments
-/// are found, the stream will be empty.
-pub(crate) async fn list_running<'a>(
-	DockerRunner { docker, .. }: &DockerRunner,
-) -> impl Stream<Item = Uuid> + 'a {
-	let Ok(mut services) = docker
-		.list_services(Some(
-			ListServicesOptionsBuilder::new()
-				.filters(&HashMap::from([("label", vec!["patr.deploymentId"])]))
-				.build(),
-		))
-		.await
-	else {
-		return futures::stream::empty().boxed();
-	};
-
-	services.sort_by(|a, b| {
-		let a = a
-			.spec
-			.as_ref()
-			.and_then(|spec| spec.labels.as_ref())
-			.and_then(|labels| labels.get("patr.deploymentId"))
-			.and_then(|value| Uuid::parse_str(value).ok());
-		let b = b
-			.spec
-			.as_ref()
-			.and_then(|spec| spec.labels.as_ref())
-			.and_then(|labels| labels.get("patr.deploymentId"))
-			.and_then(|value| Uuid::parse_str(value).ok());
-
-		a.cmp(&b)
-	});
-
-	futures::stream::iter(services.into_iter().filter_map(|service| {
-		service
-			.spec
-			.and_then(|spec| spec.labels)
-			.unwrap_or_default()
-			.get("patr.deploymentId")
-			.and_then(|value| Uuid::parse_str(value).ok())
-	}))
-	.boxed()
-}
-
-/// Stop the deployment with the given ID: remove the service and its configs
-/// but keep its volumes, so a later [`upsert`] finds the data where it left
-/// it.
-///
-/// The deployment's ingress config is not deleted here — it must be removed
-/// via [`ingress::delete_deployment_config`] which first unmounts it from
-/// Caddy.
-pub(crate) async fn stop(
+/// Delete the deployment with the given ID: remove its service, its config
+/// mounts and its volumes. Irreversible.
+pub(crate) async fn delete(
 	DockerRunner { docker, .. }: &DockerRunner,
 	id: Uuid,
-) -> Result<(), RunnerError> {
-	let service_name = format!("patr-{}", id);
+) -> Result<ReconcileOutcome, RunnerError> {
+	let owner = HashMap::from([(
+		String::from("label"),
+		crate::utils::object_labels(Key::Deployment(id))
+			.into_iter()
+			.map(|(key, value)| format!("{key}={value}"))
+			.collect(),
+	)]);
 
-	// Check if the service exists
-	let service = docker
-		.list_services(Some(
-			ListServicesOptionsBuilder::new()
-				.filters(&HashMap::from([("name", vec![service_name.as_str()])]))
-				.build(),
-		))
-		.await
-		.map_err(|err| {
-			error!("Error listing services: {:?}", err);
-			RunnerError::host(err)
-		})?
-		.into_iter()
-		.find(|s| {
-			s.spec
-				.as_ref()
-				.and_then(|spec| spec.name.as_ref())
-				.is_some_and(|name| *name == service_name)
-		});
-
-	if service.is_some() {
-		docker.delete_service(&service_name).await.map_err(|err| {
+	match docker.delete_service(&format!("patr-{}", id)).await {
+		Ok(()) |
+		Err(DockerError::DockerResponseServerError {
+			status_code: 404, ..
+		}) => {}
+		Err(err) => {
 			error!("Error removing service: {:?}", err);
-			RunnerError::host(err)
-		})?;
-	}
-
-	// Clean up mount configs owned by this deployment. Safe now that the
-	// service is gone — no running task references them.
-	let mount_configs = docker
-		.list_configs(Some(ListConfigsOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![format!("patr.deploymentId={}", id)],
-			)])),
-		}))
-		.await
-		.map_err(RunnerError::host)?;
-
-	for config in mount_configs {
-		if let Some(config_id) = config.id.as_ref() &&
-			let Err(err) = docker.delete_config(config_id).await
-		{
-			warn!(
-				"Failed to clean up mount config {} for deleted deployment {}: {}",
-				config_id, id, err
-			);
+			return Err(RunnerError::host(err));
 		}
 	}
-
-	Ok(())
-}
-
-/// Delete the deployment with the given ID: everything [`stop`] does, then
-/// reclaim its volumes. Irreversible — use [`stop`] for a deployment that
-/// will be started again.
-pub(crate) async fn delete(runner: &DockerRunner, id: Uuid) -> Result<(), RunnerError> {
-	stop(runner, id).await?;
-
-	let DockerRunner { docker, .. } = runner;
 
 	// `delete_service` returns before Swarm's task reaper has removed the
 	// exited task containers, and a stopped-but-not-yet-removed container
-	// still holds its volumes, so the first attempts get
-	// `409 Conflict: volume is in use`. Retry rather than passing `force` —
-	// `force` doesn't override an in-use volume, it only corrupts the
-	// daemon's refcount when it fails.
-	//
-	// The wait is bounded by the task's shutdown: SIGTERM, then
-	// `StopGracePeriod` (Docker's default 10s — this runner doesn't set it),
-	// then SIGKILL and container removal, plus a flush of the volume's dirty
-	// pages on unmount. The ceiling has to stay above that sum; if a grace
-	// period is ever configured here, raise it to match.
+	// still holds its configs and volumes, so the first attempts are refused
+	// as in use. Whatever is still held is left for the next pass, rather than
+	// passing `force`: `force` doesn't override an in-use volume, it only
+	// corrupts the daemon's refcount when it fails.
+	let mut held = false;
+
+	let mount_configs = docker
+		.list_configs(Some(ListConfigsOptions {
+			filters: Some(owner.clone()),
+		}))
+		.await
+		.map_err(RunnerError::host)?;
+	for config_id in mount_configs.into_iter().filter_map(|config| config.id) {
+		match docker.delete_config(&config_id).await {
+			Ok(()) |
+			Err(DockerError::DockerResponseServerError {
+				status_code: 404, ..
+			}) => {}
+			Err(DockerError::DockerResponseServerError {
+				status_code: 400 | 409,
+				..
+			}) => held = true,
+			Err(err) => return Err(RunnerError::host(err)),
+		}
+	}
+
 	let volumes = docker
 		.list_volumes(Some(ListVolumesOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![format!("patr.deploymentId={}", id)],
-			)])),
+			filters: Some(owner),
 		}))
 		.await
 		.map_err(RunnerError::host)?
 		.volumes
 		.unwrap_or_default();
-
 	for volume in volumes {
-		let mut attempts = 0u32;
-		loop {
-			match docker
-				.remove_volume(&volume.name, None::<RemoveVolumeOptions>)
-				.await
-			{
-				Ok(()) => break,
-				Err(err) if attempts < 40 => {
-					attempts += 1;
-					trace!("Volume {} still in use, retrying: {}", volume.name, err);
-					tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-				}
-				Err(err) => {
-					warn!(
-						"Failed to reclaim volume {} for deleted deployment {}: {}",
-						volume.name, id, err
-					);
-					break;
-				}
-			}
+		match docker
+			.remove_volume(&volume.name, None::<RemoveVolumeOptions>)
+			.await
+		{
+			Ok(()) |
+			Err(DockerError::DockerResponseServerError {
+				status_code: 404, ..
+			}) => {}
+			Err(DockerError::DockerResponseServerError {
+				status_code: 409, ..
+			}) => held = true,
+			Err(err) => return Err(RunnerError::host(err)),
 		}
 	}
 
-	Ok(())
+	Ok(if held {
+		ReconcileOutcome::RequeueAfter(Duration::from_secs(2))
+	} else {
+		ReconcileOutcome::Done
+	})
 }
 
-/// Get the status of the deployment with the given ID.
-pub(crate) async fn get_status(
-	DockerRunner { docker, .. }: &DockerRunner,
+/// What Docker has of a deployment, or `None` if it has nothing.
+pub(crate) async fn observe(
+	DockerRunner {
+		docker, settings, ..
+	}: &DockerRunner,
 	deployment_id: Uuid,
-) -> Result<LocalDeploymentStatus, RunnerError> {
-	let status = docker
+) -> Result<Option<ObservedDeployment>, RunnerError> {
+	let owner = HashMap::from([(
+		String::from("label"),
+		crate::utils::object_labels(Key::Deployment(deployment_id))
+			.into_iter()
+			.map(|(key, value)| format!("{key}={value}"))
+			.collect(),
+	)]);
+
+	let service = docker
 		.list_services(Some(ListServicesOptions {
-			filters: Some(HashMap::from([(
-				String::from("label"),
-				vec![format!("patr.deploymentId={}", deployment_id)],
-			)])),
+			filters: Some(owner.clone()),
 			status: Some(true),
 		}))
 		.await
-		.ok()
-		.and_then(|services| services.into_iter().next())
-		.and_then(|service| service.service_status)
-		.map(|status| {
-			// If the running tasks are less than the desired tasks, consider it as
-			// deploying. If they are equal and greater than zero, consider it running.
-			if let (Some(running), Some(desired)) = (status.running_tasks, status.desired_tasks) {
-				if running == desired {
-					LocalDeploymentStatus::Running
-				} else if running < desired {
-					LocalDeploymentStatus::Deploying
-				} else {
-					LocalDeploymentStatus::Stopped
-				}
-			} else {
-				LocalDeploymentStatus::Stopped
-			}
-		})
-		.unwrap_or(LocalDeploymentStatus::Stopped);
+		.map_err(RunnerError::host)?
+		.into_iter()
+		.next();
+	let configs = docker
+		.list_configs(Some(ListConfigsOptions {
+			filters: Some(owner.clone()),
+		}))
+		.await
+		.map_err(RunnerError::host)?
+		.into_iter()
+		.filter_map(|config| config.spec?.name)
+		.collect::<BTreeSet<_>>();
 
-	Ok(status)
+	let Some(service) = service else {
+		// Nothing runs. Whatever is left of it is waiting to be deleted.
+		let volumes = docker
+			.list_volumes(Some(ListVolumesOptions {
+				filters: Some(owner),
+			}))
+			.await
+			.map_err(RunnerError::host)?
+			.volumes
+			.unwrap_or_default();
+		return Ok(
+			(!configs.is_empty() || !volumes.is_empty()).then_some(ObservedDeployment {
+				applied_spec: AppliedSpec::Incomplete,
+				status: ObservedDeploymentStatus::Stopped,
+			}),
+		);
+	};
+
+	let label = service
+		.spec
+		.as_ref()
+		.and_then(|spec| spec.labels.as_ref())
+		.and_then(|labels| labels.get("patr.specHash"))
+		.cloned();
+	let mounted = service
+		.spec
+		.as_ref()
+		.and_then(|spec| spec.task_template.as_ref())
+		.and_then(|task| task.container_spec.as_ref())
+		.and_then(|container| container.configs.as_ref())
+		.into_iter()
+		.flatten()
+		.filter_map(|config| config.config_name.clone())
+		.collect::<BTreeSet<_>>();
+	// The configs that exist for this deployment should be exactly the ones
+	// its service mounts. Anything else means it isn't fully applied.
+	let applied_spec = match label {
+		Some(spec_hash) if configs == mounted => AppliedSpec::Complete(spec_hash),
+		_ => AppliedSpec::Incomplete,
+	};
+
+	let running = service
+		.service_status
+		.as_ref()
+		.and_then(|status| status.running_tasks)
+		.unwrap_or(0);
+	let desired = service
+		.service_status
+		.as_ref()
+		.and_then(|status| status.desired_tasks)
+		.unwrap_or(0);
+	if desired == 0 && running == 0 {
+		return Ok(Some(ObservedDeployment {
+			applied_spec,
+			status: ObservedDeploymentStatus::Stopped,
+		}));
+	}
+
+	let tasks = docker
+		.list_tasks(Some(ListTasksOptions {
+			filters: Some(HashMap::from([(
+				String::from("service"),
+				vec![format!("patr-{deployment_id}")],
+			)])),
+		}))
+		.await
+		.map_err(RunnerError::host)?;
+	let mut unhealthy = owner;
+	unhealthy.insert(String::from("health"), vec![String::from("unhealthy")]);
+	let unhealthy_containers = docker
+		.list_containers(Some(ListContainersOptions {
+			filters: Some(unhealthy),
+			..Default::default()
+		}))
+		.await
+		.map_err(RunnerError::host)?;
+
+	// A task is of the service's current spec if it was made from the same
+	// template. Others are history from earlier specs. Timestamps can't tell:
+	// Swarm moves the service's `UpdatedAt` on its own, sometimes to just after
+	// its first task was created. `Runtime` is left out because Docker only
+	// fills it in on the task.
+	let template = service
+		.spec
+		.as_ref()
+		.and_then(|spec| spec.task_template.clone())
+		.map(|template| TaskSpec {
+			runtime: None,
+			..template
+		});
+	let current_tasks = tasks
+		.iter()
+		.filter(|task| task.service_id.is_some() && task.service_id == service.id)
+		.filter(|task| {
+			task.spec.clone().map(|spec| TaskSpec {
+				runtime: None,
+				..spec
+			}) == template
+		})
+		.filter_map(|task| task.status.as_ref())
+		.collect::<Vec<_>>();
+	let has_task = |state: TaskState, text: &str| {
+		current_tasks.iter().any(|status| {
+			status.state == Some(state) &&
+				[&status.err, &status.message]
+					.into_iter()
+					.flatten()
+					.any(|message| message.contains(text))
+		})
+	};
+	let updating = service
+		.update_status
+		.as_ref()
+		.and_then(|status| status.state)
+		.is_some_and(|state| state == ServiceUpdateStatusStateEnum::UPDATING);
+
+	// A node rejects a task for more than one reason, and Docker only says why
+	// in prose that differs between its image stores. The registry answers in
+	// status codes, so when a task was rejected, it is asked for the image:
+	// one that isn't there, or that the runner may not pull, is why.
+	//
+	// Only while the service is short of its tasks, and only for a recent
+	// rejection: Swarm keeps a rejected task in its history long after the
+	// deployment has recovered, and a running deployment whose tag has since
+	// been deleted hasn't failed a pull.
+	let image_pull_failed = if running < desired &&
+		current_tasks
+			.iter()
+			.filter(|status| status.state == Some(TaskState::REJECTED))
+			.any(|status| {
+				status
+					.timestamp
+					.is_some_and(|at| at >= OffsetDateTime::now_utc() - constants::CRASHING_WINDOW)
+			}) &&
+		let Some(image) = service
+			.spec
+			.as_ref()
+			.and_then(|spec| spec.task_template.as_ref())
+			.and_then(|task| task.container_spec.as_ref())
+			.and_then(|container| container.image.as_ref())
+	{
+		let registry_auth = image
+			.starts_with(&format!("{CONTAINER_REGISTRY_URL}/"))
+			.then(|| DockerCredentials {
+				username: Some("patr".to_string()),
+				password: Some(settings.api_token.0.token().to_string()),
+				serveraddress: Some(String::from(CONTAINER_REGISTRY_URL)),
+				..Default::default()
+			});
+		matches!(
+			tokio::time::timeout(
+				constants::REGISTRY_LOOKUP_TIMEOUT,
+				docker.inspect_registry_image(image, registry_auth),
+			)
+			.await,
+			Ok(Err(DockerError::DockerResponseServerError {
+				status_code: 401 | 403 | 404,
+				..
+			}))
+		)
+	} else {
+		false
+	};
+
+	// The first rule that matches wins.
+	let status = if has_task(TaskState::PENDING, "unsupported platform") {
+		ObservedDeploymentStatus::InvalidArchitecture
+	} else if image_pull_failed {
+		ObservedDeploymentStatus::ImagePullFailed
+	} else if !unhealthy_containers.is_empty() || has_task(TaskState::FAILED, "unhealthy") {
+		ObservedDeploymentStatus::HealthCheckFailing
+	} else if current_tasks
+		.iter()
+		.filter(|status| matches!(status.state, Some(TaskState::FAILED | TaskState::REJECTED)))
+		.filter(|status| {
+			status
+				.timestamp
+				.is_some_and(|at| at >= OffsetDateTime::now_utc() - constants::CRASHING_WINDOW)
+		})
+		.count() >=
+		2
+	{
+		ObservedDeploymentStatus::Crashing
+	} else if running < desired || updating {
+		ObservedDeploymentStatus::Deploying
+	} else {
+		ObservedDeploymentStatus::Running
+	};
+
+	Ok(Some(ObservedDeployment {
+		applied_spec,
+		status,
+	}))
 }

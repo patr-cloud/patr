@@ -1,4 +1,4 @@
-use std::{fmt::Debug, io::Error as IoError, str::FromStr, sync::OnceLock};
+use std::{fmt::Debug, io::Error as IoError, str::FromStr, sync::OnceLock, time::Duration};
 
 use futures::{Sink, SinkExt, Stream, StreamExt};
 use http::{StatusCode, Uri};
@@ -286,9 +286,12 @@ where
 }
 
 /// Initialize a reqwest client that can be used across the application to make
-/// requests
+/// requests. A request that hangs fails instead, so nothing waits on the API
+/// forever.
 fn initialize_client() -> Client {
 	Client::builder()
+		.connect_timeout(Duration::from_secs(10))
+		.timeout(Duration::from_secs(30))
 		.build()
 		.expect("failed to initialize client")
 }

@@ -2,10 +2,6 @@
 //! will need to make a runner. All it needs are the implementations of how the
 //! runner handles the resources (such as deployments, databases, etc).
 
-/// Actor definitions for the ractor-based actor framework. Contains all actor
-/// types (DeploymentActor, ResourceSupervisor, WebSocketActor,
-/// RunnerSupervisor) and their message enums.
-pub mod actors;
 /// The database module contains all the database related functions. Such as
 /// initializing the database, getting the connection, etc.
 pub mod db;
@@ -19,7 +15,8 @@ pub mod executor;
 /// Database migrations organized by version. Uses `inventory` for automatic
 /// registration and tracks individual migrations in a `migrations` table.
 pub mod migrations;
-/// All the runner related structs and functions.
+/// The runner itself: the controller that reconciles, and the WebSocket loop
+/// that keeps the local database current.
 pub mod runner;
 /// This module contains all the utilities used by the runner. This includes
 /// things like the config parser, the upstream API client, etc.
@@ -34,9 +31,16 @@ pub mod prelude {
 
 	pub use crate::{
 		error::RunnerError,
-		executor::{LocalDeploymentStatus, RunnerExecutor},
-		runner::Runner,
-		utils::{client, config::*, constants, secrets},
+		executor::{
+			AppliedSpec,
+			ObservedDeployment,
+			ReconcileOutcome,
+			Route,
+			RouteHost,
+			RunnerExecutor,
+		},
+		runner::{Runner, controller::Key},
+		utils::{client, config::*, constants, ext_traits::*, secrets},
 	};
 
 	/// The type of the database connection. A mutable reference to this should

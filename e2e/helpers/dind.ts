@@ -177,7 +177,7 @@ export class DindHandle implements AsyncDisposable {
 	}
 
 	// Read a file from inside the running swarm task of a deployment. Locates the
-	// task container by the `patr.deploymentId` label the runner stamps on every
+	// task container by the `patr.owner` label the runner stamps on every
 	// container spec, then `cat`s the target path against the DinD's own dockerd.
 	// Used to assert the exact bytes of a mounted config (the double-base64
 	// regression left base64 text in the file). Throws if no task is running yet,
@@ -189,7 +189,7 @@ export class DindHandle implements AsyncDisposable {
 			'ps',
 			'-q',
 			'--filter',
-			`label=patr.deploymentId=${deploymentId}`,
+			`label=patr.owner=deployment/${deploymentId}`,
 		]);
 		const containerId = ids.trim().split('\n').filter(Boolean)[0];
 		if (!containerId) {
@@ -204,6 +204,47 @@ export class DindHandle implements AsyncDisposable {
 			path,
 		]);
 		return stdout;
+	}
+
+	// Names of the swarm services, swarm configs or volumes the runner labelled as
+	// owned by `owner` (`deployment/{id}` or `system`). The runner finds its own
+	// objects by this label, so an empty list means it has nothing left of them.
+	async listOwned(kind: 'service' | 'config' | 'volume', owner: string): Promise<string[]> {
+		const { stdout } = await execa('docker', [
+			'-H',
+			this.dockerHost,
+			kind,
+			'ls',
+			'--filter',
+			`label=patr.owner=${owner}`,
+			'--format',
+			'{{.Name}}',
+		]);
+		return stdout.split('\n').filter(Boolean).sort();
+	}
+
+	// When a deployment's service was last updated, then its swarm tasks, one per
+	// line as `created | state | error`. This is everything the runner derives a
+	// failing status from (it only counts tasks created since the last update), so
+	// a status that never arrives can be reported with its cause.
+	async deploymentTasks(deploymentId: string): Promise<string> {
+		const docker = (args: string[]) =>
+			execa('docker', ['-H', this.dockerHost, ...args], { reject: false });
+		const service = await docker([
+			'service',
+			'inspect',
+			'--format',
+			'service updated {{.UpdatedAt}}',
+			`patr-${deploymentId}`,
+		]);
+		const { stdout: ids } = await docker(['service', 'ps', '-q', `patr-${deploymentId}`]);
+		const tasks = await docker([
+			'inspect',
+			'--format',
+			'{{.CreatedAt}} | {{.Status.State}} | {{.Status.Err}}',
+			...ids.split('\n').filter(Boolean),
+		]);
+		return [service.stdout || service.stderr, tasks.stdout || tasks.stderr].join('\n');
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

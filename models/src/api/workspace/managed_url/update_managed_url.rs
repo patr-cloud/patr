@@ -25,7 +25,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The path of the URL
-		#[preprocess(trim, lowercase, regex = MANAGED_URL_PATH_REGEX)]
+		#[preprocess(trim, lowercase, length(max = 255), regex = MANAGED_URL_PATH_REGEX)]
 		pub path: String,
 		/// The URL type (Deployment, Static Site, Proxy or Redirect)
 		#[serde(flatten)]

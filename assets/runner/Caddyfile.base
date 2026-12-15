@@ -26,4 +26,10 @@
 	respond "unknown host" 404
 }
 
-import /etc/caddy/urls/*.caddy
+(patr_errors) {
+	handle_errors {
+		root * /etc/caddy/pages
+		rewrite * /{err.status_code}.html
+		file_server
+	}
+}

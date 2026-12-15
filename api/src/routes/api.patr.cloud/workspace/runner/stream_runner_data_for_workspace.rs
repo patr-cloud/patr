@@ -536,7 +536,40 @@ async fn update_deployment_status(
 		return Ok(());
 	}
 
-	let rows_affected = query!(
+	let stored = query!(
+		r#"
+		SELECT
+			observed_status
+		FROM
+			deployment
+		WHERE
+			id = $1 AND
+			runner = $2 AND
+			workspace_id = $3 AND
+			deleted IS NULL;
+		"#,
+		id,
+		runner_id,
+		workspace_id,
+	)
+	.fetch_optional(&state.database)
+	.await?;
+
+	let Some(stored) = stored else {
+		warn!(
+			"Runner {} reported a status for deployment {}, which isn't on that runner",
+			runner_id, id
+		);
+		return Ok(());
+	};
+
+	// A runner reports every status on every reconcile, so most reports are of
+	// the status already stored, and those write nothing.
+	if stored.observed_status == Some(status) {
+		return Ok(());
+	}
+
+	query!(
 		r#"
 		UPDATE
 			deployment
@@ -554,15 +587,7 @@ async fn update_deployment_status(
 		workspace_id,
 	)
 	.execute(&state.database)
-	.await?
-	.rows_affected();
-
-	if rows_affected == 0 {
-		warn!(
-			"Runner {} reported a status for deployment {}, which isn't on that runner",
-			runner_id, id
-		);
-	}
+	.await?;
 
 	Ok(())
 }

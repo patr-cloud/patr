@@ -1292,6 +1292,29 @@ async fn create_managed_url_rejects_unsafe_paths() {
 }
 
 #[tokio::test]
+async fn create_managed_url_rejects_a_path_that_is_too_long() {
+	let setup = setup().await.expect("failed to setup test server");
+	let f = mu_fixture(&setup).await;
+
+	// The longest path that is accepted, and one character more.
+	for (length, expected) in [(255, StatusCode::CREATED), (256, StatusCode::BAD_REQUEST)] {
+		let path = format!("/{}", "a".repeat(length - 1));
+		let resp = send_create_mu(
+			&setup,
+			&f.user.access_token,
+			f.ws,
+			proxy_body(f.domain, f.deployment, 80, rand_subdomain(), &path),
+		)
+		.await;
+		assert_eq!(
+			resp.status_code(),
+			expected,
+			"a path of {length} characters"
+		);
+	}
+}
+
+#[tokio::test]
 async fn create_managed_url_accepts_normal_paths() {
 	let setup = setup().await.expect("failed to setup test server");
 	let f = mu_fixture(&setup).await;
