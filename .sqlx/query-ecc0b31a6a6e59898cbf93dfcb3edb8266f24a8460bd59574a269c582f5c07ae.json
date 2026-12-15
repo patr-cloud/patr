@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, registry, repository_id, image_name, image_tag, status, workspace_id, runner, min_horizontal_scale, max_horizontal_scale, machine_type, deploy_on_push, startup_probe_port, startup_probe_path, liveness_probe_port, liveness_probe_path, current_live_digest FROM deployment WHERE id = $1 AND deleted IS NULL;",
+  "query": "SELECT deployment.id, deployment.name, registry, repository_id, image_name, image_tag, RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) AS \"status!\", should_run, deployment.workspace_id, deployment.runner, min_horizontal_scale, max_horizontal_scale, machine_type, deploy_on_push, startup_probe_port, startup_probe_path, liveness_probe_port, liveness_probe_path, current_live_digest FROM deployment INNER JOIN runner ON runner.id = deployment.runner WHERE deployment.id = $1 AND deployment.workspace_id = $2 AND deployment.deleted IS NULL;",
   "describe": {
     "columns": [
       {
@@ -76,32 +76,41 @@
       },
       {
         "ordinal": 6,
-        "name": "status",
+        "name": "status!",
         "type_info": {
           "Custom": {
             "name": "deployment_status",
             "kind": {
               "Enum": [
-                "created",
-                "pushed",
                 "deploying",
                 "running",
-                "stopped",
+                "crashing",
+                "health_check_failing",
+                "image_pull_failed",
+                "invalid_architecture",
                 "errored",
-                "deleted"
+                "stopped",
+                "stopping",
+                "unreachable"
               ]
             }
           }
         },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "should_run",
+        "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "deployment",
-            "name": "status"
+            "name": "should_run"
           }
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "workspace_id",
         "type_info": "Uuid",
         "origin": {
@@ -112,7 +121,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "runner",
         "type_info": "Uuid",
         "origin": {
@@ -123,7 +132,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "min_horizontal_scale",
         "type_info": "Int2",
         "origin": {
@@ -134,7 +143,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "max_horizontal_scale",
         "type_info": "Int2",
         "origin": {
@@ -145,7 +154,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "machine_type",
         "type_info": "Uuid",
         "origin": {
@@ -156,7 +165,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "deploy_on_push",
         "type_info": "Bool",
         "origin": {
@@ -167,7 +176,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "startup_probe_port",
         "type_info": "Int4",
         "origin": {
@@ -178,7 +187,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "startup_probe_path",
         "type_info": "Varchar",
         "origin": {
@@ -189,7 +198,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "liveness_probe_port",
         "type_info": "Int4",
         "origin": {
@@ -200,7 +209,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "liveness_probe_path",
         "type_info": "Varchar",
         "origin": {
@@ -211,7 +220,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "current_live_digest",
         "type_info": "Text",
         "origin": {
@@ -224,6 +233,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -234,6 +244,7 @@
       true,
       true,
       false,
+      null,
       false,
       false,
       false,
@@ -248,5 +259,5 @@
       true
     ]
   },
-  "hash": "7d78d884f3ea99b8e6cfdbbe118433bee1e0a69932d17dab1d2e3023d5b13c32"
+  "hash": "ecc0b31a6a6e59898cbf93dfcb3edb8266f24a8460bd59574a269c582f5c07ae"
 }

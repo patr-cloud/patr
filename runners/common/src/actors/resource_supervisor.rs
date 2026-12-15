@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, marker::PhantomData, time::Duration};
 
-use models::{api::workspace::deployment::DeploymentStatus, rbac::ResourceType};
+use models::rbac::ResourceType;
 use ractor::{Actor, ActorProcessingErr, ActorRef, concurrency::JoinHandle};
 
 use super::{
@@ -49,7 +49,7 @@ pub enum ResourceSupervisorMessage {
 		/// The type of resource reporting the status change.
 		resource_type: ResourceType,
 		/// The new status of the resource.
-		status: DeploymentStatus,
+		status: LocalDeploymentStatus,
 	},
 	/// Set or update the WebSocket actor reference. Sent after the WS actor
 	/// starts, since it has a circular dependency (WS needs supervisor ref,

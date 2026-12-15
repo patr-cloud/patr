@@ -23,13 +23,13 @@ pub enum ExecutorCall {
 /// - `calls`: append-only log of every method invocation, in order. Tests assert on this to verify
 ///   the actor called the right methods.
 /// - `statuses`: what `get_deployment_status()` returns per deployment. Default (missing key)
-///   returns `DeploymentStatus::Stopped`.
+///   returns `LocalDeploymentStatus::Stopped`.
 /// - `upsert_errors` / `delete_errors`: if set for a deployment ID, the corresponding method
 ///   returns this error string as `RunnerError`.
 /// - `running`: the list of UUIDs returned by `list_running_deployments()`.
 pub struct MockExecutorState {
 	pub calls: Mutex<Vec<ExecutorCall>>,
-	pub statuses: Mutex<BTreeMap<Uuid, DeploymentStatus>>,
+	pub statuses: Mutex<BTreeMap<Uuid, LocalDeploymentStatus>>,
 	pub upsert_errors: Mutex<BTreeMap<Uuid, String>>,
 	pub delete_errors: Mutex<BTreeMap<Uuid, String>>,
 	pub running: Mutex<Vec<Uuid>>,
@@ -141,7 +141,7 @@ impl RunnerExecutor for MockExecutor {
 	async fn get_deployment_status(
 		&self,
 		deployment_id: Uuid,
-	) -> Result<DeploymentStatus, RunnerError> {
+	) -> Result<LocalDeploymentStatus, RunnerError> {
 		self.state
 			.calls
 			.lock()
@@ -155,13 +155,13 @@ impl RunnerExecutor for MockExecutor {
 			.unwrap()
 			.get(&deployment_id)
 			.copied()
-			.unwrap_or(DeploymentStatus::Stopped))
+			.unwrap_or(LocalDeploymentStatus::Stopped))
 	}
 
 	async fn next_deployment_status(
 		&self,
 		_deployment_id: Uuid,
-	) -> Result<DeploymentStatus, RunnerError> {
+	) -> Result<LocalDeploymentStatus, RunnerError> {
 		// Never resolves — tests use polling via CheckStatus instead.
 		std::future::pending().await
 	}

@@ -8,14 +8,34 @@ pub async fn initialize_deployment_tables(
 	info!("Setting up deployment tables");
 	query!(
 		r#"
+		CREATE TYPE OBSERVED_DEPLOYMENT_STATUS AS ENUM(
+			'deploying',
+			'running',
+			'crashing',
+			'health_check_failing',
+			'image_pull_failed',
+			'invalid_architecture',
+			'errored',
+			'stopped'
+		);
+		"#
+	)
+	.execute(&mut *connection)
+	.await?;
+
+	query!(
+		r#"
 		CREATE TYPE DEPLOYMENT_STATUS AS ENUM(
-			'created', /* Created, but nothing pushed to it yet */
-			'pushed', /* Something is pushed, but the system has not deployed it yet */
-			'deploying', /* Something is pushed, and the system is currently deploying it */
-			'running', /* Deployment is running successfully */
-			'stopped', /* Deployment is stopped by the user */
-			'errored', /* Deployment is stopped because of too many errors */
-			'deleted' /* Deployment is deleted by the user */
+			'deploying',
+			'running',
+			'crashing',
+			'health_check_failing',
+			'image_pull_failed',
+			'invalid_architecture',
+			'errored',
+			'stopped',
+			'stopping',
+			'unreachable'
 		);
 		"#
 	)
@@ -53,7 +73,6 @@ pub async fn initialize_deployment_tables(
 			repository_id UUID,
 			image_name VARCHAR(512),
 			image_tag VARCHAR(255) NOT NULL,
-			status DEPLOYMENT_STATUS NOT NULL DEFAULT 'created',
 			workspace_id UUID NOT NULL,
 			runner UUID NOT NULL,
 			min_horizontal_scale SMALLINT NOT NULL DEFAULT 1,
@@ -67,7 +86,9 @@ pub async fn initialize_deployment_tables(
 			liveness_probe_path VARCHAR(255),
 			liveness_probe_port_type EXPOSED_PORT_TYPE,
 			current_live_digest TEXT,
-			deleted TIMESTAMPTZ
+			deleted TIMESTAMPTZ,
+			should_run BOOLEAN NOT NULL,
+			observed_status OBSERVED_DEPLOYMENT_STATUS
 		);
 		"#
 	)
@@ -410,6 +431,27 @@ pub async fn initialize_deployment_constraints(
 				FOREIGN KEY(deployment_id) REFERENCES deployment(id),
 			ADD CONSTRAINT deployment_image_digest_fk_repository_id
 				FOREIGN KEY(repository_id) REFERENCES container_registry_repository(id);
+		"#
+	)
+	.execute(&mut *connection)
+	.await?;
+
+	query!(
+		r#"
+		CREATE FUNCTION RESOLVE_DEPLOYMENT_STATUS(
+			should_run BOOLEAN,
+			observed_status OBSERVED_DEPLOYMENT_STATUS,
+			is_connected BOOLEAN,
+			last_seen TIMESTAMPTZ
+		) RETURNS DEPLOYMENT_STATUS AS $$
+			SELECT CASE
+				WHEN NOT IS_RUNNER_ONLINE(is_connected, last_seen) THEN 'unreachable'
+				WHEN NOT should_run AND COALESCE(observed_status, 'stopped') = 'stopped' THEN 'stopped'
+				WHEN NOT should_run THEN 'stopping'
+				WHEN COALESCE(observed_status, 'stopped') = 'stopped' THEN 'deploying'
+				ELSE observed_status::TEXT::DEPLOYMENT_STATUS
+			END;
+		$$ LANGUAGE SQL STABLE;
 		"#
 	)
 	.execute(&mut *connection)

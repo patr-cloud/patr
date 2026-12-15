@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT deployment.id, deployment.name AS \"name: String\", deployment.status, ARRAY_AGG(deployment_environment_variable.name ORDER BY deployment_environment_variable.name) AS \"variables!: Vec<String>\", COUNT(*) OVER() AS \"total_count!\" FROM deployment_environment_variable INNER JOIN deployment ON deployment.id = deployment_environment_variable.deployment_id INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($3, $4) AS resource ON deployment.id = resource.id WHERE deployment_environment_variable.secret_id = $1 AND deployment_environment_variable.workspace_id = $2 AND ($5::TEXT IS NULL OR deployment.name ILIKE '%' || $5 || '%') AND ($6::DEPLOYMENT_STATUS[] IS NULL OR deployment.status = ANY($6)) GROUP BY deployment.id ORDER BY deployment.name LIMIT $7 OFFSET $8;",
+  "query": "SELECT deployment.id, deployment.name AS \"name: String\", RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) AS \"status!\", ARRAY_AGG(deployment_environment_variable.name ORDER BY deployment_environment_variable.name) AS \"variables!: Vec<String>\", COUNT(*) OVER() AS \"total_count!\" FROM deployment_environment_variable INNER JOIN deployment ON deployment.id = deployment_environment_variable.deployment_id INNER JOIN runner ON runner.id = deployment.runner INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($3, $4) AS resource ON deployment.id = resource.id WHERE deployment_environment_variable.secret_id = $1 AND deployment_environment_variable.workspace_id = $2 AND ($5::TEXT IS NULL OR deployment.name ILIKE '%' || $5 || '%') AND ($6::DEPLOYMENT_STATUS[] IS NULL OR RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) = ANY($6)) GROUP BY deployment.id, runner.id ORDER BY deployment.name LIMIT $7 OFFSET $8;",
   "describe": {
     "columns": [
       {
@@ -32,29 +32,27 @@
       },
       {
         "ordinal": 2,
-        "name": "status",
+        "name": "status!",
         "type_info": {
           "Custom": {
             "name": "deployment_status",
             "kind": {
               "Enum": [
-                "created",
-                "pushed",
                 "deploying",
                 "running",
-                "stopped",
+                "crashing",
+                "health_check_failing",
+                "image_pull_failed",
+                "invalid_architecture",
                 "errored",
-                "deleted"
+                "stopped",
+                "stopping",
+                "unreachable"
               ]
             }
           }
         },
-        "origin": {
-          "Table": {
-            "table": "deployment",
-            "name": "status"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
@@ -85,13 +83,16 @@
                   "name": "deployment_status",
                   "kind": {
                     "Enum": [
-                      "created",
-                      "pushed",
                       "deploying",
                       "running",
-                      "stopped",
+                      "crashing",
+                      "health_check_failing",
+                      "image_pull_failed",
+                      "invalid_architecture",
                       "errored",
-                      "deleted"
+                      "stopped",
+                      "stopping",
+                      "unreachable"
                     ]
                   }
                 }
@@ -106,10 +107,10 @@
     "nullable": [
       false,
       false,
-      false,
+      null,
       null,
       null
     ]
   },
-  "hash": "2d16f2fe4b2c5b5fc10d12d160616a79e7c7fd898b60e023fccae40faa3fe161"
+  "hash": "d3ffe40ad4321d2aaa9bce2282f04a2be5d20ed0c7e5af82be704e9cb648357d"
 }

@@ -152,7 +152,7 @@ async fn reconcile_stops_orphaned_actors() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(id, DeploymentStatus::Running);
+		.insert(id, LocalDeploymentStatus::Running);
 
 	setup.notify_upsert(id);
 

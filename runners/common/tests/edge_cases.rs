@@ -4,7 +4,7 @@ use crate::prelude::*;
 async fn create_with_deploy_on_create_false_stays_stopped() {
 	let setup = setup().await;
 	let id = setup
-		.create_test_deployment_with_status(DeploymentStatus::Stopped)
+		.create_test_deployment_with_status(LocalDeploymentStatus::Stopped)
 		.await;
 
 	setup.notify_upsert(id);
@@ -61,7 +61,7 @@ async fn create_then_immediately_delete() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(id, DeploymentStatus::Running);
+		.insert(id, LocalDeploymentStatus::Running);
 
 	// Send both in rapid succession.
 	setup.notify_upsert(id);
@@ -123,7 +123,7 @@ async fn update_twice_rapidly_applies_final_config() {
 async fn start_already_running_is_noop() {
 	let setup = setup().await;
 	let id = setup
-		.create_test_deployment_with_status(DeploymentStatus::Running)
+		.create_test_deployment_with_status(LocalDeploymentStatus::Running)
 		.await;
 
 	setup
@@ -131,7 +131,7 @@ async fn start_already_running_is_noop() {
 		.statuses
 		.lock()
 		.unwrap()
-		.insert(id, DeploymentStatus::Running);
+		.insert(id, LocalDeploymentStatus::Running);
 
 	setup.notify_upsert(id);
 
@@ -173,7 +173,7 @@ async fn start_already_running_is_noop() {
 async fn stop_already_stopped_is_noop() {
 	let setup = setup().await;
 	let id = setup
-		.create_test_deployment_with_status(DeploymentStatus::Stopped)
+		.create_test_deployment_with_status(LocalDeploymentStatus::Stopped)
 		.await;
 
 	// Mock default is Stopped — matches DB. A stopped deployment isn't
