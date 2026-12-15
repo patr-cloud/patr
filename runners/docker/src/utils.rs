@@ -209,6 +209,13 @@ pub mod constants {
 	/// How many times in a row Docker's event stream can fail before the
 	/// runner gives up on it.
 	pub const MAX_WATCH_FAILURES: u32 = 5;
+	/// The image of the ingress service. Like the other images here, it is part
+	/// of its service's spec hash, so changing it updates that service alone.
+	pub const INGRESS_IMAGE: &str = "caddy:2";
+	/// The image of the Cloudflare tunnel service.
+	pub const TUNNEL_IMAGE: &str = "cloudflare/cloudflared:latest";
 	/// The pinned Grafana Alloy image version.
-	pub const ALLOY_IMAGE: &str = "grafana/alloy:v1.13.2";
+	pub const ALLOY_IMAGE: &str = "grafana/alloy:v1.22.1";
+	/// Where cAdvisor, inside Alloy, looks for containerd's socket.
+	pub const ALLOY_CONTAINERD_SOCKET: &str = "/run/containerd/containerd.sock";
 }
