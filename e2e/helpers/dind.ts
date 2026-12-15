@@ -206,6 +206,19 @@ export class DindHandle implements AsyncDisposable {
 		return stdout;
 	}
 
+	// The storage driver this daemon keeps images and containers in: `overlay2`
+	// for the classic store, `overlayfs` for the containerd image store.
+	async storageDriver(): Promise<string> {
+		const { stdout } = await execa('docker', [
+			'-H',
+			this.dockerHost,
+			'info',
+			'--format',
+			'{{.Driver}}',
+		]);
+		return stdout.trim();
+	}
+
 	// Names of the swarm services, swarm configs or volumes the runner labelled as
 	// owned by `owner` (`deployment/{id}` or `system`). The runner finds its own
 	// objects by this label, so an empty list means it has nothing left of them.
