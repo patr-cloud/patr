@@ -1,4 +1,4 @@
-import { FiLock, FiTrash2, FiUpload } from "solid-icons/fi";
+import { FiFileText, FiLock, FiTrash2, FiUpload } from "solid-icons/fi";
 import { debounce } from "@solid-primitives/scheduled";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -10,6 +10,7 @@ import { get } from "~/utils/func";
 import { lintEnvVar } from "~/utils/secret-lint";
 import { MaybeAccessor } from "~/utils/types";
 import EnvConvertModal from "./env-convert-modal";
+import EnvFileEditorModal from "./env-file-editor-modal";
 import EnvInput from "./env-input";
 import EnvUploadModal from "./env-upload-modal";
 import ValueTypeToggle from "./value-type-toggle";
@@ -55,9 +56,6 @@ const isPlainConfig = (value: string): boolean =>
 	/^v?\d+\.\d+/.test(value) || // versions
 	value.includes("/") || // paths
 	value.includes(" ");
-
-const isSecretValue = (value: EnvironmentVariableValue): boolean =>
-	typeof value === "object" && value !== null && "fromSecret" in value;
 
 /**
  * The generic half of the check, run on every render.
@@ -181,15 +179,20 @@ const EnvList = (props: EnvListProps) => {
 
 	const [uploadOpen, setUploadOpen] = createSignal(false);
 
-	// Keys the upload modal validates against: one already bound to a secret
-	// must not be silently replaced with a plain value from a .env file.
-	const existingKeys = createMemo(
-		() => new Map(Object.entries(current()).map(([key, value]) => [key, isSecretValue(value)]))
-	);
+	// The file editor replaces every variable, secret-backed ones too. An
+	// upload opens it with the file merged in, for review before saving.
+	const [fileEditorOpen, setFileEditorOpen] = createSignal(false);
+	const [uploadedText, setUploadedText] = createSignal<string | null>(null);
 
-	// Spreading keeps the existing keys in place and appends the new ones.
-	const applyUploadedEnvs = (entries: Array<{ key: string; value: string }>) =>
-		pushIntoEditor({ ...current(), ...Object.fromEntries(entries.map((entry) => [entry.key, entry.value])) });
+	const openFileEditor = (upload: string | null) => {
+		setUploadedText(upload);
+		setFileEditorOpen(true);
+	};
+
+	// What a row's picker, or a `<secret:ID>` in the file, can point at.
+	const secretOptions = createMemo(() =>
+		(secretsQuery.data?.secrets ?? []).map((secret) => ({ id: secret.id, name: secret.name }))
+	);
 
 	return (
 		<div class="flex flex-col gap-1 w-full">
@@ -200,9 +203,7 @@ const EnvList = (props: EnvListProps) => {
 				disabled={props.disabled}
 				class={props.class}
 				label={props.label}
-				secrets={() =>
-					(secretsQuery.data?.secrets ?? []).map((secret) => ({ id: secret.id, name: secret.name }))
-				}
+				secrets={secretOptions}
 				rowHint={(row) => (
 					<Show when={!get(props.disabled) ? hintFor(row.key, row.value) : undefined}>
 						{(hint) => (
@@ -257,14 +258,27 @@ const EnvList = (props: EnvListProps) => {
 							<FiUpload size={14} />
 							Upload your .env file
 						</Button>
+						<Button
+							type="button"
+							variant={ButtonVariant.Plain}
+							onClick={() => openFileEditor(null)}
+							class="flex items-center gap-2 text-sm cursor-pointer"
+						>
+							<FiFileText size={14} />
+							Edit as a file
+						</Button>
 					</div>
 				</div>
 
-				<EnvUploadModal
-					isOpen={uploadOpen}
-					setIsOpen={setUploadOpen}
-					existingKeys={existingKeys}
-					onSubmit={applyUploadedEnvs}
+				<EnvUploadModal isOpen={uploadOpen} setIsOpen={setUploadOpen} onFile={openFileEditor} />
+
+				<EnvFileEditorModal
+					isOpen={fileEditorOpen}
+					setIsOpen={setFileEditorOpen}
+					vars={current}
+					upload={uploadedText}
+					secrets={secretOptions}
+					onSave={pushIntoEditor}
 				/>
 
 				<EnvConvertModal

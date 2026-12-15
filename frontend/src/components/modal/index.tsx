@@ -10,6 +10,8 @@ interface ModalProps {
 	isOpen?: Accessor<boolean>;
 	/** External setter to control modal open/closed state (optional) */
 	setIsOpen?: Setter<boolean>;
+	/** Whether a click outside the modal closes it. On by default. */
+	closeOnOutsideClick?: boolean;
 }
 
 interface ModalContainerProps {
@@ -61,9 +63,10 @@ const Modal = (props: ModalProps) => {
 	// Use external state if provided, otherwise use internal state
 	const isOpen = () => (props.isOpen ?? internalIsOpen)();
 	const setIsOpen = (v: boolean) => (props.setIsOpen ?? internalSetIsOpen)(v);
+	const closesOnOutsideClick = () => props.closeOnOutsideClick ?? true;
 
 	useClickOutside(containerRef, () => {
-		if (isOpen()) {
+		if (isOpen() && closesOnOutsideClick()) {
 			setIsOpen(false);
 		}
 	});
@@ -77,7 +80,7 @@ const Modal = (props: ModalProps) => {
 						ref={setContainerRef}
 						onClick={(e) => {
 							e.stopPropagation();
-							setIsOpen(false);
+							if (closesOnOutsideClick()) setIsOpen(false);
 						}}
 						class="w-full min-h-screen fixed top-0 left-0 bg-black/50 flex justify-center items-center z-50 backdrop-blur-sm"
 					>

@@ -22,9 +22,8 @@ import {
 	fillFirstPort,
 	fillFirstEnv,
 	uploadEnvFile,
-	envUploadSummary,
-	envUploadKeys,
-	submitEnvUpload,
+	envFileEditorLines,
+	envFileSaveButton,
 } from '@/helpers/ui/deployment';
 
 // Deployment creation through the dashboard. The API contract — registry/tag/
@@ -146,11 +145,14 @@ test.describe('deployment > create [UI]', () => {
 			await fillImageTag(page, 'latest');
 			await selectRunner(page, runner.name);
 
+			// The upload opens in the file editor for review. The comment is
+			// left out and DUP is deduped to its last value.
 			await uploadEnvFile(page, dotEnv);
-			// 4 keys, not 5: the comment is skipped and DUP is deduped.
-			await expect(envUploadSummary(page)).toContainText('4');
-			await expect(envUploadKeys(page).first()).toHaveValue('FOO');
-			await submitEnvUpload(page);
+			await expect(envFileEditorLines(page)).toContainText('FOO=bar');
+			await expect(envFileEditorLines(page)).toContainText('DUP=second');
+			await expect(envFileEditorLines(page)).not.toContainText('DUP=first');
+			await expect(envFileEditorLines(page)).not.toContainText('# a comment');
+			await envFileSaveButton(page).click();
 
 			// The rows landed in the env editor behind the modal.
 			await expect(page.locator('input[placeholder="Enter Env Name"]').first()).toHaveValue(
