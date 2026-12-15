@@ -41,6 +41,7 @@ An endpoint's shape — path, method, request/response DTOs, `authentication`, `
 - **Migrations** (`src/migrations/vX_Y_Z/mNNN_name.rs`, `#[macros::migration]`, auto-registered via `inventory`) **must use runtime `sqlx::query(...)`, never `query!`** — the schema is mid-change. Every migration takes `(&mut DatabaseConnection, &AppConfig)`, used or not, so one that reaches beyond the database (e.g. Cloudflare KV, cloud-only) can.
 - Scaffold with `cargo new-migration <name>`. Apply with `cargo run --bin api -- --migrate`.
 - **When you change the schema, write the migration in the same change** — the app runs on a live server; a missing migration breaks deploys.
+- **No test runs a migration's body.** `src/db/initializer.rs` gives a fresh database the `initialize_*` DDL and then marks every migration applied without executing it, and every test, local run and CI job starts fresh. So green CI says nothing about a migration: run it against a clone of alpha (the `migrations` skill), and keep the fresh-install DDL and any migration that redefines the same object identical.
 
 ## Registry
 

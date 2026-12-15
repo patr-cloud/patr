@@ -13,6 +13,7 @@ use bollard::{
 		TaskSpecContainerSpecFile1,
 	},
 };
+use common::runner::controller::spec_hash;
 
 use crate::prelude::*;
 
@@ -63,6 +64,16 @@ pub async fn reconcile(
 		.and_then(|config| config.gateway)
 		.unwrap_or_else(|| String::from("172.17.0.1"));
 
+	// When Docker keeps its images in containerd, cAdvisor asks containerd
+	// about each container, so Alloy gets its socket, wherever Docker says it
+	// is. Docker 26 doesn't say.
+	let containerd_socket = docker
+		.info()
+		.await
+		.map_err(RunnerError::host)?
+		.containerd
+		.and_then(|containerd| containerd.address);
+
 	// Build the global Alloy service spec
 	let networks = Some(vec![NetworkAttachmentConfig {
 		target: Some(String::from(constants::INGRESS_NETWORK_NAME)),
@@ -95,61 +106,74 @@ pub async fn reconcile(
 					config_name: Some(alloy_config_name.clone()),
 					runtime: None,
 				}]),
-				mounts: Some(vec![
-					Mount {
-						target: Some(String::from("/var/run/docker.sock")),
-						source: Some(String::from("/var/run/docker.sock")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					// node_exporter reads these host paths (matches the
-					// rootfs_path / procfs_path / sysfs_path options below).
-					Mount {
-						target: Some(String::from("/host/proc")),
-						source: Some(String::from("/proc")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					Mount {
-						target: Some(String::from("/host/sys")),
-						source: Some(String::from("/sys")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					Mount {
-						target: Some(String::from("/host/root")),
-						source: Some(String::from("/")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					// cAdvisor has no path-override options; it expects the
-					// host cgroup hierarchy and rootfs at standard locations.
-					Mount {
-						target: Some(String::from("/sys")),
-						source: Some(String::from("/sys")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					Mount {
-						target: Some(String::from("/rootfs")),
-						source: Some(String::from("/")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-					Mount {
-						target: Some(String::from("/var/lib/docker")),
-						source: Some(String::from("/var/lib/docker")),
-						typ: Some(MountType::BIND),
-						read_only: Some(true),
-						..Default::default()
-					},
-				]),
+				mounts: Some(
+					containerd_socket
+						.clone()
+						.map(|socket| Mount {
+							target: Some(String::from(constants::ALLOY_CONTAINERD_SOCKET)),
+							source: Some(socket),
+							typ: Some(MountType::BIND),
+							read_only: Some(true),
+							..Default::default()
+						})
+						.into_iter()
+						.chain([
+							Mount {
+								target: Some(String::from("/var/run/docker.sock")),
+								source: Some(String::from("/var/run/docker.sock")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							// node_exporter reads these host paths (matches the
+							// rootfs_path / procfs_path / sysfs_path options below).
+							Mount {
+								target: Some(String::from("/host/proc")),
+								source: Some(String::from("/proc")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							Mount {
+								target: Some(String::from("/host/sys")),
+								source: Some(String::from("/sys")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							Mount {
+								target: Some(String::from("/host/root")),
+								source: Some(String::from("/")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							// cAdvisor has no path-override options; it expects the
+							// host cgroup hierarchy and rootfs at standard locations.
+							Mount {
+								target: Some(String::from("/sys")),
+								source: Some(String::from("/sys")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							Mount {
+								target: Some(String::from("/rootfs")),
+								source: Some(String::from("/")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+							Mount {
+								target: Some(String::from("/var/lib/docker")),
+								source: Some(String::from("/var/lib/docker")),
+								typ: Some(MountType::BIND),
+								read_only: Some(true),
+								..Default::default()
+							},
+						])
+						.collect(),
+				),
 				..Default::default()
 			}),
 			networks,
@@ -163,7 +187,12 @@ pub async fn reconcile(
 	};
 
 	// Create or update the Alloy service
-	crate::utils::ensure_service(docker, service_spec, hash).await?;
+	crate::utils::ensure_service(
+		docker,
+		service_spec,
+		&spec_hash(&(hash, constants::ALLOY_IMAGE, &containerd_socket))?,
+	)
+	.await?;
 
 	Ok(alloy_config_name)
 }

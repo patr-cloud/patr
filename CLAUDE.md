@@ -6,6 +6,8 @@ Patr is a DevOps automation platform. Rust workspace (backend, CLI, runners, Clo
 
 **Keep these docs current.** When a change is significant enough to invalidate something written here or in a subdirectory's `CLAUDE.md`, update that file in the same change.
 
+**Read a directory's `CLAUDE.md` before changing its dependencies or config.** A subdirectory's `CLAUDE.md` only loads when a file in that directory is read; running `pnpm` or `cargo` there through the shell never loads it. Before a bulk `pnpm update --latest` or `cargo update`, read it and leave out every package it pins or gates on an audit (the frontend's secretlint tree, for one).
+
 ## Workspace layout
 
 - `api/` — backend binary; serves the REST API, web dashboard, OCI registry, and log/metric proxies off one axum app.
@@ -36,13 +38,16 @@ The same codebase builds two flavors. The **cloud** build is the public `patr.cl
 
 - Builds run with **`SQLX_OFFLINE=true`** and compile against the committed `.sqlx/`. There is no committed root `.env`; when building locally without a live DB, prefix `SQLX_OFFLINE=true`.
 - After changing any `query!`, regenerate the offline cache with **`just prepare`** (with `DATABASE_URL` pointing at a migrated api database). It prepares the api's two feature sets (cloud + `--no-default-features`) into one `.sqlx/` (hash-named files collapse shared queries and let feature-only ones coexist), and the runner's SQLite queries into **`runners/common/.sqlx/`**, against `target/runner.db` from `just runner-db`. The runner keeps its own cache because some of its queries are word for word the same as the api's, and a cache file is named after its SQL. Commit both caches alongside the query/schema change that prompted it, or CI/offline builds break.
+- **Prepare against an empty, freshly migrated database**, never one the integration tests have filled. sqlx infers nullability through `EXPLAIN`, and test data can change a plan, so `just prepare` then fails in files nobody touched. The test stack's Postgres is on port 15432 (`api/tests/docker-compose.yaml`); its `postgis/postgis:18-3.6` image has no arm64 build, so a bare `docker run` of it needs `--platform linux/amd64`.
+- **Verify an offline build from clean.** `cargo clean -p api -p common -p cli -p docker` first, or cargo reuses artifacts that were compiled against the live database and the check passes without running the macros.
 - **Column types come from `sqlx.toml`** (`api/sqlx.toml`, `runners/common/sqlx.toml`): `UUID` and our Postgres enums map to `models` types in the api, and the runner maps its TEXT UUID/enum and `u16` INTEGER columns per table. Don't add inline `"col: Type"` overrides or `as _` casts for mapped types; a new runner column of one of those kinds needs a line in its `sqlx.toml`.
 
 ## Conventions
 
 - **Tabs, not spaces**, everywhere (`.rustfmt.toml` `hard_tabs`, `max_width = 100`). Frontend and e2e also use tabs (see their `CLAUDE.md`).
 - **Doc comments are near-mandatory** — `missing_docs` and `clippy::missing_docs_in_private_items` are warnings, so even private items need docs.
-- **UUIDs are non-hyphenated everywhere** (DB, API, URLs, log labels). Use the crate's own `Uuid` (`models::prelude::Uuid`), never `uuid::Uuid` directly.
+- **Other comments follow the neighbouring code.** Don't add a comment (in code or inline SQL) to explain a fix unless the surrounding code and its sibling files comment the same kind of thing. The explanation belongs in the commit or PR.
+- **UUIDs are non-hyphenated everywhere** (DB, API, URLs, Loki and Mimir labels, so PromQL and LogQL filters too). Use the crate's own `Uuid` (`models::prelude::Uuid`), never `uuid::Uuid` directly.
 - `unsafe_code` is forbidden.
 - Prefer **turbofish / suffix syntax** over `let` bindings with explicit types — `.collect::<Vec<_>>()`, `.parse::<u32>()`, `0u32`, not `let x: Vec<_> = …`.
 - Prefix unused variables with `_`.

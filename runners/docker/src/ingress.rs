@@ -130,8 +130,12 @@ pub(crate) async fn reconcile(
 		.collect::<Vec<_>>();
 
 	// Always deploy Caddy as the ingress service, regardless of exposure type
-	crate::utils::ensure_service(docker, build_ingress_spec(settings, ingress_configs), hash)
-		.await?;
+	crate::utils::ensure_service(
+		docker,
+		build_ingress_spec(settings, ingress_configs),
+		&spec_hash(&(hash, constants::INGRESS_IMAGE))?,
+	)
+	.await?;
 
 	// For private runners, also deploy the Cloudflare tunnel as a separate
 	// service. It can't run until the WebSocket loop has stored its token.
@@ -139,7 +143,7 @@ pub(crate) async fn reconcile(
 		let Some(token) = tunnel_token(docker).await?
 	{
 		// The token is passed in, not mounted, so it has to be in the hash.
-		let hash = spec_hash(&(hash, &token))?;
+		let hash = spec_hash(&(hash, constants::TUNNEL_IMAGE, &token))?;
 		crate::utils::ensure_service(docker, get_cloudflare_spec(token), &hash).await?;
 	}
 
@@ -282,7 +286,7 @@ fn build_ingress_spec(
 		task_template: Some(TaskSpec {
 			plugin_spec: None,
 			container_spec: Some(TaskSpecContainerSpec {
-				image: Some(String::from("caddy:2")),
+				image: Some(String::from(constants::INGRESS_IMAGE)),
 				labels: Some(crate::utils::object_labels(Key::System)),
 				env: Some(vec![format!(
 					"ACME_CA_URL={}",
@@ -395,7 +399,7 @@ fn get_cloudflare_spec(tunnel_token: String) -> ServiceSpec {
 		task_template: Some(TaskSpec {
 			plugin_spec: None,
 			container_spec: Some(TaskSpecContainerSpec {
-				image: Some(String::from("cloudflare/cloudflared:latest")),
+				image: Some(String::from(constants::TUNNEL_IMAGE)),
 				labels: Some(crate::utils::object_labels(Key::System)),
 				command: Some(vec![
 					String::from("cloudflared"),

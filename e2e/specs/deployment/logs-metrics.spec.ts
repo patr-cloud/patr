@@ -16,6 +16,7 @@ import { waitFor } from '@/helpers/process';
 import {
 	createDeploymentAPI,
 	getDeploymentLogsAPI,
+	getDeploymentMetricAPI,
 	DEPLOYMENT_METRIC_NAMES,
 } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus } from '@/helpers/deployment';
@@ -357,5 +358,82 @@ test.describe('deployment > logs @docker', () => {
 		} finally {
 			await context.close();
 		}
+	});
+});
+
+// The storage driver each Docker version's image defaults to. Container metrics
+// are read differently on each (cAdvisor asks containerd on `overlayfs`), so
+// the suite has to know which ones it covers. A new Docker version gets a line
+// here.
+const DEFAULT_STORAGE_DRIVER: Record<string, string> = {
+	'26': 'overlay2',
+	'27': 'overlay2',
+	'28': 'overlay2',
+	'29': 'overlayfs',
+};
+
+// The real path, end to end: cAdvisor inside the runner's Alloy reads a running
+// container's usage from the DinD's Docker, Alloy pushes it through the mimir
+// proxy with the runner token, and the deployment metrics endpoint reads it
+// back. The workspace is left unconfigured in the stub, so both the push and
+// the read reach the real Mimir.
+test.describe('deployment > metrics @docker', () => {
+	test("a running deployment's memory usage is read back from its metrics", async ({
+		api,
+	}, testInfo) => {
+		test.setTimeout(420_000);
+		const dockerVersion = (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
+		await using user = await createUserWithWorkspace(api);
+		await using runner = await RunnerHandle.connect({
+			api,
+			user,
+			workspaceId: user.workspaceId,
+			dockerVersion,
+		});
+
+		expect(
+			DEFAULT_STORAGE_DRIVER[dockerVersion],
+			`Docker ${dockerVersion} has no entry in DEFAULT_STORAGE_DRIVER: add the driver its image defaults to`,
+		).toBeDefined();
+		expect(await runner.docker.storageDriver()).toBe(DEFAULT_STORAGE_DRIVER[dockerVersion]);
+
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		await pushCommandImage({
+			dockerHost: runner.docker.dockerHost,
+			workspaceId: user.workspaceId,
+			repoName: repo.name,
+			tag: 'latest',
+			apiToken: runner.apiToken,
+			command: 'exec sleep 3600',
+		});
+
+		const dep = await createDeploymentAPI(api, user, user.workspaceId, {
+			repositoryId: repo.id,
+			runnerId: runner.runnerId,
+			imageTag: 'latest',
+			port: 80,
+			deployOnCreate: true,
+		});
+		await waitForDeploymentStatus(api, user, user.workspaceId, dep.id, 'running', {
+			timeoutMs: 180_000,
+		});
+
+		let values: number[] = [];
+		await waitFor(
+			async () => {
+				values = (
+					await getDeploymentMetricAPI(
+						api,
+						user,
+						user.workspaceId,
+						dep.id,
+						'container_memory_used',
+					)
+				).map((point) => Number(point.value));
+				return values.some((value) => value > 0);
+			},
+			{ timeoutMs: 180_000, intervalMs: 5000, label: 'container memory usage in mimir' },
+		).catch(() => {});
+		expect(values.some((value) => value > 0)).toBe(true);
 	});
 });
