@@ -8,6 +8,9 @@ import {
 	imagesEmptyState,
 	deleteRepoViaModal,
 	deleteTrigger,
+	pullCommandField,
+	pullTagDropdown,
+	noTagsAlert,
 } from '@/helpers/ui/container-registry';
 import { expectToast, expectUrl } from '@/helpers/ui/workspace';
 
@@ -44,13 +47,30 @@ test.describe('container registry > detail [UI]', () => {
 		await withDetail(browser, user, repo.id, undefined, async (page) => {
 			// Fresh repo size renders as "0 B".
 			await expect(page.locator('input[name="repository-size"]')).toHaveValue(/0\s*B/);
-			// Push instructions live behind a collapsible; expand it first. The login
-			// command targets the registry host only (not the per-repo path).
-			await openPushInstructions(page);
+			// Push instructions live behind a collapsible, which starts expanded while
+			// the repository has no tags. The login command targets the registry host
+			// only (not the per-repo path).
 			await expect(pushInstructionsHeading(page)).toBeVisible();
 			await expect(
 				page.getByText('docker login registry.patr.cloud -u patr').first(),
 			).toBeVisible();
+		});
+	});
+
+	test('an empty repository shows no pull command, says why, and opens the push steps', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		await withDetail(browser, user, repo.id, undefined, async (page) => {
+			await expect(noTagsAlert(page)).toBeVisible();
+			await expect(pullCommandField(page)).toHaveCount(0);
+			await expect(pullTagDropdown(page)).toBeDisabled();
+			await expect(pushInstructionsHeading(page)).toBeVisible();
+			// A click still collapses it.
+			await openPushInstructions(page);
+			await expect(pushInstructionsHeading(page)).toBeHidden();
 		});
 	});
 

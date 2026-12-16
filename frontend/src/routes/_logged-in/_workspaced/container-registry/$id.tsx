@@ -41,6 +41,9 @@ const ContainerRepositoryInfo = () => {
 		const wsId = workspaceId();
 		if (wsId) {
 			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.manifests(wsId, params().id) });
+			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.allTags(wsId, params().id) });
+			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.detail(wsId, params().id) });
+			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.usage(wsId) });
 		}
 	};
 
@@ -150,7 +153,9 @@ const ContainerRepositoryInfo = () => {
 						/>
 
 						<PageContainerBody class="flex flex-col justify-between gap-8">
-							<Switch fallback={<General repositoryInfo={() => repoInfoQuery.data} />}>
+							<Switch
+								fallback={<General repoId={params().id} repositoryInfo={() => repoInfoQuery.data} />}
+							>
 								<Match when={tab() === "images"}>
 									<Show
 										when={manifestsQuery.data}

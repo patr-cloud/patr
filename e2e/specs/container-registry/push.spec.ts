@@ -14,13 +14,24 @@ import {
 	pushImageToPatrRegistry,
 	tryPushImage,
 	pullImageFromPatrRegistry,
+	pushCommandImage,
 	dockerLoginPatr,
 	listManifestsAPI,
 	listTagsAPI,
 	exposedPortsAPI,
 	randomRepoName,
 } from '@/helpers/registry';
-import { openRegistryDetail, imagesTab } from '@/helpers/ui/container-registry';
+import {
+	openRegistryDetail,
+	imagesTab,
+	overviewTab,
+	pullCommandField,
+	pullTagDropdown,
+	selectPullTag,
+	deleteImageRow,
+} from '@/helpers/ui/container-registry';
+import { expectToast } from '@/helpers/ui/workspace';
+import { REGISTRY_HOST } from '@/helpers/urls';
 
 const SECOND_IMAGE = 'busybox:latest';
 
@@ -270,6 +281,58 @@ test.describe('@docker container registry images tab [UI]', () => {
 				waitUntil: 'domcontentloaded',
 			});
 			await expect(page.getByText(/sha256:/).first()).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('pull command: picks a tag and re-defaults after a delete', async ({
+		api,
+		browser,
+	}, testInfo) => {
+		test.setTimeout(240_000);
+		await using user = await createUserWithWorkspace(api);
+		const token = await superAdminToken(api, user);
+		await using dind = await DindHandle.spawn(dv(testInfo));
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		const push = {
+			dockerHost: dind.dockerHost,
+			workspaceId: user.workspaceId,
+			repoName: repo.name,
+		};
+
+		// v1 is pushed twice from different images, so the first one is left
+		// untagged. v2 goes last, from a third image, so it's the newest tag.
+		await pushImageToPatrRegistry({ ...push, tag: 'v1', apiToken: token });
+		await pushCommandImage({ ...push, tag: 'v1', apiToken: token, command: 'true' });
+		await pushImageToPatrRegistry({
+			...push,
+			tag: 'v2',
+			apiToken: token,
+			sourceImage: SECOND_IMAGE,
+		});
+
+		const imagePath = `${REGISTRY_HOST}/${user.workspaceId}/${repo.name}`;
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openRegistryDetail(page, repo.id);
+
+			// The command defaults to the newest tag.
+			await expect(pullCommandField(page)).toHaveText(`docker pull ${imagePath}:v2`);
+			await expect(pullTagDropdown(page)).toHaveValue('v2');
+
+			await selectPullTag(page, 'v1');
+			await expect(pullCommandField(page)).toHaveText(`docker pull ${imagePath}:v1`);
+
+			// Deleting the image v2 points at moves the default to the next newest tag.
+			await imagesTab(page).click();
+			await deleteImageRow(page, 'v2');
+			await expectToast(page, /Image deleted successfully/);
+			await overviewTab(page).click();
+			await expect(pullTagDropdown(page)).toHaveValue('v1');
+			await expect(pullCommandField(page)).toHaveText(`docker pull ${imagePath}:v1`);
 		} finally {
 			await context.close();
 		}

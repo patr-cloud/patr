@@ -271,13 +271,19 @@ export const useContainerTagsQuery = (repoId: Accessor<string>, search?: Accesso
 			queryKey: containerRegistryKeys.tags(wsId ?? "", id, s),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			meta: { errorMessage: "Failed to fetch tags" },
-			initialData: { tags: [] } as ListContainerRepositoryTagsResponse,
+			// A new search re-keys this. Keep the previous results up until the
+			// new ones land, rather than blanking the open picker, but only for
+			// the same repository: another repository's tags would be wrong.
+			placeholderData: (previous, previousQuery) => {
+				const prefix = containerRegistryKeys.allTags(wsId ?? "", id);
+				const sameRepo = prefix.every((part, i) => previousQuery?.queryKey[i] === part);
+				return sameRepo ? keepPreviousData(previous) : undefined;
+			},
 			queryFn: async () => {
-				const url = new URL(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/tag`
-				);
-				if (s) url.searchParams.set("tag", s);
-				const response = await httpRequest<ListContainerRepositoryTagsResponse>(url.toString(), {
+				// Brackets stay literal, as the other list hooks send them.
+				const searchParam = s ? `?search[tag]=${encodeURIComponent(s)}` : "";
+				const url = `${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/tag${searchParam}`;
+				const response = await httpRequest<ListContainerRepositoryTagsResponse>(url, {
 					method: "GET",
 				});
 
