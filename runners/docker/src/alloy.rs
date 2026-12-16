@@ -293,6 +293,10 @@ prometheus.exporter.cadvisor "containers" {{
   docker_host = "unix:///var/run/docker.sock"
   docker_only = true
   store_container_labels = true
+  // Only the groups the relabel rules below keep. Left to its defaults,
+  // cAdvisor also measures disk usage by walking every container's whole
+  // filesystem, for a metric that is dropped.
+  enabled_metrics = ["cpu", "memory", "network", "diskIO", "oom_event"]
 }}
 
 prometheus.scrape "containers" {{
