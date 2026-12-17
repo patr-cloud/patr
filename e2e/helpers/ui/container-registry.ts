@@ -6,7 +6,7 @@ import { HYDRATION_TIMEOUT } from '@/helpers/config';
 //   frontend/src/routes/_logged-in/_workspaced/container-registry/index.tsx (list)
 //   frontend/src/routes/_logged-in/_workspaced/container-registry/new.tsx (create)
 //   frontend/src/routes/_logged-in/_workspaced/container-registry/$id.tsx (detail)
-//   .../container-registry/-components/{general,images}.tsx
+//   .../container-registry/-components/{general,versions}.tsx
 //
 // The create form's only field is #repository-name; the live registry-path
 // preview shows once the trimmed name is non-empty.
@@ -123,4 +123,36 @@ export async function deleteRepoViaModal(page: Page, repoName: string): Promise<
 	await page.locator('input[type="text"]').last().fill(repoName);
 	await expect(deleteConfirm(page)).toBeEnabled();
 	await deleteConfirm(page).click();
+}
+
+// ---------- Pull command (Overview tab) and row copy (Images tab) ----------
+
+// The Overview tab's "Pull this image" command: `docker pull <host>/<ws>/<repo>:<tag>`.
+export function pullCommandField(page: Page) {
+	return page.getByText(/^docker pull /).first();
+}
+
+// The note shown in place of the pull command when the repository has no tags.
+export function noTagsAlert(page: Page) {
+	return page.getByText("You haven't pushed anything yet.", { exact: false });
+}
+
+// The "Tag" InputDropdown beside the pull command. Its input shows the
+// selected tag while closed, and is hidden when the repository has no tags.
+export function pullTagDropdown(page: Page) {
+	return page.locator('#pull-tag');
+}
+
+// Opens the tag dropdown, searches for the tag and picks it.
+export async function selectPullTag(page: Page, tag: string): Promise<void> {
+	await pullTagDropdown(page).click();
+	await pullTagDropdown(page).fill(tag);
+	await page.getByText(tag, { exact: true }).last().click();
+}
+
+// Deletes an Images-tab row through its inline two-step confirmation.
+export async function deleteImageRow(page: Page, rowText: string): Promise<void> {
+	const row = page.getByRole('row').filter({ hasText: rowText });
+	await row.getByRole('button', { name: 'Delete image' }).click();
+	await row.getByRole('button', { name: 'CONFIRM', exact: true }).click();
 }

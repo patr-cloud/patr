@@ -12,6 +12,8 @@ import {
 	useToast,
 } from "~/components";
 import { useContainerRegistryInfoQuery } from "~/hooks/fetch";
+import { containerRegistryKeys } from "~/hooks/query-keys";
+import { useQueryClient } from "@tanstack/solid-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { Color } from "~/utils/color";
 import { httpRequest } from "~/utils/http-request";
@@ -24,6 +26,7 @@ const ContainerManifestDetail = () => {
 	const [authState] = useAuthState();
 	const toast = useToast();
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const params = Route.useParams();
 
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => params().id);
@@ -51,6 +54,10 @@ const ContainerManifestDetail = () => {
 			return;
 		}
 		toast("Image deleted successfully", "success");
+		queryClient.invalidateQueries({ queryKey: containerRegistryKeys.manifests(wsId, params().id) });
+		queryClient.invalidateQueries({ queryKey: containerRegistryKeys.allTags(wsId, params().id) });
+		queryClient.invalidateQueries({ queryKey: containerRegistryKeys.detail(wsId, params().id) });
+		queryClient.invalidateQueries({ queryKey: containerRegistryKeys.usage(wsId) });
 		setClose(false);
 		navigate({
 			to: "/container-registry/$id",

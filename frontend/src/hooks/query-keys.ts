@@ -76,8 +76,15 @@ export const containerRegistryKeys = {
 		[...containerRegistryKeys.all(workspaceId), "manifests", repoId] as const,
 	manifestDetail: (workspaceId: string, repoId: string, digestOrTag: string) =>
 		[...containerRegistryKeys.all(workspaceId), "manifestDetail", repoId, digestOrTag] as const,
-	tags: (workspaceId: string, repoId: string, search?: string) =>
-		[...containerRegistryKeys.all(workspaceId), "tags", repoId, search] as const,
+	/** Everything cached about a repository's tags: every search and every lookup. */
+	allTags: (workspaceId: string, repoId: string) =>
+		[...containerRegistryKeys.all(workspaceId), "tags", repoId] as const,
+	/** A repository's tags, a page at a time, narrowed by an optional search. */
+	tags: (workspaceId: string, repoId: string, search: string) =>
+		[...containerRegistryKeys.allTags(workspaceId, repoId), "pages", search] as const,
+	/** Whether one exact tag exists in a repository. */
+	tagExists: (workspaceId: string, repoId: string, tag: string) =>
+		[...containerRegistryKeys.allTags(workspaceId, repoId), "exists", tag] as const,
 	ports: (workspaceId: string, repoId: string, digestOrTag: string) =>
 		[...containerRegistryKeys.all(workspaceId), "ports", repoId, digestOrTag] as const,
 	usage: (workspaceId: string) => [...containerRegistryKeys.all(workspaceId), "usage"] as const,
