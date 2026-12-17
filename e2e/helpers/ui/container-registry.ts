@@ -132,13 +132,13 @@ export function pullCommandField(page: Page) {
 	return page.getByText(/^docker pull /).first();
 }
 
-// The error shown under the empty pull command when the repository has no tags.
+// The note shown in place of the pull command when the repository has no tags.
 export function noTagsAlert(page: Page) {
 	return page.getByText("You haven't pushed anything yet.", { exact: false });
 }
 
 // The "Tag" InputDropdown beside the pull command. Its input shows the
-// selected tag while closed, and is disabled when the repository has no tags.
+// selected tag while closed, and is hidden when the repository has no tags.
 export function pullTagDropdown(page: Page) {
 	return page.locator('#pull-tag');
 }

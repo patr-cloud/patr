@@ -1,8 +1,7 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { FiChevronRight, FiExternalLink } from "solid-icons/fi";
 import { GetContainerRepositoryInfoResponse } from "~/bindings";
 import {
-	Alert,
 	CopyableField,
 	CopyableFieldVariant,
 	Input,
@@ -15,7 +14,7 @@ import {
 } from "~/components";
 import { formatRelativeTime, formatSize, formatDate, get } from "~/utils/func";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { useContainerTagsQuery } from "~/hooks/fetch";
+import { useContainerTagExistsQuery, useContainerTagsInfiniteQuery } from "~/hooks/fetch";
 import { REGISTRY_DOMAIN } from "~/utils/env";
 import { MaybeAccessor } from "~/utils/types";
 import { PullCommand } from "./registry-ui";
@@ -28,45 +27,53 @@ interface GeneralInfoProps {
 const General = (props: GeneralInfoProps) => {
 	const [workspaceId] = useLastWorkspaceId();
 
-	// The newest tags, unsearched, which the pull command defaults from. The
-	// endpoint orders tags by when they were last updated, newest first.
-	const latestTagsQuery = useContainerTagsQuery(
+	// The repository's tags, unsearched. The endpoint orders them by when they
+	// were last updated, so the first one is the newest.
+	const latestTagsQuery = useContainerTagsInfiniteQuery(
 		() => props.repoId,
 		() => ""
 	);
 	const [tagSearch, setTagSearch] = createSignal("");
-	// When the search is empty this shares the query above, so it's one request.
-	const searchedTagsQuery = useContainerTagsQuery(() => props.repoId, tagSearch);
-	const tagOptions = () => (searchedTagsQuery.data?.tags ?? []).map((t) => ({ label: t.tag, value: t.tag }));
+	// What the dropdown lists. When the search is empty this shares the query
+	// above, so it's one request.
+	const searchedTagsQuery = useContainerTagsInfiniteQuery(() => props.repoId, tagSearch);
+	const tagOptions = () =>
+		(searchedTagsQuery.data?.pages.flatMap((page) => page.tags) ?? []).map((t) => ({
+			label: t.tag,
+			value: t.tag,
+		}));
 
-	/** The newest tags, or `undefined` until they've been fetched. */
-	const latestTags = () =>
-		latestTagsQuery.isSuccess && !latestTagsQuery.isPlaceholderData
-			? latestTagsQuery.data.tags.map((t) => t.tag)
-			: undefined;
-
-	const [pickedTag, setPickedTag] = createSignal<string>();
-	let lastPicked: string | undefined;
-	let lastLatestTags: string[] = [];
-	// The tag the pull command uses. It starts at the newest tag and then only
-	// changes when the user picks another, or when the selected tag is deleted
-	// (it drops out of the newest tags it was in), so a refresh never swaps it.
-	const selectedTag = createMemo<string | undefined>((current) => {
-		const picked = pickedTag();
-		if (picked !== lastPicked) {
-			lastPicked = picked;
-			current = picked;
-		}
-		const tags = latestTags();
-		if (tags === undefined) return current;
-		if (current === undefined || (lastLatestTags.includes(current) && !tags.includes(current))) {
-			current = tags[0];
-		}
-		lastLatestTags = tags;
-		return current;
-	});
+	/** Whether this repository's first page of tags has been fetched. */
+	const tagsLoaded = () => latestTagsQuery.isSuccess && !latestTagsQuery.isPlaceholderData;
+	/** The newest tag, or `undefined` until fetched or when there are none. */
+	const newestTag = () => (tagsLoaded() ? latestTagsQuery.data?.pages[0]?.tags[0]?.tag : undefined);
 	/** Whether the repository has been fetched and has no tags to pull. */
-	const hasNoTags = () => latestTags()?.length === 0;
+	const hasNoTags = () => tagsLoaded() && latestTagsQuery.data?.pages[0]?.tags.length === 0;
+
+	// The tag the user picked, and when. A fresh object each time, so picking the
+	// same tag again still counts as a new pick.
+	const [pick, setPick] = createSignal<{ tag: string; at: number }>();
+	// Whether the picked tag still exists, checked by its exact name rather than
+	// by whether it's among the tags loaded so far.
+	const pickedTagExists = useContainerTagExistsQuery(
+		() => props.repoId,
+		() => pick()?.tag
+	);
+	// A picked tag that's been deleted falls back to the newest. Only a check made
+	// after the pick counts: an older cached answer may predate the tag being pushed.
+	createEffect(() => {
+		const current = pick();
+		if (
+			current &&
+			pickedTagExists.isSuccess &&
+			pickedTagExists.dataUpdatedAt > current.at &&
+			pickedTagExists.data === false
+		) {
+			setPick(undefined);
+		}
+	});
+	/** The tag the pull command uses: the user's pick, else the newest tag. */
+	const selectedTag = () => pick()?.tag ?? newestTag();
 	const imagePath = () =>
 		`${REGISTRY_DOMAIN ?? "<registry>"}/${workspaceId()}/${get(props.repositoryInfo)?.repository?.name}`;
 
@@ -142,7 +149,8 @@ const General = (props: GeneralInfoProps) => {
 					<div class="py-6">
 						<div class="flex items-center justify-between gap-4 mb-2">
 							<p class="text-gray-300 text-sm">Pull this image</p>
-							<div class="flex items-center gap-2 shrink-0">
+							{/* Hidden, not removed, while there are no tags, so the layout keeps its space. */}
+							<div class={`flex items-center gap-2 shrink-0 ${hasNoTags() ? "invisible" : ""}`}>
 								<label for="pull-tag" class="text-gray-300 text-sm">
 									Tag
 								</label>
@@ -153,14 +161,18 @@ const General = (props: GeneralInfoProps) => {
 									placeholder="Search tags"
 									options={tagOptions}
 									value={selectedTag}
-									onSelect={setPickedTag}
+									onSelect={(tag) => setPick({ tag, at: Date.now() })}
 									onSearch={setTagSearch}
+									onLoadMore={
+										searchedTagsQuery.hasNextPage ? searchedTagsQuery.fetchNextPage : undefined
+									}
+									isLoadingMore={() => searchedTagsQuery.isFetchingNextPage}
 									disabled={hasNoTags}
 								/>
 							</div>
 						</div>
 						<Show
-							when={latestTags() || latestTagsQuery.isError}
+							when={tagsLoaded() || latestTagsQuery.isError}
 							fallback={
 								<div class="flex items-center gap-2 text-grey text-sm">
 									<LoadingSpinner size={16} />
@@ -168,15 +180,22 @@ const General = (props: GeneralInfoProps) => {
 								</div>
 							}
 						>
-							<Show when={selectedTag()} fallback={<CopyableField value="" innerClass="font-mono" />}>
+							<Show
+								when={selectedTag()}
+								fallback={
+									// Keeps the command box's space, with the reason it's empty centred in it.
+									<div class="relative">
+										<CopyableField value="" innerClass="font-mono" class="invisible" />
+										<Show when={hasNoTags()}>
+											<p class="absolute inset-0 flex items-center justify-center text-center text-sm text-disabled">
+												You haven't pushed anything yet. Follow the steps below to push an image
+												with a tag.
+											</p>
+										</Show>
+									</div>
+								}
+							>
 								{(tag) => <PullCommand reference={`${imagePath()}:${tag()}`} />}
-							</Show>
-							<Show when={hasNoTags()}>
-								<Alert
-									type="error"
-									class="mt-2"
-									message="You haven't pushed anything yet. Follow the steps below to push an image with a tag."
-								/>
 							</Show>
 						</Show>
 					</div>

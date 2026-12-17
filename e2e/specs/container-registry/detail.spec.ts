@@ -13,6 +13,7 @@ import {
 	noTagsAlert,
 } from '@/helpers/ui/container-registry';
 import { expectToast, expectUrl } from '@/helpers/ui/workspace';
+import { REGISTRY_HOST } from '@/helpers/urls';
 
 // get-info shape, anti-enum 401, and delete-already-deleted at the API layer
 // live in the Rust API suite (api/tests/api/workspace/container_registry.rs).
@@ -66,12 +67,73 @@ test.describe('container registry > detail [UI]', () => {
 		await withDetail(browser, user, repo.id, undefined, async (page) => {
 			await expect(noTagsAlert(page)).toBeVisible();
 			await expect(pullCommandField(page)).toHaveCount(0);
-			await expect(pullTagDropdown(page)).toBeDisabled();
+			await expect(pullTagDropdown(page)).toBeHidden();
 			await expect(pushInstructionsHeading(page)).toBeVisible();
 			// A click still collapses it.
 			await openPushInstructions(page);
 			await expect(pushInstructionsHeading(page)).toBeHidden();
 		});
+	});
+
+	test('the tag picker loads more tags as it scrolls, and a tag from a later page can be picked', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		// 25 tags, newest first, so they don't fit on the picker's first page of
+		// 20. Pushing 25 images would be slow, so the tag list is faked.
+		const tags = Array.from({ length: 25 }, (_, i) => `t${String(25 - i).padStart(2, '0')}`);
+
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await page.route(
+				new RegExp(`/container-registry/${repo.id}/tag(\\?|$)`),
+				async (route) => {
+					const url = new URL(route.request().url());
+					const pageNo = Number(url.searchParams.get('page') ?? 0);
+					const count = Number(url.searchParams.get('count') ?? 20);
+					const search = url.searchParams.get('search[tag]') ?? '';
+					const matching = tags.filter((tag) => tag.includes(search));
+					await route.fulfill({
+						status: 200,
+						contentType: 'application/json',
+						headers: { 'x-total-count': String(matching.length) },
+						body: JSON.stringify({
+							tags: matching
+								.slice(pageNo * count, (pageNo + 1) * count)
+								.map((tag) => ({
+									tag,
+									digest: `sha256:${'0'.repeat(64)}`,
+									lastUpdated: new Date().toISOString(),
+								})),
+						}),
+					});
+				},
+			);
+			await openRegistryDetail(page, repo.id);
+			const imagePath = `${REGISTRY_HOST}/${user.workspaceId}/${repo.name}`;
+
+			// The command defaults to the newest tag.
+			await expect(pullCommandField(page)).toHaveText(`docker pull ${imagePath}:t25`);
+
+			// The first page lists the 20 newest; the oldest isn't loaded yet.
+			await pullTagDropdown(page).click();
+			await expect(page.getByText('t06', { exact: true })).toBeVisible();
+			await expect(page.getByText('t01', { exact: true })).toHaveCount(0);
+
+			// Scrolling to the bottom of the list loads the next page.
+			await page
+				.getByText('t06', { exact: true })
+				.locator('xpath=..')
+				.evaluate((list) => list.scrollTo(0, list.scrollHeight));
+			await page.getByText('t01', { exact: true }).click();
+			await expect(pullCommandField(page)).toHaveText(`docker pull ${imagePath}:t01`);
+		} finally {
+			await context.close();
+		}
 	});
 
 	test('?tab=images shows the empty "No images yet" state', async ({ browser, api }) => {
