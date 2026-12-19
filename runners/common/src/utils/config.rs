@@ -36,9 +36,9 @@ impl<'de, D> RunnerSettings<D>
 where
 	D: Deserialize<'de> + Serialize,
 {
-	/// Get the runner settings from the environment.
+	/// Get the runner settings from `runner.json` and the environment.
 	#[instrument]
-	pub fn parse(name: &str) -> Result<Self, ConfigError> {
+	pub fn parse() -> Result<Self, ConfigError> {
 		let env = if cfg!(debug_assertions) {
 			"dev".to_string()
 		} else {
@@ -47,17 +47,12 @@ where
 
 		match env.as_ref() {
 			"prod" | "production" => Config::builder()
-				.add_source(File::with_name("config").required(false))
-				.add_source(File::with_name(&format!("config.{name}")).required(false))
-				.add_source(File::with_name(name).required(false))
+				.add_source(File::with_name("runner").required(false))
 				.set_default("environment", "production")?,
 			"dev" | "development" => Config::builder()
 				.add_source(
-					File::with_name(&format!(
-						concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/runner.{}",),
-						name
-					))
-					.required(true),
+					File::with_name(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/runner"))
+						.required(true),
 				)
 				.set_default("environment", "development")?,
 			_ => {

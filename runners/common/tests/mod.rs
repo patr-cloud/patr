@@ -12,6 +12,7 @@ mod controller;
 mod edge_cases;
 mod managed_mode;
 mod managed_server;
+mod observability;
 mod reconcile;
 mod schema;
 mod volumes;

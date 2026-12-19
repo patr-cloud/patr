@@ -5,9 +5,10 @@ use opentelemetry::KeyValue;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{Resource, logs::SdkLoggerProvider};
-use tracing::{Dispatch, Level, level_filters::LevelFilter};
+use tracing::{Dispatch, level_filters::LevelFilter};
 use tracing_subscriber::{
 	Layer,
+	filter::Targets,
 	fmt::{Layer as FmtLayer, format::FmtSpan},
 	layer::SubscriberExt,
 };
@@ -63,6 +64,11 @@ where
 		)
 		.build();
 
+	let default_level = match config.environment {
+		RunningEnvironment::Production => LevelFilter::DEBUG,
+		RunningEnvironment::Development => LevelFilter::TRACE,
+	};
+
 	tracing::dispatcher::set_global_default(Dispatch::new(
 		tracing_subscriber::registry()
 			.with(
@@ -92,60 +98,47 @@ where
 							.with_source_location(false)
 							.compact(),
 					)
-					.with_filter(
-						tracing_subscriber::filter::Targets::new()
-							.with_target(E::runner_internal_name(), LevelFilter::TRACE)
-							.with_target(env!("CARGO_PKG_NAME"), LevelFilter::TRACE)
-							// `query!` logs every query at INFO, which drowns the
-							// reconcile loop out.
-							.with_target(
-								concat!(env!("CARGO_PKG_NAME"), "::queries"),
-								LevelFilter::OFF,
-							)
-							.with_target("models", LevelFilter::TRACE)
-							.with_target("frontend", LevelFilter::TRACE),
-					)
-					.with_filter(
+					.with_filter(log_filter::<E>(
 						// PATR_LOG_LEVEL (e.g. "info") dials down the console
 						// firehose; falls back to the per-environment default.
 						std::env::var("PATR_LOG_LEVEL")
 							.ok()
 							.and_then(|level| level.parse::<LevelFilter>().ok())
-							.unwrap_or_else(|| {
-								LevelFilter::from_level(
-									if config.environment == RunningEnvironment::Development {
-										Level::TRACE
-									} else {
-										Level::DEBUG
-									},
-								)
-							}),
-					),
+							.unwrap_or(default_level),
+					)),
 			)
 			.with(
 				OpenTelemetryTracingBridge::new(&logger_provider)
-					.with_filter(
-						tracing_subscriber::filter::Targets::new()
-							.with_target(E::runner_internal_name(), LevelFilter::TRACE)
-							.with_target(env!("CARGO_PKG_NAME"), LevelFilter::TRACE)
-							.with_target(
-								concat!(env!("CARGO_PKG_NAME"), "::queries"),
-								LevelFilter::OFF,
-							)
-							.with_target("models", LevelFilter::TRACE)
-							.with_target("frontend", LevelFilter::TRACE),
-					)
-					.with_filter(LevelFilter::from_level(
-						if config.environment == RunningEnvironment::Development {
-							Level::TRACE
-						} else {
-							Level::DEBUG
-						},
-					)),
+					.with_filter(log_filter::<E>(default_level)),
 			),
 	))?;
 
 	Ok(logger_provider)
+}
+
+/// The logs a runner keeps, on the console and in Loki alike: the executor's,
+/// this crate's and the models', up to `level`.
+#[must_use]
+pub fn log_filter<E>(level: LevelFilter) -> Targets
+where
+	E: RunnerExecutor,
+{
+	// The crate comes from the type and not from the executable's name: the CLI
+	// has the Docker runner compiled in, so there the executable is `patr`.
+	let executor_crate = std::any::type_name::<E>()
+		.split("::")
+		.next()
+		.unwrap_or_default();
+
+	Targets::new()
+		.with_target(executor_crate, level)
+		.with_target(env!("CARGO_PKG_NAME"), level)
+		.with_target("models", level)
+		// `query!` logs every query at INFO, which drowns the reconcile loop out.
+		.with_target(
+			concat!(env!("CARGO_PKG_NAME"), "::queries"),
+			LevelFilter::OFF,
+		)
 }
 
 /// Flushes and shuts down the OTLP log provider. Should be called before the

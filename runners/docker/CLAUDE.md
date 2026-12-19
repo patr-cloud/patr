@@ -32,6 +32,6 @@ Ingress is a Caddy service (`patr-ingress`), always deployed. All routes are one
 
 ## Config / lifecycle / build
 
-- Config `config/runner.docker.json` (copy from `config/runner.docker.sample.json` — the sample omits the docker-only keys, which all have serde defaults). Everything Patr-created is labelled through `utils::object_labels`.
+- Config `config/runner.json` (copy from `config/runner.sample.json` — the sample omits the docker-only keys, which all have serde defaults). Everything Patr-created is labelled through `utils::object_labels`.
 - Config deletion **order** matters: update the service to stop mounting a config **before** deleting it, else Docker rejects "config in use". Both leftover sweeps run after the service update for that reason.
 - **Build standalone**: `cargo build -p docker` — never in the same invocation as `api` (feature unification breaks it). Run with `cargo docker`.
