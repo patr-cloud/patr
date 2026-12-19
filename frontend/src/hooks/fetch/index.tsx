@@ -24,7 +24,8 @@ import {
 	useContainerManifestDetailsQuery,
 	useContainerExposedPortsQuery,
 	useContainerRegistryUsageQuery,
-	useContainerTagsQuery,
+	useContainerTagsInfiniteQuery,
+	useContainerTagExistsQuery,
 } from "./container-registry";
 import { useDomainsQuery, useDomainInfoQuery } from "./domains";
 import { useSecretsQuery, useSecretInfoQuery, useSecretDeploymentsQuery } from "./secrets";
@@ -66,7 +67,8 @@ export {
 	useContainerManifestDetailsQuery,
 	useContainerExposedPortsQuery,
 	useContainerRegistryUsageQuery,
-	useContainerTagsQuery,
+	useContainerTagsInfiniteQuery,
+	useContainerTagExistsQuery,
 	useDomainsQuery,
 	useDomainInfoQuery,
 	useSecretsQuery,

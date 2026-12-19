@@ -258,34 +258,103 @@ export const useContainerRegistryUsageQuery = () => {
 	});
 };
 
-export const useContainerTagsQuery = (repoId: Accessor<string>, search?: Accessor<string>) => {
+/** How many tags a picker loads per page as it's scrolled. */
+const TAG_PICKER_PAGE_SIZE = 20;
+
+/** The most results one list request may ask for (the API's `MAX_PAGE_SIZE`). */
+const MAX_PAGE_SIZE = 100;
+
+/** One page of a repository's tags, with the total so the next page can be worked out. */
+type TagPage = {
+	tags: ListContainerRepositoryTagsResponse["tags"];
+	totalCount: number;
+	page: number;
+};
+
+/** Fetches one page of a repository's tags, newest first, narrowed by an optional search. */
+const fetchTagPage = async (
+	wsId: string,
+	repoId: string,
+	search: string,
+	page: number,
+	count: number
+): Promise<TagPage> => {
+	// Brackets stay literal, as the other list hooks send them.
+	const searchParam = search ? `&search[tag]=${encodeURIComponent(search)}` : "";
+	const response = await httpRequest<ListContainerRepositoryTagsResponse>(
+		`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${repoId}/tag?page=${page}&count=${count}${searchParam}`,
+		{ method: "GET" }
+	);
+
+	if (!response.ok) {
+		throw new Error(response.data.error);
+	}
+
+	return {
+		tags: response.data.tags,
+		totalCount: Number(response.headers.get("x-total-count") ?? 0),
+		page,
+	};
+};
+
+/**
+ * Loads a repository's tags a page at a time, newest first, for pickers that
+ * load the next page as they're scrolled. An optional [search] narrows them on
+ * the server.
+ */
+export const useContainerTagsInfiniteQuery = (repoId: Accessor<string>, search?: Accessor<string>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
-	return createQuery<ListContainerRepositoryTagsResponse>(() => {
+	return createInfiniteQuery(() => {
 		const auth = authState();
-		const wsId = workspaceId();
+		const wsId = workspaceId() ?? "";
 		const id = repoId();
-		const s = search?.();
+		const s = search?.() ?? "";
 		return {
-			queryKey: containerRegistryKeys.tags(wsId ?? "", id, s),
+			queryKey: containerRegistryKeys.tags(wsId, id, s),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			meta: { errorMessage: "Failed to fetch tags" },
-			initialData: { tags: [] } as ListContainerRepositoryTagsResponse,
+			// A new search re-keys this. Keep the previous results up until the
+			// new ones land, rather than blanking the open picker, but only for
+			// the same repository: another repository's tags would be wrong.
+			placeholderData: (previous, previousQuery) => {
+				const prefix = containerRegistryKeys.allTags(wsId, id);
+				const sameRepo = prefix.every((part, i) => previousQuery?.queryKey[i] === part);
+				return sameRepo ? keepPreviousData(previous) : undefined;
+			},
+			initialPageParam: 0,
+			queryFn: ({ pageParam }: { pageParam: number }) =>
+				fetchTagPage(wsId, id, s, pageParam, TAG_PICKER_PAGE_SIZE),
+			getNextPageParam: (lastPage: TagPage): number | undefined => {
+				const loaded = (lastPage.page + 1) * TAG_PICKER_PAGE_SIZE;
+				return loaded < lastPage.totalCount ? lastPage.page + 1 : undefined;
+			},
+		};
+	});
+};
+
+/**
+ * Whether [tag] exists in a repository, by its exact name. The server's tag
+ * search matches any tag containing the text, so the results are checked for
+ * the exact name here.
+ */
+export const useContainerTagExistsQuery = (repoId: Accessor<string>, tag: Accessor<string | undefined>) => {
+	const [authState] = useAuthState();
+	const [workspaceId] = useLastWorkspaceId();
+
+	return createQuery(() => {
+		const auth = authState();
+		const wsId = workspaceId() ?? "";
+		const id = repoId();
+		const name = tag() ?? "";
+		return {
+			queryKey: containerRegistryKeys.tagExists(wsId, id, name),
+			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id && !!name,
+			meta: { errorMessage: "Failed to check the tag" },
 			queryFn: async () => {
-				const url = new URL(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/tag`
-				);
-				if (s) url.searchParams.set("tag", s);
-				const response = await httpRequest<ListContainerRepositoryTagsResponse>(url.toString(), {
-					method: "GET",
-				});
-
-				if (!response.ok) {
-					throw new Error(response.data.error);
-				}
-
-				return response.data;
+				const page = await fetchTagPage(wsId, id, name, 0, MAX_PAGE_SIZE);
+				return page.tags.some((t) => t.tag === name);
 			},
 		};
 	});

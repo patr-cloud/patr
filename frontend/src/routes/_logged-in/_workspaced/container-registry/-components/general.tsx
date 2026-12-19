@@ -1,19 +1,81 @@
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { FiChevronRight, FiExternalLink } from "solid-icons/fi";
 import { GetContainerRepositoryInfoResponse } from "~/bindings";
-import { CopyableField, CopyableFieldVariant, Input, InputType, InputWithLabel, Link, Tooltip } from "~/components";
+import {
+	CopyableField,
+	CopyableFieldVariant,
+	Input,
+	InputDropdown,
+	InputType,
+	InputWithLabel,
+	Link,
+	LoadingSpinner,
+	Tooltip,
+} from "~/components";
 import { formatRelativeTime, formatSize, formatDate, get } from "~/utils/func";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
+import { useContainerTagExistsQuery, useContainerTagsInfiniteQuery } from "~/hooks/fetch";
 import { REGISTRY_DOMAIN } from "~/utils/env";
 import { MaybeAccessor } from "~/utils/types";
 import { PullCommand } from "./registry-ui";
 
 interface GeneralInfoProps {
+	repoId: string;
 	repositoryInfo: MaybeAccessor<GetContainerRepositoryInfoResponse | undefined>;
 }
 
 const General = (props: GeneralInfoProps) => {
 	const [workspaceId] = useLastWorkspaceId();
+
+	// The repository's tags, unsearched. The endpoint orders them by when they
+	// were last updated, so the first one is the newest.
+	const latestTagsQuery = useContainerTagsInfiniteQuery(
+		() => props.repoId,
+		() => ""
+	);
+	const [tagSearch, setTagSearch] = createSignal("");
+	// What the dropdown lists. When the search is empty this shares the query
+	// above, so it's one request.
+	const searchedTagsQuery = useContainerTagsInfiniteQuery(() => props.repoId, tagSearch);
+	const tagOptions = () =>
+		(searchedTagsQuery.data?.pages.flatMap((page) => page.tags) ?? []).map((t) => ({
+			label: t.tag,
+			value: t.tag,
+		}));
+
+	/** Whether this repository's first page of tags has been fetched. */
+	const tagsLoaded = () => latestTagsQuery.isSuccess && !latestTagsQuery.isPlaceholderData;
+	/** The newest tag, or `undefined` until fetched or when there are none. */
+	const newestTag = () => (tagsLoaded() ? latestTagsQuery.data?.pages[0]?.tags[0]?.tag : undefined);
+	/** Whether the repository has been fetched and has no tags to pull. */
+	const hasNoTags = () => tagsLoaded() && latestTagsQuery.data?.pages[0]?.tags.length === 0;
+
+	// The tag the user picked, and when. A fresh object each time, so picking the
+	// same tag again still counts as a new pick.
+	const [pick, setPick] = createSignal<{ tag: string; at: number }>();
+	// Whether the picked tag still exists, checked by its exact name rather than
+	// by whether it's among the tags loaded so far.
+	const pickedTagExists = useContainerTagExistsQuery(
+		() => props.repoId,
+		() => pick()?.tag
+	);
+	// A picked tag that's been deleted falls back to the newest. Only a check made
+	// after the pick counts: an older cached answer may predate the tag being pushed.
+	createEffect(() => {
+		const current = pick();
+		if (
+			current &&
+			pickedTagExists.isSuccess &&
+			pickedTagExists.dataUpdatedAt > current.at &&
+			pickedTagExists.data === false
+		) {
+			setPick(undefined);
+		}
+	});
+	/** The tag the pull command uses: the user's pick, else the newest tag. */
+	const selectedTag = () => pick()?.tag ?? newestTag();
+	const imagePath = () =>
+		`${REGISTRY_DOMAIN ?? "<registry>"}/${workspaceId()}/${get(props.repositoryInfo)?.repository?.name}`;
 
 	return (
 		<div class="w-full">
@@ -25,7 +87,7 @@ const General = (props: GeneralInfoProps) => {
 							<InputWithLabel for="repository-name" label="Repository Name">
 								<CopyableField
 									variant={CopyableFieldVariant.Input}
-									value={`${REGISTRY_DOMAIN ?? "<registry>"}/${workspaceId()}/${get(props.repositoryInfo)?.repository?.name}`}
+									value={imagePath()}
 									buttonPosition="start"
 								/>
 							</InputWithLabel>
@@ -85,15 +147,63 @@ const General = (props: GeneralInfoProps) => {
 					</div>
 
 					<div class="py-6">
-						<PullCommand
-							label="Pull this image"
-							reference={`registry.patr.cloud/${workspaceId()}/${
-								get(props.repositoryInfo)?.repository?.name
-							}:latest`}
-						/>
+						<div class="flex items-center justify-between gap-4 mb-2">
+							<p class="text-gray-300 text-sm">Pull this image</p>
+							{/* Hidden, not removed, while there are no tags, so the layout keeps its space. */}
+							<div class={`flex items-center gap-2 shrink-0 ${hasNoTags() ? "invisible" : ""}`}>
+								<label for="pull-tag" class="text-gray-300 text-sm">
+									Tag
+								</label>
+								<InputDropdown
+									id="pull-tag"
+									name="pull-tag"
+									class="w-56"
+									placeholder="Search tags"
+									options={tagOptions}
+									value={selectedTag}
+									onSelect={(tag) => setPick({ tag, at: Date.now() })}
+									onSearch={setTagSearch}
+									onLoadMore={
+										searchedTagsQuery.hasNextPage ? searchedTagsQuery.fetchNextPage : undefined
+									}
+									isLoadingMore={() => searchedTagsQuery.isFetchingNextPage}
+									disabled={hasNoTags}
+								/>
+							</div>
+						</div>
+						<Show
+							when={tagsLoaded() || latestTagsQuery.isError}
+							fallback={
+								<div class="flex items-center gap-2 text-grey text-sm">
+									<LoadingSpinner size={16} />
+									Loading tags…
+								</div>
+							}
+						>
+							<Show
+								when={selectedTag()}
+								fallback={
+									// Keeps the command box's space, with the reason it's empty centred in it.
+									<div class="relative">
+										<CopyableField value="" innerClass="font-mono" class="invisible" />
+										<Show when={hasNoTags()}>
+											<p class="absolute inset-0 flex items-center justify-center text-center text-sm text-disabled">
+												You haven't pushed anything yet. Follow the steps below to push an image
+												with a tag.
+											</p>
+										</Show>
+									</div>
+								}
+							>
+								{(tag) => <PullCommand reference={`${imagePath()}:${tag()}`} />}
+							</Show>
+						</Show>
 					</div>
 
-					<CollapsiblePushInstructions repositoryName={get(props.repositoryInfo)?.repository?.name} />
+					<CollapsiblePushInstructions
+						repositoryName={get(props.repositoryInfo)?.repository?.name}
+						defaultOpen={hasNoTags()}
+					/>
 				</div>
 			</Show>
 		</div>
@@ -102,14 +212,21 @@ const General = (props: GeneralInfoProps) => {
 
 export default General;
 
-const CollapsiblePushInstructions = (props: { repositoryName: string | undefined }) => {
-	const [open, setOpen] = createSignal(false);
+const CollapsiblePushInstructions = (props: {
+	repositoryName: string | undefined;
+	/** Starts expanded, e.g. when nothing has been pushed yet. A click overrides it. */
+	defaultOpen?: boolean;
+}) => {
+	// `undefined` until the user toggles it, so `defaultOpen` can still apply
+	// once the tags have loaded.
+	const [toggled, setToggled] = createSignal<boolean>();
+	const open = () => toggled() ?? !!props.defaultOpen;
 
 	return (
 		<div class="border-t border-border-color pt-4">
 			<button
 				type="button"
-				onClick={() => setOpen((value) => !value)}
+				onClick={() => setToggled(!open())}
 				class="flex items-center gap-2 text-sm text-gray-300 hover:text-white"
 			>
 				<FiChevronRight size={16} class={`transition-transform ${open() ? "rotate-90" : ""}`} />

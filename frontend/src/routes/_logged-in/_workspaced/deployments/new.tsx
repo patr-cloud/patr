@@ -29,7 +29,11 @@ import {
 import PortInput from "./-components/port";
 import { createFormAction } from "~/hooks";
 import { Uuid } from "~/utils/func";
-import { useRunnersInfiniteQuery, useContainerRegistriesInfiniteQuery, useContainerTagsQuery } from "~/hooks/fetch";
+import {
+	useRunnersInfiniteQuery,
+	useContainerRegistriesInfiniteQuery,
+	useContainerTagsInfiniteQuery,
+} from "~/hooks/fetch";
 import { REGISTRY_DOMAIN } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import ProbeInput from "./-components/probe-input";
@@ -83,12 +87,13 @@ const CreateDeploymentPage = () => {
 	// Debounce tag filter updates to avoid hammering the API on every keystroke
 	const debouncedSetTagFilter = debounce((value: string) => setTagFilter(value), 300);
 
-	const tagsQuery = useContainerTagsQuery(
+	const tagsQuery = useContainerTagsInfiniteQuery(
 		() => repositoryId(),
 		() => tagFilter()
 	);
 
-	const tagSuggestions = () => tagsQuery.data?.tags.map((t) => ({ label: t.tag, value: t.tag })) ?? [];
+	const tagSuggestions = () =>
+		tagsQuery.data?.pages.flatMap((page) => page.tags).map((t) => ({ label: t.tag, value: t.tag })) ?? [];
 
 	const repoSuggestions = () =>
 		repositoriesQuery.data?.pages
@@ -257,6 +262,8 @@ const CreateDeploymentPage = () => {
 											placeholder="Image Tag"
 											value={imageTag()}
 											suggestions={tagSuggestions()}
+											onLoadMore={tagsQuery.hasNextPage ? tagsQuery.fetchNextPage : undefined}
+											isLoadingMore={() => tagsQuery.isFetchingNextPage}
 											allowCustomValue={true}
 											onInput={(e) => {
 												setImageTag(e.currentTarget.value);
