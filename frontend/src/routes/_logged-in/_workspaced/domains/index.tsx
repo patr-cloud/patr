@@ -19,12 +19,20 @@ import {
 	Pagination,
 	StatusChip,
 	LoadingSpinner,
+	NoSearchMatches,
+	SearchInput,
 } from "~/components";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { httpRequest } from "~/utils/http-request";
 import { VerifyDomainInWorkspaceResponse } from "~/bindings";
 import { EventT } from "~/utils/types";
-import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
+import {
+	useIsAllowed,
+	createListSearch,
+	createPaginationState,
+	recoverFromOutOfBounds,
+	paginationSearch,
+} from "~/hooks";
 import { useDomainsQuery } from "~/hooks/fetch";
 import type { WorkspaceDomain } from "~/hooks/fetch/domains";
 import { domainKeys } from "~/hooks/query-keys";
@@ -206,8 +214,11 @@ const ListDomainsPage = () => {
 
 	const domainsQuery = useDomainsQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().name
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasDomains = () => domainsQuery.isSuccess && domainsQuery.data.domains.length > 0;
 
 	createEffect(() => {
 		const totalCount = domainsQuery.data?.totalCount;
@@ -235,11 +246,9 @@ const ListDomainsPage = () => {
 					subText="Configure custom domains to route traffic to your deployments."
 					actions={() => (
 						<Show
-							when={
-								isCreateAllowed() &&
-								domainsQuery.isSuccess &&
-								(domainsQuery.data?.domains?.length ?? 0) > 0
-							}
+							// The empty state carries its own button, unless it's a search
+							// that matched nothing.
+							when={isCreateAllowed() && (hasDomains() || listSearch.isSearching())}
 						>
 							<Link href="/domains/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Add Domain
@@ -247,102 +256,126 @@ const ListDomainsPage = () => {
 						</Show>
 					)}
 				/>
-				<PageContainerBody class="flex flex-col justify-between">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading domains: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
-						)}
-					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading domains...</span>
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasDomains() || listSearch.isSearching()}>
+						<SearchInput
+							id="domain-search"
+							placeholder="Search domains by name"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<p class="text-error text-sm">Error loading domains: {err.message}</p>
+									<Button variant={ButtonVariant.Outlined} onClick={reset}>
+										Retry
+									</Button>
 								</div>
-							}
+							)}
 						>
-							<Show
-								when={(domainsQuery.data?.domains?.length ?? 0) > 0}
+							<Suspense
 								fallback={
-									<EmptyState
-										title="No Domains Added"
-										description={
-											isCreateAllowed()
-												? "Register a custom domain to route traffic to your deployments."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/domains/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Add Domain
-												</Link>
-											) : undefined
-										}
-									/>
+									<div class="flex items-center justify-center gap-2 py-16 text-grey">
+										<LoadingSpinner size={20} />
+										<span class="text-sm">Loading domains...</span>
+									</div>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
-									<For each={domainsQuery.data?.domains || []}>
-										{(item) => <DomainCard item={item} />}
-									</For>
-								</div>
-								<div class="hidden md:block">
-									<Table
-										column_grids={["flex-5", "flex-4"]}
-										rows={domainsQuery.data?.domains || []}
-										headings={["Domain", "Status"]}
-										renderRow={(item) => {
-											const goToDetail = () => navigate({ to: `/domains/${item.id}` });
-											return (
-												<tr
-													role="row"
-													tabIndex={0}
-													onClick={goToDetail}
-													onKeyDown={(e) => {
-														if (e.key === "Enter" || e.key === " ") {
-															e.preventDefault();
-															goToDetail();
-														}
-													}}
-													class="table-row cursor-pointer focus-visible:outline-primary"
-												>
-													<td
-														role="cell"
-														class="flex-5 flex items-center justify-start min-w-0"
+								<Show
+									when={(domainsQuery.data?.domains?.length ?? 0) > 0}
+									fallback={
+										listSearch.isSearching() ? (
+											<NoSearchMatches
+												resource="Domains"
+												query={listSearch.query}
+												onClear={listSearch.clear}
+											/>
+										) : (
+											<EmptyState
+												title="No Domains Added"
+												description={
+													isCreateAllowed()
+														? "Register a custom domain to route traffic to your deployments."
+														: undefined
+												}
+												action={
+													isCreateAllowed() ? (
+														<Link
+															href="/domains/new"
+															buttonVariant={ButtonVariant.Outlined}
+															external={false}
+														>
+															Add Domain
+														</Link>
+													) : undefined
+												}
+											/>
+										)
+									}
+								>
+									<div class="md:hidden flex flex-col gap-2">
+										<For each={domainsQuery.data?.domains || []}>
+											{(item) => <DomainCard item={item} />}
+										</For>
+									</div>
+									<div class="hidden md:block">
+										<Table
+											column_grids={["flex-5", "flex-4"]}
+											rows={domainsQuery.data?.domains || []}
+											headings={["Domain", "Status"]}
+											renderRow={(item) => {
+												const goToDetail = () => navigate({ to: `/domains/${item.id}` });
+												return (
+													<tr
+														role="row"
+														tabIndex={0}
+														onClick={goToDetail}
+														onKeyDown={(e) => {
+															if (e.key === "Enter" || e.key === " ") {
+																e.preventDefault();
+																goToDetail();
+															}
+														}}
+														class="table-row cursor-pointer focus-visible:outline-primary"
 													>
-														<span class="truncate font-medium text-white">{item.name}</span>
-													</td>
-													<td
-														role="cell"
-														class="flex-4 flex items-center justify-start min-w-0"
-													>
-														<div class="flex items-center gap-2">
-															<StatusChip
-																status={item.isVerified ? "verified" : "not verified"}
-															/>
-															<Show when={!item.isVerified}>
-																<VerificationIcon domain={item} />
-															</Show>
-														</div>
-													</td>
-												</tr>
-											);
-										}}
-									/>
-								</div>
-								<Pagination state={pagination} loading={domainsQuery.isFetching} />
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
+														<td
+															role="cell"
+															class="flex-5 flex items-center justify-start min-w-0"
+														>
+															<span class="truncate font-medium text-white">
+																{item.name}
+															</span>
+														</td>
+														<td
+															role="cell"
+															class="flex-4 flex items-center justify-start min-w-0"
+														>
+															<div class="flex items-center gap-2">
+																<StatusChip
+																	status={
+																		item.isVerified ? "verified" : "not verified"
+																	}
+																/>
+																<Show when={!item.isVerified}>
+																	<VerificationIcon domain={item} />
+																</Show>
+															</div>
+														</td>
+													</tr>
+												);
+											}}
+										/>
+									</div>
+									<Pagination state={pagination} loading={domainsQuery.isFetching} />
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

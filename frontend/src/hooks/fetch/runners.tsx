@@ -11,6 +11,7 @@ import {
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRunnersQuery = () => {
@@ -124,7 +125,15 @@ export const useRunnerInfoQuery = (id: Accessor<string>) => {
 	});
 };
 
-export const useRunnersListQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's runners a page at a time. An optional [name] narrows
+ * them on the server to names containing it, case-insensitively.
+ */
+export const useRunnersListQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -133,18 +142,15 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: runnerKeys.pagedList(wsId ?? "", p, c),
+			queryKey: runnerKeys.pagedList(wsId ?? "", p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 
@@ -161,10 +167,15 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 	});
 };
 
+/**
+ * Lists a runner's deployments a page at a time. An optional [name] narrows
+ * them on the server to names containing it, case-insensitively.
+ */
 export const useRunnerDeploymentsQuery = (
 	runnerId: Accessor<string>,
 	page: Accessor<number>,
-	count: Accessor<number>
+	count: Accessor<number>,
+	name?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -175,13 +186,16 @@ export const useRunnerDeploymentsQuery = (
 		const rid = runnerId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c),
+			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!rid,
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {
+				const qs = listQueryString(String(p), String(c), { runner: rid, name: n });
 				const response = await httpRequest<ListDeploymentResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment?search[runner]=${rid}&page=${p}&count=${c}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${qs}`,
 					{ method: "GET" }
 				);
 

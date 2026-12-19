@@ -14,11 +14,17 @@ import {
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { containerRegistryKeys, keepPreviousPagesWithin, keepPreviousWithin } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
+/**
+ * Lists the workspace's repositories a page at a time. An optional [name]
+ * narrows them on the server to names containing it, case-insensitively.
+ */
 export const useContainerRegistriesQuery = (
 	page: Accessor<string | undefined>,
-	count: Accessor<string | undefined>
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -28,18 +34,15 @@ export const useContainerRegistriesQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: containerRegistryKeys.list(wsId ?? "", p, c),
+			queryKey: containerRegistryKeys.list(wsId ?? "", p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch container registries" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListContainerRepositoriesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 

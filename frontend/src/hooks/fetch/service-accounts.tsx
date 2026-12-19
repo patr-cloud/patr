@@ -4,9 +4,18 @@ import { GetServiceAccountInfoResponse, ListServiceAccountsResponse } from "~/bi
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { serviceAccountKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
-export const useServiceAccountsQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's service accounts a page at a time. An optional [name]
+ * narrows them on the server to names containing it, case-insensitively.
+ */
+export const useServiceAccountsQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -15,18 +24,15 @@ export const useServiceAccountsQuery = (page: Accessor<string | undefined>, coun
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: serviceAccountKeys.list(wsId ?? "", p, c),
+			queryKey: serviceAccountKeys.list(wsId ?? "", p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch service accounts" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListServiceAccountsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 

@@ -7,9 +7,18 @@ import { ListRoleBindingsResponse } from "~/bindings/ListRoleBindingsResponse";
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, keepPreviousWithin, roleKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
-export const useRolesQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's roles a page at a time. An optional [name] narrows
+ * them on the server to names containing it, case-insensitively.
+ */
+export const useRolesQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -18,18 +27,15 @@ export const useRolesQuery = (page: Accessor<string | undefined>, count: Accesso
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: roleKeys.list(wsId ?? "", p, c),
+			queryKey: roleKeys.list(wsId ?? "", p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListAllRolesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 

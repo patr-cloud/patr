@@ -1,9 +1,10 @@
-import { createQuery } from "@tanstack/solid-query";
+import { createQuery, keepPreviousData } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { GetApiTokenInfoResponse, ListApiTokensResponse } from "~/bindings";
 
 import { useAuthState } from "~/hooks/state-hooks";
 import { apiTokenKeys } from "~/hooks/query-keys";
+import { listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 export const useApiTokenInfoQuery = (id: Accessor<string>) => {
@@ -32,25 +33,32 @@ export const useApiTokenInfoQuery = (id: Accessor<string>) => {
 	});
 };
 
-export const useApiTokensQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the user's API tokens a page at a time. An optional [name] narrows
+ * them on the server to names containing it, case-insensitively.
+ */
+export const useApiTokensQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 
 	return createQuery(() => {
 		const auth = authState();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: apiTokenKeys.list(p, c),
+			queryKey: apiTokenKeys.list(p, c, n),
+			// Tokens belong to the user, not a workspace, so there's no
+			// workspace to keep the previous rows within.
+			placeholderData: keepPreviousData,
 			enabled: !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch API tokens" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListApiTokensResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/api-token${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/user/api-token${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 

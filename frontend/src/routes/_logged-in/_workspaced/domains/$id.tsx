@@ -16,16 +16,19 @@ import {
 	Input,
 	InputDropdown,
 	LoadingSpinner,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	Pagination,
+	SearchInput,
 	Table,
 	useToast,
 } from "~/components";
 import {
 	createAuthenticatedAction,
 	createFormAction,
+	createListSearch,
 	createPaginationState,
 	paginationSearch,
 	recoverFromOutOfBounds,
@@ -85,8 +88,12 @@ const DomainInfo = () => {
 	const managedUrlsQuery = useManagedUrlsQuery(
 		() => params().id,
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		// Managed URLs have no name, so the search box matches subdomains.
+		() => search().name
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasManagedUrls = () => managedUrlsQuery.isSuccess && managedUrlsQuery.data.urls.length > 0;
 
 	// Resolve the page's deployment targets to names, in one lookup.
 	const deploymentsInfoQuery = useResourcesInfoQuery(() => [
@@ -451,22 +458,49 @@ const DomainInfo = () => {
 							</Show>
 
 							<div class="flex flex-col gap-2 items-start w-5/5 mt-4">
-								<Table
-									column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
-									rows={managedUrlsQuery.data?.urls || []}
-									headings={["URL", "Type", "Served by Patr", "Actions"]}
-									renderRow={(item) =>
-										domainInfoQuery.data && (
-											<ManageUrlRow
-												domainInfo={domainInfoQuery.data}
-												managedUrl={item}
-												onUpdate={refetchManagedUrls}
-												deploymentName={deploymentName}
+								<Show when={hasManagedUrls() || listSearch.isSearching()}>
+									<div class="w-full">
+										<SearchInput
+											id="managed-url-search"
+											placeholder="Search managed URLs by subdomain"
+											value={listSearch.text}
+											onInput={listSearch.setText}
+										/>
+									</div>
+								</Show>
+								<Show
+									when={hasManagedUrls() || !listSearch.isSearching()}
+									fallback={
+										<div class="w-full">
+											<NoSearchMatches
+												resource="Managed URLs"
+												query={listSearch.query}
+												onClear={listSearch.clear}
 											/>
-										)
+										</div>
 									}
-								/>
-								<Pagination class="w-full" state={pagination} loading={managedUrlsQuery.isFetching} />
+								>
+									<Table
+										column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
+										rows={managedUrlsQuery.data?.urls || []}
+										headings={["URL", "Type", "Served by Patr", "Actions"]}
+										renderRow={(item) =>
+											domainInfoQuery.data && (
+												<ManageUrlRow
+													domainInfo={domainInfoQuery.data}
+													managedUrl={item}
+													onUpdate={refetchManagedUrls}
+													deploymentName={deploymentName}
+												/>
+											)
+										}
+									/>
+									<Pagination
+										class="w-full"
+										state={pagination}
+										loading={managedUrlsQuery.isFetching}
+									/>
+								</Show>
 							</div>
 						</PageContainerBody>
 					</Show>

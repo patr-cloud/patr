@@ -10,15 +10,24 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
+	SearchInput,
 	Table,
 	useToast,
 } from "~/components";
 import { Color } from "~/utils/color";
 import { useNavigate } from "@tanstack/solid-router";
-import { useAuthState, createPaginationState, useIsAllowed, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
+import {
+	useAuthState,
+	createListSearch,
+	createPaginationState,
+	useIsAllowed,
+	recoverFromOutOfBounds,
+	paginationSearch,
+} from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { WithId, Role } from "~/bindings";
 import { httpRequest } from "~/utils/http-request";
@@ -144,8 +153,11 @@ const ManageRoles = () => {
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
 	const rolesQuery = useRolesQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().name
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasRoles = () => rolesQuery.isSuccess && rolesQuery.data.roles.length > 0;
 
 	createEffect(() => {
 		const totalCount = rolesQuery.data?.totalCount;
@@ -172,48 +184,70 @@ const ManageRoles = () => {
 			<Title>Roles | Patr</Title>
 			<PageContainer>
 				<WorkspaceHeader workspaceName={workspaceInfoQuery.data?.name} activeTab="roles" />
-				<PageContainerBody class="flex flex-col justify-between">
-					<Suspense
-						fallback={
-							<div class="flex items-center justify-center gap-2 py-16 text-grey">
-								<LoadingSpinner size={20} />
-								<span class="text-sm">Loading roles...</span>
-							</div>
-						}
-					>
-						<Show
-							when={(rolesQuery.data?.roles || []).length > 0}
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasRoles() || listSearch.isSearching()}>
+						<SearchInput
+							id="role-search"
+							placeholder="Search roles by name"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<Suspense
 							fallback={
-								<EmptyState
-									title="No Roles Created"
-									description={
-										canModifyRoles() ? "Create roles to manage team permissions." : undefined
-									}
-									action={
-										canModifyRoles() ? (
-											<Link
-												href="/workspace/roles/new"
-												buttonVariant={ButtonVariant.Outlined}
-												external={false}
-											>
-												Create Role
-											</Link>
-										) : undefined
-									}
-								/>
+								<div class="flex items-center justify-center gap-2 py-16 text-grey">
+									<LoadingSpinner size={20} />
+									<span class="text-sm">Loading roles...</span>
+								</div>
 							}
 						>
-							<Table
-								column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
-								headings={["Role Name", "Description", "Actions", "", ""]}
-								rows={rolesQuery.data?.roles || []}
-								renderRow={(role) => (
-									<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />
-								)}
-							/>
-							<Pagination state={pagination} loading={rolesQuery.isFetching} />
-						</Show>
-					</Suspense>
+							<Show
+								when={(rolesQuery.data?.roles || []).length > 0}
+								fallback={
+									listSearch.isSearching() ? (
+										<NoSearchMatches
+											resource="Roles"
+											query={listSearch.query}
+											onClear={listSearch.clear}
+										/>
+									) : (
+										<EmptyState
+											title="No Roles Created"
+											description={
+												canModifyRoles()
+													? "Create roles to manage team permissions."
+													: undefined
+											}
+											action={
+												canModifyRoles() ? (
+													<Link
+														href="/workspace/roles/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Role
+													</Link>
+												) : undefined
+											}
+										/>
+									)
+								}
+							>
+								<Table
+									column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
+									headings={["Role Name", "Description", "Actions", "", ""]}
+									rows={rolesQuery.data?.roles || []}
+									renderRow={(role) => (
+										<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />
+									)}
+								/>
+								<Pagination state={pagination} loading={rolesQuery.isFetching} />
+							</Show>
+						</Suspense>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

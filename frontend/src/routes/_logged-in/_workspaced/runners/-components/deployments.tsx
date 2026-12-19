@@ -1,8 +1,17 @@
 import { useNavigate, useSearch } from "@tanstack/solid-router";
 import { createEffect, ErrorBoundary, For, Show } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
-import { CopyableField, CopyableFieldVariant, EmptyState, Pagination, StatusChip, Table } from "~/components";
-import { createPaginationState } from "~/hooks";
+import {
+	CopyableField,
+	CopyableFieldVariant,
+	EmptyState,
+	NoSearchMatches,
+	Pagination,
+	SearchInput,
+	StatusChip,
+	Table,
+} from "~/components";
+import { createListSearch, createPaginationState } from "~/hooks";
 import { useRunnerDeploymentsQuery } from "~/hooks/fetch";
 import DeploymentImageName from "~/components/deployment-image-name";
 
@@ -62,8 +71,11 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 	const deploymentsQuery = useRunnerDeploymentsQuery(
 		() => props.runnerId,
 		() => pagination.page(),
-		() => pagination.count()
+		() => pagination.count(),
+		() => search().name
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasDeployments = () => deploymentsQuery.isSuccess && deploymentsQuery.data.deployments.length > 0;
 
 	createEffect(() => {
 		const totalCount = deploymentsQuery.data?.totalCount;
@@ -72,59 +84,83 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 		}
 	});
 
+	// One child of the tab body, whose gap and spacing would otherwise push the
+	// list away from the search box; the list keeps that spacing below it.
 	return (
-		<ErrorBoundary
-			fallback={(err, reset) => (
-				<div>
-					<p>Error loading deployments: {err.message}</p>
-					<button onClick={reset}>Retry</button>
-				</div>
-			)}
-		>
-			<Show
-				when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
-				fallback={<EmptyState title="No deployments on this runner" />}
-			>
-				<div class="md:hidden flex flex-col gap-2">
-					<For each={deploymentsQuery.data?.deployments || []}>
-						{(item) => <DeploymentCard item={item} />}
-					</For>
-				</div>
-				<div class="hidden md:block">
-					<Table
-						column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
-						rows={deploymentsQuery.data?.deployments || []}
-						headings={["ID", "Name", "Status", "Image"]}
-						renderRow={(item) => (
-							<tr
-								onClick={() => navigate({ to: `/deployments/${item.id}` })}
-								class="table-row cursor-pointer"
-							>
-								<td class="flex-3 flex items-center justify-center min-w-0">
-									<CopyableField
-										variant={CopyableFieldVariant.Text}
-										value={item.id}
-										class="truncate"
-										innerClass="text-white"
-										buttonPosition="start"
-									/>
-								</td>
-								<td class="flex-3 flex items-center justify-center min-w-0">
-									<span class="truncate">{item.name}</span>
-								</td>
-								<td class="flex-2 flex items-center justify-center min-w-0">
-									<StatusChip status={item.status} resourceType="deployment" />
-								</td>
-								<td class="flex-4 flex items-center justify-start min-w-0">
-									<DeploymentImageName item={item} />
-								</td>
-							</tr>
-						)}
-					/>
-				</div>
-				<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+		<div class="flex-1 min-h-0 flex flex-col">
+			<Show when={hasDeployments() || listSearch.isSearching()}>
+				<SearchInput
+					id="runner-deployment-search"
+					placeholder="Search this runner's deployments by name"
+					value={listSearch.text}
+					onInput={listSearch.setText}
+				/>
 			</Show>
-		</ErrorBoundary>
+			<div class="flex-1 min-h-0 flex flex-col justify-between gap-8">
+				<ErrorBoundary
+					fallback={(err, reset) => (
+						<div>
+							<p>Error loading deployments: {err.message}</p>
+							<button onClick={reset}>Retry</button>
+						</div>
+					)}
+				>
+					<Show
+						when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
+						fallback={
+							listSearch.isSearching() ? (
+								<NoSearchMatches
+									resource="Deployments"
+									query={listSearch.query}
+									onClear={listSearch.clear}
+								/>
+							) : (
+								<EmptyState title="No deployments on this runner" />
+							)
+						}
+					>
+						<div class="md:hidden flex flex-col gap-2">
+							<For each={deploymentsQuery.data?.deployments || []}>
+								{(item) => <DeploymentCard item={item} />}
+							</For>
+						</div>
+						<div class="hidden md:block">
+							<Table
+								column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
+								rows={deploymentsQuery.data?.deployments || []}
+								headings={["ID", "Name", "Status", "Image"]}
+								renderRow={(item) => (
+									<tr
+										onClick={() => navigate({ to: `/deployments/${item.id}` })}
+										class="table-row cursor-pointer"
+									>
+										<td class="flex-3 flex items-center justify-center min-w-0">
+											<CopyableField
+												variant={CopyableFieldVariant.Text}
+												value={item.id}
+												class="truncate"
+												innerClass="text-white"
+												buttonPosition="start"
+											/>
+										</td>
+										<td class="flex-3 flex items-center justify-center min-w-0">
+											<span class="truncate">{item.name}</span>
+										</td>
+										<td class="flex-2 flex items-center justify-center min-w-0">
+											<StatusChip status={item.status} resourceType="deployment" />
+										</td>
+										<td class="flex-4 flex items-center justify-start min-w-0">
+											<DeploymentImageName item={item} />
+										</td>
+									</tr>
+								)}
+							/>
+						</div>
+						<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+					</Show>
+				</ErrorBoundary>
+			</div>
+		</div>
 	);
 };
 

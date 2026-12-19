@@ -1,3 +1,4 @@
+import { debounce } from "@solid-primitives/scheduled";
 import { createEffect, createSignal, untrack, type Accessor } from "solid-js";
 
 export interface PaginationState {
@@ -30,20 +31,32 @@ export interface PaginationState {
 type NavigateFn = (opts: Record<string, unknown>) => void;
 
 /** The search params a paginated list keeps in its URL. */
-export type PaginationSearch = { page?: number; count?: number };
+export type PaginationSearch = {
+	page?: number;
+	count?: number;
+	/** The list's search text, matched against item names on the server. */
+	name?: string;
+};
 
 /**
  * The `validateSearch` for paginated list routes. Coerces `page` and `count` to
  * numbers, so they're written as `?page=2` rather than JSON-quoted strings.
  * Older links carried the quoted form (`?page=%222%22`), which parses to the
  * string `"2"`, so strings are coerced too.
+ * `name` is the reverse: TanStack parses `?name=123` as a number, so numbers
+ * are turned back into the string that was typed.
  */
 export const paginationSearch = (search: Record<string, unknown>): PaginationSearch => {
 	const toNumber = (value: unknown, min: number) => {
 		const n = typeof value === "string" ? Number(value) : value;
 		return typeof n === "number" && Number.isInteger(n) && n >= min ? n : undefined;
 	};
-	return { page: toNumber(search.page, 0), count: toNumber(search.count, 1) };
+	const name = typeof search.name === "number" ? String(search.name) : search.name;
+	return {
+		page: toNumber(search.page, 0),
+		count: toNumber(search.count, 1),
+		name: typeof name === "string" && name !== "" ? name : undefined,
+	};
 };
 
 /**
@@ -105,6 +118,74 @@ const createPaginationState = (opts: {
 	};
 
 	return { page, count, totalCount, totalPages, canPrev, canNext, setPage, setTotalCount };
+};
+
+/**
+ * The query string for one page of a list: `page`, `count` and any search
+ * fields that are set, as `search[field]=value`. The brackets stay literal, as
+ * the API's query parser expects; only the values are encoded.
+ */
+export const listQueryString = (
+	page?: string,
+	count?: string,
+	search: Record<string, string | undefined> = {}
+): string => {
+	const params = new URLSearchParams();
+	if (page) params.set("page", page);
+	if (count) params.set("count", count);
+	const searchParts = Object.entries(search).flatMap(([field, value]) =>
+		value ? [`search[${field}]=${encodeURIComponent(value)}`] : []
+	);
+	const parts = [params.toString(), ...searchParts].filter(Boolean);
+	return parts.length > 0 ? `?${parts.join("&")}` : "";
+};
+
+/**
+ * `placeholderData` for a workspace's paged list. A new search or page re-keys
+ * the query; this keeps the previous rows up until the new ones land, rather
+ * than blanking the list, but never across workspaces (the key's second part).
+ */
+export const keepPreviousRowsIn =
+	(workspaceId: string | null | undefined) =>
+	<T>(prev: T | undefined, prevQuery?: { queryKey: readonly unknown[] }) =>
+		prevQuery?.queryKey[1] === workspaceId ? prev : undefined;
+
+/** How long typing in a list's search box has to pause before it searches. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/**
+ * The search box state for a paginated list. The box shows what's typed; the
+ * URL's `name` (and so the list query) follows once typing pauses. A new
+ * search starts again from the first page.
+ */
+export const createListSearch = (opts: { search: Accessor<PaginationSearch>; navigate: NavigateFn }) => {
+	const [text, setText] = createSignal(untrack(() => opts.search().name) ?? "");
+	const apply = (value: string) =>
+		opts.navigate({
+			search: (prev: Record<string, unknown>) => ({ ...prev, name: value.trim() || undefined, page: 0 }),
+			replace: true,
+		});
+	const applyDebounced = debounce(apply, SEARCH_DEBOUNCE_MS);
+
+	return {
+		/** What's in the box right now. */
+		text,
+		/** The search the list is showing, from the URL. */
+		query: () => opts.search().name,
+		/** Whether the list is narrowed by a search. */
+		isSearching: () => !!opts.search().name,
+		/** Takes what's typed; the search follows once typing pauses. */
+		setText: (value: string) => {
+			setText(value);
+			applyDebounced(value);
+		},
+		/** Empties the box and shows the whole list again, straight away. */
+		clear: () => {
+			applyDebounced.clear();
+			setText("");
+			apply("");
+		},
+	};
 };
 
 /**

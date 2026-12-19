@@ -16,5 +16,10 @@ export {
 export { createAsyncAction, createAuthenticatedAction, createFormAction, createLoggedInAction } from "./actions";
 export type { AuthenticatedActionContext, LoggedInActionContext } from "./actions";
 export { default as createDraft } from "./draft";
-export { default as createPaginationState, paginationSearch, recoverFromOutOfBounds } from "./pagination";
+export {
+	default as createPaginationState,
+	createListSearch,
+	paginationSearch,
+	recoverFromOutOfBounds,
+} from "./pagination";
 export type { PaginationSearch, PaginationState } from "./pagination";

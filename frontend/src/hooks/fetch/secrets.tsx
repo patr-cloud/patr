@@ -4,13 +4,22 @@ import { GetSecretInfoResponse, ListSecretDeploymentsResponse, Secret, SecretDep
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { secretKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 type ListSecretsForWorkspaceResponse = {
 	secrets: WithId<Secret>[];
 };
 
-export const useSecretsQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's secrets a page at a time. An optional [name] narrows
+ * them on the server to names containing it, case-insensitively.
+ */
+export const useSecretsQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	name?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -19,18 +28,15 @@ export const useSecretsQuery = (page: Accessor<string | undefined>, count: Acces
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const n = name?.();
 		return {
-			queryKey: secretKeys.list(wsId ?? "", p, c),
+			queryKey: secretKeys.list(wsId ?? "", p, c, n),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch secrets" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListSecretsForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret${listQueryString(p, c, { name: n })}`,
 					{ method: "GET" }
 				);
 
