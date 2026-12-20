@@ -12,7 +12,7 @@ async fn login_refuses_a_runner_token() {
 	let server = setup::reset().await;
 
 	let AppArgs { args, command } =
-		AppArgs::try_parse_from(["patr", "--token", "patr_rn_runner-token", "login"])
+		AppArgs::try_parse_from(["patr", "login", "--token", "patr_rn_runner-token"])
 			.expect("failed to parse args");
 	let result = cli::commands::execute(command, args, AppState::default()).await;
 

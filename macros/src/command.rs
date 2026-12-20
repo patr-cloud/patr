@@ -15,6 +15,7 @@ use syn::{
 	GenericArgument,
 	Ident,
 	Lit,
+	LitBool,
 	LitChar,
 	LitStr,
 	Meta,
@@ -35,8 +36,12 @@ enum Kind {
 	Text,
 	/// A number
 	Number,
+	/// A line of text that is never shown
+	Secret,
 	/// A switch that is either given or not
 	Flag,
+	/// One of the choices of a `ValueEnum`
+	Select,
 	/// The ID of a `Searchable`, given by name or ID or picked from a list
 	Search(Path),
 	/// Keys with a value each, given one entry at a time
@@ -61,6 +66,8 @@ struct Input {
 	finish: TokenStream2,
 	/// The field whose value scopes the lookup of this one
 	scope: Option<Ident>,
+	/// Whether its value is never shown
+	secret: bool,
 }
 
 impl Parse for Input {
@@ -128,6 +135,9 @@ impl Parse for Input {
 		let ty = &field.ty;
 		let inner = option_inner(ty).unwrap_or(ty);
 
+		let secret = matches!(kind, Kind::Secret);
+		let select = matches!(kind, Kind::Select);
+
 		let (args, arg_names, given, edit) = match kind {
 			Kind::Text => (
 				quote! {
@@ -164,6 +174,26 @@ impl Parse for Input {
 					Some(quote!(crate::tui::number(#description, &mut inputs.#ident, #validate)?)),
 				)
 			}
+			Kind::Secret => (
+				quote! {
+					#(#docs)*
+					#[arg(#arg, hide_env_values = true)]
+					pub #ident: Option<#inner>,
+				},
+				vec![ident.clone()],
+				quote!(#ident),
+				Some(quote!(crate::tui::secret(#description, &mut inputs.#ident)?)),
+			),
+			Kind::Select => (
+				quote! {
+					#(#docs)*
+					#[arg(#arg, value_enum)]
+					pub #ident: Option<#inner>,
+				},
+				vec![ident.clone()],
+				quote!(#ident),
+				Some(quote!(crate::tui::select(#description, &mut inputs.#ident)?)),
+			),
 			Kind::Search(target) => {
 				let (given, edit) = match &scope {
 					Some(scope) => (
@@ -333,6 +363,7 @@ impl Parse for Input {
 					}),
 					finish: quote!(__inputs.#ident.into_value().unwrap_or_default()),
 					scope: None,
+					secret: false,
 				});
 			}
 			Kind::Flag => {
@@ -350,6 +381,16 @@ impl Parse for Input {
 					::core::option::Option::Some(
 						inputs.#ident.get().copied().unwrap_or_default().to_string(),
 					)
+				}
+			} else if secret {
+				quote!(inputs.#ident.get().map(|_| "***".to_string()))
+			} else if select {
+				quote! {
+					inputs
+						.#ident
+						.get()
+						.and_then(::clap::ValueEnum::to_possible_value)
+						.map(|choice| choice.get_name().to_string())
 				}
 			} else {
 				quote!(inputs.#ident.shown())
@@ -403,6 +444,7 @@ impl Parse for Input {
 			edit,
 			finish,
 			scope,
+			secret,
 		})
 	}
 }
@@ -447,7 +489,7 @@ impl Parse for Tui {
 		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
 			match meta {
 				Meta::Path(path)
-					if ["text", "number", "flag", "map"]
+					if ["text", "number", "secret", "flag", "select", "map"]
 						.iter()
 						.any(|name| path.is_ident(name)) =>
 				{
@@ -460,8 +502,12 @@ impl Parse for Tui {
 							Kind::Text
 						} else if path.is_ident("number") {
 							Kind::Number
+						} else if path.is_ident("secret") {
+							Kind::Secret
 						} else if path.is_ident("flag") {
 							Kind::Flag
+						} else if path.is_ident("select") {
+							Kind::Select
 						} else {
 							Kind::Map
 						},
@@ -566,7 +612,8 @@ impl Parse for Tui {
 		let Some(kind) = kind else {
 			return Err(Error::new(
 				span,
-				"expected a kind: `text`, `number`, `flag`, `search = <type>` or `map`",
+				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `search = <type>` or \
+				 `map`",
 			));
 		};
 
@@ -658,6 +705,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 	let mut submit = None;
 	let mut validate = None;
+	let mut form = true;
 	for attr in attrs.iter().filter(|attr| attr.path().is_ident("command")) {
 		attr.parse_nested_meta(|meta| {
 			if meta.path.is_ident("submit") {
@@ -666,6 +714,10 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			}
 			if meta.path.is_ident("validate") {
 				validate = Some(meta.value()?.parse::<Path>()?);
+				return Ok(());
+			}
+			if meta.path.is_ident("form") {
+				form = meta.value()?.parse::<LitBool>()?.value();
 				return Ok(());
 			}
 
@@ -746,6 +798,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		.collect::<Vec<_>>();
 
 	let args_ident = format_ident!("{ident}Args");
+	let args_name = args_ident.to_string();
 	let args_doc = format!(" The flags of [`{ident}`]");
 	let inputs_ident = format_ident!("{ident}Inputs");
 	let inputs_doc = format!(" The inputs of [`{ident}`] while they are being filled in");
@@ -762,18 +815,70 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		.map(|field| &field.ident)
 		.collect::<Vec<_>>();
 
+	let (interactive_arg, interactive_name, interactive, command) = if form {
+		(
+			Some(quote! {
+				#[doc = " Open the form to set the inputs, even when they are all provided"]
+				#[arg(long = "interactive")]
+				pub interactive: bool,
+			}),
+			Some(quote!(interactive,)),
+			quote!(interactive),
+			quote!(crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?),
+		)
+	} else {
+		(
+			None,
+			None,
+			quote!(false),
+			quote!(<#ident as crate::tui::Form>::finish(__inputs)?),
+		)
+	};
+
+	let (derives, debug) = if inputs.iter().any(|input| input.secret) {
+		let debug_fields = inputs.iter().flat_map(|input| {
+			input.arg_names.iter().map(move |name| {
+				let label = name.to_string();
+
+				if input.secret {
+					quote!(.field(#label, &self.#name.as_ref().map(|_| "***")))
+				} else {
+					quote!(.field(#label, &self.#name))
+				}
+			})
+		});
+		let debug_interactive = form.then(|| quote!(.field("interactive", &self.interactive)));
+
+		(
+			quote!(Clone, ::clap::Args),
+			Some(quote! {
+				impl ::core::fmt::Debug for #args_ident {
+					fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+						f.debug_struct(#args_name)
+							#(#debug_fields)*
+							#debug_interactive
+							.field("context_flags", &self.context_flags)
+							.finish()
+					}
+				}
+			}),
+		)
+	} else {
+		(quote!(Debug, Clone, ::clap::Args), None)
+	};
+
 	Ok(quote! {
 		#[doc = #args_doc]
-		#[derive(Debug, Clone, ::clap::Args)]
+		#[derive(#derives)]
 		#vis struct #args_ident {
 			#(#arg_fields)*
-			#[doc = " Open the form to set the inputs, even when they are all provided"]
-			#[arg(long = "interactive")]
-			pub interactive: bool,
+			#interactive_arg
 			#[doc = " The flags of the command's context"]
 			#[command(flatten)]
 			pub context_flags: <#context as crate::context::Context>::Flags,
 		}
+
+		#debug
 
 		#[doc = #inputs_doc]
 		#[derive(Clone)]
@@ -829,7 +934,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				crate::command::Output<::serde_json::Value>,
 				crate::error::AppError,
 			> {
-				let Self { #(#arg_names,)* interactive, context_flags } = self;
+				let Self { #(#arg_names,)* #interactive_name context_flags } = self;
 
 				<<#ident as crate::command::Command>::Output as crate::command::CommandResult>::supports(
 					global_args.output,
@@ -837,7 +942,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				let __ctx = <#context as crate::context::Context>::build(
 					context_flags,
-					crate::context::LocalContext::new(state, global_args.output, interactive)?,
+					crate::context::LocalContext::new(state, global_args.output, #interactive)?,
 				)
 				.await?;
 
@@ -846,7 +951,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				<#ident as crate::command::Command>::prepare(&mut __inputs, &__ctx).await?;
 
-				let __command = crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?;
+				let __command = #command;
 
 				let __output = crate::command::Command::execute(__command, &__ctx).await?;
 

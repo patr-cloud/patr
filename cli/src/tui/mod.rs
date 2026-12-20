@@ -10,7 +10,21 @@ mod number;
 mod search;
 /// What can be looked up by name or ID, or picked from a list
 mod searchable;
+/// A line of text that is never shown
+mod secret;
+/// One of a fixed list of choices
+mod select;
 /// A line of text
 mod text;
 
-pub use self::{flag::*, form::*, map::*, number::*, search::*, searchable::*, text::*};
+pub use self::{
+	flag::*,
+	form::*,
+	map::*,
+	number::*,
+	search::*,
+	searchable::*,
+	secret::*,
+	select::*,
+	text::*,
+};

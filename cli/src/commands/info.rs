@@ -1,57 +1,45 @@
 use comfy_table::Table;
-use models::{ApiSuccessResponseBody, api::user::*, prelude::*};
+use models::api::user::*;
 
 use crate::prelude::*;
 
-/// A command that gets information about the current logged in user.
-pub(super) async fn execute(
-	global_args: GlobalArgs,
-	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	if global_args.token.is_some() {
-		return CommandOutput::builder()
-			.text("The --token flag is not supported for this command.")
-			.json(ApiSuccessResponseBody::empty().to_json_value())
-			.build()
-			.into_result();
-	}
+/// Get information about the current logged in user
+#[derive(Command)]
+#[command(form = false)]
+pub struct Info {}
 
-	let access_token = match state.auth {
-		AuthState::LoggedIn {
-			token,
-			current_workspace: _,
-		} => token,
-		AuthState::LoggedOut {} => {
-			return Err(AppError::NotLoggedIn);
-		}
-	};
+impl Command for Info {
+	type Context = AuthContext;
+	type Output = Output<GetUserInfoResponse>;
 
-	let GetUserInfoResponse {
-		basic_user_info:
-			WithId {
-				id,
-				data: BasicUserInfo {
-					first_name,
-					last_name,
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {} = self;
+
+		let GetUserInfoResponse {
+			basic_user_info:
+				WithId {
+					id,
+					data: BasicUserInfo {
+						first_name,
+						last_name,
+					},
 				},
-			},
-		created,
-		email,
-		is_mfa_enabled,
-	} = make_request(
-		ApiRequest::<GetUserInfoRequest>::builder()
-			.headers(GetUserInfoRequestHeaders {
-				authorization: access_token.clone(),
-				user_agent: constants::USER_AGENT,
-			})
-			.build(),
-	)
-	.await?
-	.body;
+			created,
+			email,
+			is_mfa_enabled,
+		} = make_request(
+			ApiRequest::<GetUserInfoRequest>::builder()
+				.headers(GetUserInfoRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.build(),
+		)
+		.await?
+		.body;
 
-	CommandOutput::builder()
-		.text(
-			Table::new()
+		Ok(Output {
+			text: Table::new()
 				.set_header(["Data", "Value"])
 				.add_row(["ID".to_owned(), id.to_string()])
 				.add_row(["First Name", first_name.as_str()])
@@ -60,22 +48,18 @@ pub(super) async fn execute(
 				.add_row(["Created At", created.to_string().as_str()])
 				.add_row(["2FA Enabled", is_mfa_enabled.to_string().as_str()])
 				.to_string(),
-		)
-		.json(
-			GetUserInfoResponse {
+			json: GetUserInfoResponse {
 				basic_user_info: WithId {
 					id,
 					data: BasicUserInfo {
-						first_name: first_name.to_owned(),
-						last_name: last_name.to_owned(),
+						first_name,
+						last_name,
 					},
 				},
 				created,
 				email,
 				is_mfa_enabled,
-			}
-			.to_json_value(),
-		)
-		.build()
-		.into_result()
+			},
+		})
+	}
 }

@@ -211,9 +211,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
-/// field is: `text`, `number`, `flag`, `search = X` or `map`, with the
-/// modifiers `positional`, `short = 'c'`, `alias = "…"`, `scope = <field>`,
-/// `env = "…"`, `default = <expr>`, `validate = <fn>` and
+/// field is: `text`, `number`, `secret`, `flag`, `select`, `search = X` or
+/// `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
+/// `scope = <field>`, `env = "…"`, `default = <expr>`, `validate = <fn>` and
 /// `separator = 'c'`. A field is required unless its type is an `Option`, a
 /// `bool` or a map.
 ///
@@ -221,6 +221,10 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// `default` is the value the input starts with, which can still be changed. A
 /// `flag` with one gets a `--no-` form. A `validate` on a `number` is a
 /// function that takes the number and refuses it with an error.
+///
+/// A `secret` is a line of text that is never shown: not as it is typed, not
+/// on the form, and not when the flags are printed. A `select` field is a
+/// `ValueEnum`, given as one of its values or picked from them on the form.
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
 /// `KEY=VALUE`, or with the `separator` in place of the `=`.
@@ -235,7 +239,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// set on a form with a row per input. `#[command(submit = "…")]` on the
 /// struct is the text of the row that submits it, and `#[command(validate =
 /// <fn>)]` is a function that takes the finished command and refuses it with
-/// an error, which the form shows.
+/// an error, which the form shows. With `#[command(form = false)]` the command
+/// never opens the form and has no `--interactive`, so a required input that
+/// wasn't given is an error.
 ///
 /// ## Example usage:
 /// ```rust,ignore

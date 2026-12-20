@@ -1,6 +1,13 @@
 use clap::{Args, Parser, Subcommand};
 
 use self::workspaced::WorkspacedCommand;
+pub use self::{
+	info::InfoArgs,
+	login::LoginArgs,
+	logout::LogoutArgs,
+	uninstall::UninstallArgs,
+	upgrade::UpgradeArgs,
+};
 use crate::prelude::*;
 
 /// The command to apply a configuration to a workspace.
@@ -68,21 +75,21 @@ pub struct GlobalArgs {
 pub enum GlobalCommand {
 	/// Login to your Patr account.
 	#[command(alias = "signin", alias = "sign-in")]
-	Login,
+	Login(LoginArgs),
 	/// Logout of your Patr account.
-	Logout,
+	Logout(LogoutArgs),
 	/// Get information about the current logged in user.
 	#[command(alias = "whoami")]
-	Info,
+	Info(InfoArgs),
 	/// Apply a configuration file to the current workspace.
 	#[command(name = "apply")]
 	Apply(apply::Args),
 	/// Upgrade the Patr CLI in place.
 	#[command(alias = "update", alias = "self-update")]
-	Upgrade(upgrade::Args),
+	Upgrade(UpgradeArgs),
 	/// Uninstall the Patr CLI from this host.
 	#[command(alias = "delete")]
-	Uninstall(uninstall::Args),
+	Uninstall(UninstallArgs),
 	/// All the commands that are meant for a workspace
 	#[command(flatten)]
 	Workspaced(WorkspacedCommand),
@@ -95,12 +102,14 @@ pub async fn execute(
 	state: AppState,
 ) -> Result<CommandOutput, AppError> {
 	match command {
-		GlobalCommand::Login => login::execute(global_args, state).await,
-		GlobalCommand::Logout => logout::execute(global_args, state).await,
-		GlobalCommand::Info => info::execute(global_args, state).await,
+		GlobalCommand::Login(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		GlobalCommand::Logout(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		GlobalCommand::Info(args) => args.run(global_args, state).await.map(CommandOutput::from),
 		GlobalCommand::Apply(args) => apply::execute(args, global_args, state).await,
-		GlobalCommand::Upgrade(args) => upgrade::execute(args, global_args, state).await,
-		GlobalCommand::Uninstall(args) => uninstall::execute(args, global_args, state).await,
+		GlobalCommand::Upgrade(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		GlobalCommand::Uninstall(args) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
+		}
 		GlobalCommand::Workspaced(commands) => {
 			workspaced::execute(commands, global_args, state).await
 		}

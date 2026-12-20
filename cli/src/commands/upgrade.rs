@@ -1,32 +1,31 @@
 use std::{
 	io::Read as _,
 	path::{Path, PathBuf},
-	process::Command,
+	process,
 };
 
-use clap::Args as ClapArgs;
-use models::ApiSuccessResponseBody;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::prelude::*;
 
-/// Args for `patr upgrade`.
-#[derive(Debug, Clone, ClapArgs)]
-pub struct Args {
+/// Upgrade the Patr CLI in place
+#[derive(Command)]
+#[command(form = false)]
+pub struct Upgrade {
 	/// Switch the target channel. Persisted to your preferences — future
 	/// `patr upgrade` runs use this channel until you change it again.
-	#[arg(long = "channel", value_enum)]
+	#[tui(select)]
 	pub channel: Option<Channel>,
 	/// Skip the "already up to date" short-circuit. Does not permit downgrades
 	/// across channels — run `patr uninstall` and reinstall to go back.
-	#[arg(long)]
+	#[tui(flag)]
 	pub force: bool,
 	/// Print what an upgrade would do and exit without modifying anything.
 	/// Exits 0 on success (whether up-to-date or an update is available); exits
 	/// 1 only on error. Parse the text/JSON output to distinguish the two.
-	#[arg(long)]
+	#[tui(flag)]
 	pub check: bool,
 }
 
@@ -50,16 +49,22 @@ struct GhAsset {
 
 /// Machine-readable output of `patr upgrade`.
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpgradeOutput {
-	/// The channel the upgrade is tracking.
-	channel: Channel,
-	/// The version this binary is running.
-	current: String,
-	/// The version the target channel is currently at.
-	remote: String,
-	/// What happened: `upToDate`, `install`, `reinstall`, `installed`.
-	action: &'static str,
+#[serde(untagged)]
+pub enum UpgradeOutput {
+	/// Nothing was done, because a package manager owns this build.
+	PackageManaged(ApiSuccessResponseBody<()>),
+	/// The channel's version was checked, and installed if asked for.
+	#[serde(rename_all = "camelCase")]
+	Upgrade {
+		/// The channel the upgrade is tracking.
+		channel: Channel,
+		/// The version this binary is running.
+		current: String,
+		/// The version the target channel is currently at.
+		remote: String,
+		/// What happened: `upToDate`, `install`, `reinstall`, `installed`.
+		action: &'static str,
+	},
 }
 
 /// Decision made by comparing the current version to the target channel's
@@ -85,250 +90,251 @@ impl Action {
 	}
 }
 
-/// Upgrade the Patr CLI in place.
-pub async fn execute(
-	args: Args,
-	_global_args: GlobalArgs,
-	mut state: AppState,
-) -> Result<CommandOutput, AppError> {
-	if cfg!(feature = "package-managed") {
-		eprintln!("self-update is disabled for this build of patr");
-		eprintln!("this CLI is managed by your package manager — use it to upgrade");
-		return CommandOutput::builder()
-			.text(String::new())
-			.json(ApiSuccessResponseBody::empty().to_json_value())
+impl Command for Upgrade {
+	type Context = LocalContext;
+	type Output = Output<UpgradeOutput>;
+
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			channel,
+			force,
+			check,
+		} = self;
+
+		if cfg!(feature = "package-managed") {
+			eprintln!("self-update is disabled for this build of patr");
+			eprintln!("this CLI is managed by your package manager — use it to upgrade");
+			return Ok(Output {
+				text: String::new(),
+				json: UpgradeOutput::PackageManaged(ApiSuccessResponseBody::empty()),
+			});
+		}
+
+		let mut state = ctx.state.clone();
+		if let Some(requested) = channel {
+			state.target_channel = requested;
+			state.clone().save()?;
+		}
+		let target = state.target_channel;
+
+		let current = Version::parse(constants::PATR_BUILD_VERSION.trim_start_matches('v'))
+			.map_err(|e| {
+				AppError::RunnerError(format!(
+					"Failed to parse current version `{}`: {e}",
+					constants::PATR_BUILD_VERSION
+				))
+			})?;
+
+		let client = reqwest::Client::builder()
+			.user_agent(constants::USER_AGENT.as_str())
 			.build()
-			.into_result();
-	}
+			.map_err(|e| AppError::RunnerError(format!("Failed to build HTTP client: {e}")))?;
 
-	if let Some(requested) = args.channel {
-		state.target_channel = requested;
-		state.clone().save()?;
-	}
-	let target = state.target_channel;
-
-	let current =
-		Version::parse(constants::PATR_BUILD_VERSION.trim_start_matches('v')).map_err(|e| {
-			AppError::RunnerError(format!(
-				"Failed to parse current version `{}`: {e}",
-				constants::PATR_BUILD_VERSION
-			))
-		})?;
-
-	let client = reqwest::Client::builder()
-		.user_agent(constants::USER_AGENT.as_str())
-		.build()
-		.map_err(|e| AppError::RunnerError(format!("Failed to build HTTP client: {e}")))?;
-
-	// Resolve the release for the target channel.
-	let api = format!(
-		"https://api.github.com/repos/{}/releases",
-		constants::GITHUB_REPO
-	);
-	let release = match target {
-		Channel::Beta => find_latest_beta(&client, &api).await?,
-		Channel::Stable | Channel::Alpha => {
-			let url = if target == Channel::Stable {
-				format!("{api}/latest")
-			} else {
-				format!("{api}/tags/alpha")
-			};
-			client
-				.get(&url)
-				.send()
-				.await
-				.and_then(|r| r.error_for_status())
-				.map_err(|e| AppError::RunnerError(format!("Failed to GET {url}: {e}")))?
-				.json::<GhRelease>()
-				.await
-				.map_err(|e| {
-					AppError::RunnerError(format!("Failed to decode response from {url}: {e}"))
-				})?
-		}
-	};
-
-	// Read the release's version.txt asset to learn the remote version.
-	let version_asset = release
-		.assets
-		.iter()
-		.find(|a| a.name == "version.txt")
-		.ok_or_else(|| {
-			AppError::RunnerError(format!(
-				"release {} is missing the `version.txt` asset",
-				release.tag_name
-			))
-		})?;
-	let remote_version_string = client
-		.get(&version_asset.browser_download_url)
-		.send()
-		.await
-		.and_then(|r| r.error_for_status())
-		.map_err(|e| AppError::RunnerError(format!("Failed to fetch version.txt: {e}")))?
-		.text()
-		.await
-		.map_err(|e| AppError::RunnerError(format!("Failed to read version.txt: {e}")))?
-		.trim()
-		.to_string();
-	let remote = Version::parse(remote_version_string.trim_start_matches('v')).map_err(|e| {
-		AppError::RunnerError(format!(
-			"Failed to parse remote version `{remote_version_string}`: {e}"
-		))
-	})?;
-
-	let action = {
-		use std::cmp::Ordering::*;
-		match remote.cmp(&current) {
-			Greater => Action::Install,
-			Equal if args.force => Action::Reinstall,
-			Equal => Action::UpToDate,
-			Less if args.force => {
-				return Err(AppError::RunnerError(format!(
-					"downgrade not supported.\n\
-					 You're on {current}; the target channel is at {remote}.\n\n\
-					 Options:\n\
-					 \u{20}\u{20}- Drop `--force` to set this as your target channel. You'll be upgraded\n\
-					 \u{20}\u{20}\u{20}\u{20}automatically once this channel reaches a version ahead of {current}.\n\
-					 \u{20}\u{20}- To downgrade right now: `patr uninstall` then reinstall.",
-				)));
+		// Resolve the release for the target channel.
+		let api = format!(
+			"https://api.github.com/repos/{}/releases",
+			constants::GITHUB_REPO
+		);
+		let release = match target {
+			Channel::Beta => find_latest_beta(&client, &api).await?,
+			Channel::Stable | Channel::Alpha => {
+				let url = if target == Channel::Stable {
+					format!("{api}/latest")
+				} else {
+					format!("{api}/tags/alpha")
+				};
+				client
+					.get(&url)
+					.send()
+					.await
+					.and_then(|r| r.error_for_status())
+					.map_err(|e| AppError::RunnerError(format!("Failed to GET {url}: {e}")))?
+					.json::<GhRelease>()
+					.await
+					.map_err(|e| {
+						AppError::RunnerError(format!("Failed to decode response from {url}: {e}"))
+					})?
 			}
-			Less => Action::UpToDate,
-		}
-	};
-
-	if args.check || action == Action::UpToDate {
-		let text = match action {
-			Action::UpToDate => {
-				format!("up to date (current: {current} on channel {target}; remote: {remote})")
-			}
-			Action::Install => format!("update available: {current} → {remote} (channel {target})"),
-			Action::Reinstall => format!("reinstall available: {current} (channel {target})"),
 		};
-		// `--check` is expected to exit non-zero when an update is available so
-		// callers can script against it. The current CommandOutput contract
-		// only gives us Ok→0 / Err→1, so "update available" under --check
-		// maps to exit 0 with a message — good enough for humans, not yet
-		// right for scripts. TODO: add an exit-code hint to AppError.
-		return CommandOutput::builder()
-			.text(text)
-			.json(
-				UpgradeOutput {
+
+		// Read the release's version.txt asset to learn the remote version.
+		let version_asset = release
+			.assets
+			.iter()
+			.find(|a| a.name == "version.txt")
+			.ok_or_else(|| {
+				AppError::RunnerError(format!(
+					"release {} is missing the `version.txt` asset",
+					release.tag_name
+				))
+			})?;
+		let remote_version_string = client
+			.get(&version_asset.browser_download_url)
+			.send()
+			.await
+			.and_then(|r| r.error_for_status())
+			.map_err(|e| AppError::RunnerError(format!("Failed to fetch version.txt: {e}")))?
+			.text()
+			.await
+			.map_err(|e| AppError::RunnerError(format!("Failed to read version.txt: {e}")))?
+			.trim()
+			.to_string();
+		let remote =
+			Version::parse(remote_version_string.trim_start_matches('v')).map_err(|e| {
+				AppError::RunnerError(format!(
+					"Failed to parse remote version `{remote_version_string}`: {e}"
+				))
+			})?;
+
+		let action = {
+			use std::cmp::Ordering::*;
+			match remote.cmp(&current) {
+				Greater => Action::Install,
+				Equal if force => Action::Reinstall,
+				Equal => Action::UpToDate,
+				Less if force => {
+					return Err(AppError::RunnerError(format!(
+						"downgrade not supported.\n\
+						 You're on {current}; the target channel is at {remote}.\n\n\
+						 Options:\n\
+						 \u{20}\u{20}- Drop `--force` to set this as your target channel. You'll be upgraded\n\
+						 \u{20}\u{20}\u{20}\u{20}automatically once this channel reaches a version ahead of {current}.\n\
+						 \u{20}\u{20}- To downgrade right now: `patr uninstall` then reinstall.",
+					)));
+				}
+				Less => Action::UpToDate,
+			}
+		};
+
+		if check || action == Action::UpToDate {
+			let text = match action {
+				Action::UpToDate => {
+					format!("up to date (current: {current} on channel {target}; remote: {remote})")
+				}
+				Action::Install => {
+					format!("update available: {current} → {remote} (channel {target})")
+				}
+				Action::Reinstall => format!("reinstall available: {current} (channel {target})"),
+			};
+			// `--check` is expected to exit non-zero when an update is available so
+			// callers can script against it. The current CommandOutput contract
+			// only gives us Ok→0 / Err→1, so "update available" under --check
+			// maps to exit 0 with a message — good enough for humans, not yet
+			// right for scripts. TODO: add an exit-code hint to AppError.
+			return Ok(Output {
+				text,
+				json: UpgradeOutput::Upgrade {
 					channel: target,
 					current: current.to_string(),
 					remote: remote.to_string(),
 					action: action.as_str(),
-				}
-				.to_json_value(),
-			)
-			.build()
-			.into_result();
-	}
-
-	// Locate the archive asset for this platform.
-	let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-		("linux", "x86_64") => "linux-amd64",
-		("linux", "aarch64") => "linux-arm64",
-		("macos", "aarch64") => "darwin-arm64",
-		(os, arch) => {
-			return Err(AppError::RunnerError(format!(
-				"unsupported platform: {os}/{arch}"
-			)));
+				},
+			});
 		}
-	};
-	let ext = if cfg!(target_os = "macos") {
-		"zip"
-	} else {
-		"tar.gz"
-	};
-	let expected_asset = format!("patr-{platform}.{ext}");
-	let artifact = release
-		.assets
-		.iter()
-		.find(|a| a.name == expected_asset)
-		.ok_or_else(|| {
-			AppError::RunnerError(format!(
-				"release {} is missing the expected asset `{expected_asset}`",
-				release.tag_name
-			))
-		})?;
-	let sha_asset_name = format!("{}.sha256sum", artifact.name);
-	let sha_asset = release
-		.assets
-		.iter()
-		.find(|a| a.name == sha_asset_name)
-		.ok_or_else(|| {
-			AppError::RunnerError(format!(
-				"release {} is missing {sha_asset_name}",
-				release.tag_name
-			))
-		})?;
 
-	let tmpdir = tempfile::TempDir::new()
-		.map_err(|e| AppError::RunnerError(format!("Failed to create temp dir: {e}")))?;
-	let archive_path = tmpdir.path().join(&artifact.name);
-	let sha_path = tmpdir.path().join(&sha_asset.name);
-
-	eprintln!("Downloading {}...", artifact.name);
-	download(&client, &artifact.browser_download_url, &archive_path).await?;
-	download(&client, &sha_asset.browser_download_url, &sha_path).await?;
-
-	eprint!("Verifying checksum... ");
-	{
-		let sha_contents = std::fs::read_to_string(&sha_path)
-			.map_err(|e| AppError::RunnerError(format!("Failed to read checksum file: {e}")))?;
-		let expected = sha_contents
-			.split_whitespace()
-			.next()
-			.ok_or_else(|| AppError::RunnerError("checksum file is empty".into()))?;
-
-		let mut file = std::fs::File::open(&archive_path)
-			.map_err(|e| AppError::RunnerError(format!("Failed to open archive: {e}")))?;
-		let mut hasher = Sha256::new();
-		let mut buf = [0u8; 8192];
-		loop {
-			let n = file
-				.read(&mut buf)
-				.map_err(|e| AppError::RunnerError(format!("Failed to read archive: {e}")))?;
-			if n == 0 {
-				break;
+		// Locate the archive asset for this platform.
+		let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+			("linux", "x86_64") => "linux-amd64",
+			("linux", "aarch64") => "linux-arm64",
+			("macos", "aarch64") => "darwin-arm64",
+			(os, arch) => {
+				return Err(AppError::RunnerError(format!(
+					"unsupported platform: {os}/{arch}"
+				)));
 			}
-			hasher.update(&buf[..n]);
-		}
-		let actual = hasher
-			.finalize()
+		};
+		let ext = if cfg!(target_os = "macos") {
+			"zip"
+		} else {
+			"tar.gz"
+		};
+		let expected_asset = format!("patr-{platform}.{ext}");
+		let artifact = release
+			.assets
 			.iter()
-			.map(|b| format!("{b:02x}"))
-			.collect::<String>();
+			.find(|a| a.name == expected_asset)
+			.ok_or_else(|| {
+				AppError::RunnerError(format!(
+					"release {} is missing the expected asset `{expected_asset}`",
+					release.tag_name
+				))
+			})?;
+		let sha_asset_name = format!("{}.sha256sum", artifact.name);
+		let sha_asset = release
+			.assets
+			.iter()
+			.find(|a| a.name == sha_asset_name)
+			.ok_or_else(|| {
+				AppError::RunnerError(format!(
+					"release {} is missing {sha_asset_name}",
+					release.tag_name
+				))
+			})?;
 
-		if !expected.eq_ignore_ascii_case(&actual) {
-			return Err(AppError::RunnerError(format!(
-				"checksum mismatch for {}: expected {expected}, got {actual}",
-				artifact.name
-			)));
+		let tmpdir = tempfile::TempDir::new()
+			.map_err(|e| AppError::RunnerError(format!("Failed to create temp dir: {e}")))?;
+		let archive_path = tmpdir.path().join(&artifact.name);
+		let sha_path = tmpdir.path().join(&sha_asset.name);
+
+		eprintln!("Downloading {}...", artifact.name);
+		download(&client, &artifact.browser_download_url, &archive_path).await?;
+		download(&client, &sha_asset.browser_download_url, &sha_path).await?;
+
+		eprint!("Verifying checksum... ");
+		{
+			let sha_contents = std::fs::read_to_string(&sha_path)
+				.map_err(|e| AppError::RunnerError(format!("Failed to read checksum file: {e}")))?;
+			let expected = sha_contents
+				.split_whitespace()
+				.next()
+				.ok_or_else(|| AppError::RunnerError("checksum file is empty".into()))?;
+
+			let mut file = std::fs::File::open(&archive_path)
+				.map_err(|e| AppError::RunnerError(format!("Failed to open archive: {e}")))?;
+			let mut hasher = Sha256::new();
+			let mut buf = [0u8; 8192];
+			loop {
+				let n = file
+					.read(&mut buf)
+					.map_err(|e| AppError::RunnerError(format!("Failed to read archive: {e}")))?;
+				if n == 0 {
+					break;
+				}
+				hasher.update(&buf[..n]);
+			}
+			let actual = hasher
+				.finalize()
+				.iter()
+				.map(|b| format!("{b:02x}"))
+				.collect::<String>();
+
+			if !expected.eq_ignore_ascii_case(&actual) {
+				return Err(AppError::RunnerError(format!(
+					"checksum mismatch for {}: expected {expected}, got {actual}",
+					artifact.name
+				)));
+			}
 		}
-	}
-	eprintln!("ok");
+		eprintln!("ok");
 
-	let new_binary = extract_binary(&archive_path, tmpdir.path())?;
+		let new_binary = extract_binary(&archive_path, tmpdir.path())?;
 
-	let current_exe = std::env::current_exe().map_err(|e| {
-		AppError::RunnerError(format!("Failed to determine current binary path: {e}"))
-	})?;
+		let current_exe = std::env::current_exe().map_err(|e| {
+			AppError::RunnerError(format!("Failed to determine current binary path: {e}"))
+		})?;
 
-	swap_binary(&new_binary, &current_exe)?;
+		swap_binary(&new_binary, &current_exe)?;
 
-	CommandOutput::builder()
-		.text(format!("Updated: {current} → {remote}"))
-		.json(
-			UpgradeOutput {
+		Ok(Output {
+			text: format!("Updated: {current} → {remote}"),
+			json: UpgradeOutput::Upgrade {
 				channel: target,
 				current: current.to_string(),
 				remote: remote.to_string(),
 				action: "installed",
-			}
-			.to_json_value(),
-		)
-		.build()
-		.into_result()
+			},
+		})
+	}
 }
 
 /// Paginate the GitHub releases list until we find the newest release whose
@@ -432,7 +438,7 @@ fn swap_binary(new_binary: &Path, current_exe: &Path) -> Result<(), AppError> {
 		"Installing to {} (may prompt for your password).",
 		current_exe.display()
 	);
-	let status = Command::new("sudo")
+	let status = process::Command::new("sudo")
 		.arg("install")
 		.args(["-m", "0755"])
 		.arg(new_binary)
