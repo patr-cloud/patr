@@ -494,13 +494,6 @@ impl Parse for Tui {
 					}),
 					..
 				}) if path.is_ident("short") => {
-					if matches!(value.value(), 'o' | 'w') {
-						return Err(Error::new(
-							value.span(),
-							"`-o` and `-w` are reserved for `--output-type` and `--workspace`",
-						));
-					}
-
 					short = Some(value);
 				}
 				Meta::NameValue(MetaNameValue {

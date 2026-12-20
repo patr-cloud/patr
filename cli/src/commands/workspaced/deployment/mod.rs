@@ -4,6 +4,7 @@ use models::api::workspace::deployment::*;
 pub use self::{
 	create::CreateDeploymentArgs,
 	delete::DeleteDeploymentArgs,
+	list::ListDeploymentsArgs,
 	start::StartDeploymentArgs,
 	stop::StopDeploymentArgs,
 };
@@ -29,7 +30,7 @@ pub enum DeploymentCommand {
 	DeploymentAction(DeploymentActionCommand),
 	/// The command to list all deployments in the workspace
 	#[command(name = "deployments")]
-	ListDeployments,
+	ListDeployments(ListDeploymentsArgs),
 }
 
 /// The actions that can be performed on a deployment
@@ -38,7 +39,7 @@ pub enum DeploymentCommand {
 pub enum DeploymentActionCommand {
 	/// The command to list all deployments in the workspace
 	#[command(name = "list")]
-	List,
+	List(ListDeploymentsArgs),
 	/// The command to create a new deployment
 	#[command(name = "new", alias = "create", alias = "add", alias = "init")]
 	Create(CreateDeploymentArgs),
@@ -62,8 +63,9 @@ pub async fn execute(
 	use DeploymentActionCommand::*;
 
 	match command {
-		DeploymentCommand::DeploymentAction(List) | DeploymentCommand::ListDeployments => {
-			list::execute(global_args, state).await
+		DeploymentCommand::DeploymentAction(List(args)) |
+		DeploymentCommand::ListDeployments(args) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		DeploymentCommand::DeploymentAction(Create(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)

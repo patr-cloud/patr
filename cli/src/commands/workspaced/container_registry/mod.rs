@@ -26,6 +26,7 @@ mod url;
 pub use self::{
 	create::CreateRepositoryArgs,
 	delete::DeleteRepositoryArgs,
+	list::ListRepositoriesArgs,
 	tags::ListRepositoryTagsArgs,
 	url::RepositoryUrlArgs,
 };
@@ -52,7 +53,7 @@ pub enum ContainerRegistryCommand {
 		alias = "container-repositories",
 		alias = "repositories"
 	)]
-	ListRegistries,
+	ListRegistries(ListRepositoriesArgs),
 }
 
 /// The actions that can be performed on container registries
@@ -64,7 +65,7 @@ pub enum RegistryActionCommand {
 	Create(CreateRepositoryArgs),
 	/// List all container registry repositories in the workspace
 	#[command(alias = "ls")]
-	List,
+	List(ListRepositoriesArgs),
 	/// List tags for a container registry repository
 	Tags(ListRepositoryTagsArgs),
 	/// Delete a container registry repository
@@ -96,8 +97,10 @@ pub async fn execute(
 		ContainerRegistryCommand::RegistryAction(Create(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}
-		ContainerRegistryCommand::RegistryAction(List) |
-		ContainerRegistryCommand::ListRegistries => list::execute(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(List(args)) |
+		ContainerRegistryCommand::ListRegistries(args) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
+		}
 		ContainerRegistryCommand::RegistryAction(Tags(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}

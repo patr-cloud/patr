@@ -1,6 +1,7 @@
 use clap::Subcommand;
 use models::api::workspace::runner::*;
 
+pub use self::{deployments::ListRunnerDeploymentsArgs, list::ListRunnersArgs};
 use crate::prelude::*;
 
 /// Print info about the runner configured on this host
@@ -25,7 +26,7 @@ pub enum RunnerCommand {
 	RunnerAction(RunnerActionCommand),
 	/// The command list all runners in a workspace
 	#[command(name = "runners")]
-	ListRunners,
+	ListRunners(ListRunnersArgs),
 }
 /// The action that can be performed on a runner
 #[derive(Debug, Clone, Subcommand)]
@@ -36,7 +37,7 @@ pub enum RunnerActionCommand {
 	Setup(setup::Args),
 	/// The command to list all runners for a specific workspace
 	#[command(alias = "ls")]
-	List,
+	List(ListRunnersArgs),
 	#[command(alias = "exec", alias = "execute", alias = "start")]
 	/// Run a configured runner
 	Run(run::Args),
@@ -48,7 +49,7 @@ pub enum RunnerActionCommand {
 	Current(current::Args),
 	/// List deployments assigned to a runner
 	#[command(alias = "list-deployments", alias = "ls-deployments")]
-	Deployments(deployments::Args),
+	Deployments(ListRunnerDeploymentsArgs),
 }
 
 /// All commands that are executed on runner related stuff
@@ -60,14 +61,14 @@ pub async fn execute(
 	use RunnerActionCommand::*;
 	match command {
 		RunnerCommand::RunnerAction(Setup(args)) => setup::execute(args, global_args, state).await,
-		RunnerCommand::RunnerAction(List) | RunnerCommand::ListRunners => {
-			list::execute(global_args, state).await
+		RunnerCommand::RunnerAction(List(args)) | RunnerCommand::ListRunners(args) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		RunnerCommand::RunnerAction(Run(args)) => run::execute(args).await,
 		RunnerCommand::RunnerAction(Service(cmd)) => service::execute(cmd, global_args).await,
 		RunnerCommand::RunnerAction(Current(args)) => current::execute(args).await,
 		RunnerCommand::RunnerAction(Deployments(args)) => {
-			deployments::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 	}
 }

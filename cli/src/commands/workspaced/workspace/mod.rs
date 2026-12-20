@@ -1,7 +1,11 @@
 use clap::Subcommand;
 use models::api::{user::*, workspace::Workspace};
 
-pub use self::{create::CreateWorkspaceArgs, switch::SwitchWorkspaceArgs};
+pub use self::{
+	create::CreateWorkspaceArgs,
+	list::ListWorkspacesArgs,
+	switch::SwitchWorkspaceArgs,
+};
 use crate::prelude::*;
 
 /// The command to create a new workspace
@@ -25,7 +29,7 @@ pub enum WorkspaceCommand {
 	Context(ContextCommand),
 	/// The command to list all workspaces that the user is a part of
 	#[command(name = "workspaces")]
-	ListWorkspaces,
+	ListWorkspaces(ListWorkspacesArgs),
 }
 
 /// The actions that can be performed on a workspace
@@ -39,7 +43,7 @@ pub enum WorkspaceActionCommand {
 	Switch(SwitchWorkspaceArgs),
 	/// The command to list all workspaces that the user is a part of
 	#[command(alias = "ls")]
-	List,
+	List(ListWorkspacesArgs),
 	/// The command to rename a workspace
 	Rename(rename::Args),
 }
@@ -68,8 +72,8 @@ pub async fn execute(
 		WorkspaceCommand::Context(ContextCommand::Switch(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}
-		WorkspaceCommand::WorkspaceAction(List) | WorkspaceCommand::ListWorkspaces => {
-			list::execute(global_args, state).await
+		WorkspaceCommand::WorkspaceAction(List(args)) | WorkspaceCommand::ListWorkspaces(args) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		WorkspaceCommand::WorkspaceAction(Rename(args)) => {
 			rename::execute(global_args, args, state).await
