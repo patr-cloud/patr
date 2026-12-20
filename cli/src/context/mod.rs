@@ -15,8 +15,8 @@ pub use self::{
 	workspace::{WorkspaceContext, WorkspaceFlags},
 };
 
-/// What a command runs with. A command names its context in
-/// `#[command(context = …)]`, and the context's flags are added to it.
+/// What a command runs with. A command names its context as the `Context` of
+/// its `Command` impl, and the context's flags are added to it.
 pub trait Context: Sized {
 	/// The flags the context adds to a command
 	type Flags: clap::Args + Clone + Debug;

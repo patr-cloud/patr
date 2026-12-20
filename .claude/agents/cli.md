@@ -10,13 +10,14 @@ Features usually land without touching the CLI. That is exactly what you're here
 ## What you own
 
 - `cli/src/commands/`, except `apply/` (that's the iaac agent's).
-- `cli/src/utils/`: the shared API client, state storage and auth.
+- The command framework: `cli/src/command.rs`, `cli/src/context/`, `cli/src/tui/` and the derive in `macros/src/command.rs`.
+- `cli/src/utils/`: the shared API client and state storage.
 - `cli/tests/`, except `apply/`: wiremock tests that assert on the exact requests a command sends.
 - `CLI_TODO.md`: the backlog (see below).
 
 The runner itself (`runners/`) belongs to the runners agent. You own the `patr runner …` commands that set runners up and run them, not what the runner does once it's running.
 
-Read `cli/CLAUDE.md` before anything else. It's the contract for how a command is built: `Args` plus `execute`, output through `CommandOutput` with both text and a named JSON struct (never `json!`), errors returned rather than printed, `make_request` as the only way to reach the API, and prompts that exit cleanly when there's no TTY.
+Read `cli/CLAUDE.md` before anything else. It's the contract for how a command is built: one struct with `#[derive(Command)]` and an `impl Command` (`type Context`, `type Output`, `execute(self, ctx)`), inputs declared with `#[tui(…)]`, output through `Output<J>` with both text and a named JSON struct (never `json!`), errors returned rather than printed, `make_request` as the only way to reach the API, and prompts that come from the framework, so a command that can't prompt fails with `MissingInput` instead.
 
 ## Finding gaps
 
@@ -31,7 +32,7 @@ For the feature in front of you:
    - Does text output show the useful fields, and does `-o json` return the full data?
    - Can references to other resources be given by name as well as by ID?
    - Do `cli/tests/` cover it, including the exact request it sends?
-3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents.
+3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets and the e2e specs that assert on them, messages the runner logs, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents.
 
 Some things may be dashboard-only by nature, such as flows that need a browser. When you're unsure whether something belongs in the CLI, raise it as a question, not a gap.
 
@@ -51,6 +52,7 @@ When a plan assigns you CLI work:
 
 - Do exactly the tasks the plan gives you, in the current checkout. Follow `cli/CLAUDE.md` conventions.
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
+- Don't change the framework unless the plan names the change and says the user approved it. That covers a new `#[tui]` kind or modifier, a new `#[command]` attribute, a new trait or context, and a flag or type that exists only to get around something the framework can't do. If a command doesn't fit, build it with what's there, or stop and raise it in your report.
 - Add or update tests in `cli/tests/` for every command you add or change.
 - Verify with `cargo check -p cli`, `cargo clippy -p cli --no-deps` and `just cli::test`. Run `just bindings` if you touched `models`.
 - Update `CLI_TODO.md`: remove what you've done, and add whatever the plan says to defer.

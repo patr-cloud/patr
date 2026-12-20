@@ -5,12 +5,15 @@ use inquire::{CustomType, validator::Validation};
 use super::Input;
 use crate::prelude::*;
 
+/// A function that refuses values of an input, with the reason
+pub type Validator<T> = fn(&T) -> Result<(), AppError>;
+
 /// Asks for a number, starting from what the input holds, and says whether it
 /// was answered. A number that `validate` refuses can't be entered.
 pub fn number<T>(
 	description: &str,
 	input: &mut Input<T>,
-	validate: Option<fn(&T) -> Result<(), AppError>>,
+	validate: Option<Validator<T>>,
 ) -> Result<bool, AppError>
 where
 	T: Clone + Display + FromStr + 'static,
