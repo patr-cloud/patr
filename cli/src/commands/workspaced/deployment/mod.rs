@@ -2,6 +2,7 @@ use clap::Subcommand;
 use models::api::workspace::deployment::*;
 
 pub use self::{
+	create::CreateDeploymentArgs,
 	delete::DeleteDeploymentArgs,
 	start::StartDeploymentArgs,
 	stop::StopDeploymentArgs,
@@ -40,7 +41,7 @@ pub enum DeploymentActionCommand {
 	List,
 	/// The command to create a new deployment
 	#[command(name = "new", alias = "create", alias = "add", alias = "init")]
-	Create(create::Args),
+	Create(CreateDeploymentArgs),
 	/// The command to start a deployment
 	#[command(name = "start", alias = "run", alias = "up")]
 	Start(StartDeploymentArgs),
@@ -65,7 +66,7 @@ pub async fn execute(
 			list::execute(global_args, state).await
 		}
 		DeploymentCommand::DeploymentAction(Create(args)) => {
-			create::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		DeploymentCommand::DeploymentAction(Start(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)

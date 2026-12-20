@@ -33,10 +33,14 @@ use syn::{
 enum Kind {
 	/// A line of text
 	Text,
+	/// A number
+	Number,
 	/// A switch that is either given or not
 	Flag,
 	/// The ID of a `Searchable`, given by name or ID or picked from a list
 	Search(Path),
+	/// Keys with a value each, given one entry at a time
+	Map,
 }
 
 /// The code generated for one field
@@ -88,6 +92,10 @@ impl Parse for Input {
 			short,
 			aliases,
 			scope,
+			env,
+			default,
+			validate,
+			separator,
 		} = attr.parse_args::<Tui>()?;
 
 		let docs = field
@@ -110,8 +118,9 @@ impl Parse for Input {
 			(quote!(value_name = #value_name), format!("<{value_name}>"))
 		} else {
 			let short = short.iter();
+			let env = env.iter();
 			(
-				quote!(long = #long #(, short = #short)* #(, alias = #aliases)*),
+				quote!(long = #long #(, short = #short)* #(, alias = #aliases)* #(, env = #env)*),
 				format!("--{long}"),
 			)
 		};
@@ -130,6 +139,31 @@ impl Parse for Input {
 				quote!(#ident),
 				Some(quote!(crate::tui::text(#description, &mut inputs.#ident)?)),
 			),
+			Kind::Number => {
+				let (given, validate) = match &validate {
+					Some(validate) => (
+						quote! {
+							#ident
+								.map(|value| #validate(&value).map(|()| value))
+								.transpose()
+								.map_err(|error| error.for_flag(#flag))?
+						},
+						quote!(::core::option::Option::Some(#validate)),
+					),
+					None => (quote!(#ident), quote!(::core::option::Option::None)),
+				};
+
+				(
+					quote! {
+						#(#docs)*
+						#[arg(#arg)]
+						pub #ident: Option<#inner>,
+					},
+					vec![ident.clone()],
+					given,
+					Some(quote!(crate::tui::number(#description, &mut inputs.#ident, #validate)?)),
+				)
+			}
 			Kind::Search(target) => {
 				let (given, edit) = match &scope {
 					Some(scope) => (
@@ -197,7 +231,7 @@ impl Parse for Input {
 					Some(edit),
 				)
 			}
-			Kind::Flag if is_bool(ty) => (
+			Kind::Flag if is_bool(ty) && default.is_none() => (
 				quote! {
 					#(#docs)*
 					#[arg(#arg)]
@@ -222,33 +256,84 @@ impl Parse for Input {
 				},
 				None,
 			),
-			Kind::Flag if option_inner(ty).is_some_and(is_bool) => {
+			Kind::Flag if is_bool(inner) => {
 				let negated = format_ident!("no_{name}");
 				let negated_name = negated.to_string();
 				let negated_long = format!("no-{long}");
 				let negated_doc = format!(" The opposite of `--{long}`");
 
+				let (switch, value) = match &env {
+					Some(_) => (
+						quote! {
+							#[arg(
+								#arg,
+								overrides_with = #negated_name,
+								num_args = 0..=1,
+								require_equals = true,
+								default_missing_value = "true",
+								value_parser = ::clap::builder::BoolishValueParser::new()
+							)]
+							pub #ident: Option<bool>,
+						},
+						quote!(#ident),
+					),
+					None => (
+						quote! {
+							#[arg(#arg, overrides_with = #negated_name)]
+							pub #ident: bool,
+						},
+						quote!(#ident.then_some(true)),
+					),
+				};
+
 				(
 					quote! {
 						#(#docs)*
-						#[arg(#arg, overrides_with = #negated_name)]
-						pub #ident: bool,
+						#switch
 						#[doc = #negated_doc]
 						#[arg(long = #negated_long, overrides_with = #name)]
 						pub #negated: bool,
 					},
 					vec![ident.clone(), negated.clone()],
 					quote! {
-						if #ident {
-							::core::option::Option::Some(true)
-						} else if #negated {
+						if #negated {
 							::core::option::Option::Some(false)
 						} else {
-							::core::option::Option::None
+							#value
 						}
 					},
 					Some(quote!(crate::tui::flag(#description, &mut inputs.#ident)?)),
 				)
+			}
+			Kind::Map => {
+				let separator = separator.map_or('=', |separator| separator.value());
+
+				return Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[arg(#arg)]
+						pub #ident: Vec<String>,
+					},
+					arg_names: vec![ident.clone()],
+					field: quote! {
+						#(#docs)*
+						pub #ident: crate::tui::Input<#ty>,
+					},
+					given: quote! {
+						let #ident = crate::tui::Input::new(
+							crate::tui::parse_entries(#ident, #separator)
+								.map_err(|error| error.for_flag(#flag))?,
+						);
+					},
+					row: Some(quote! {
+						crate::tui::map_row(#flag, #description, &inputs.#ident, #separator)
+					}),
+					edit: Some(quote! {
+						crate::tui::map(#description, &mut inputs.#ident, #separator, child)?
+					}),
+					finish: quote!(__inputs.#ident.into_value().unwrap_or_default()),
+					scope: None,
+				});
 			}
 			Kind::Flag => {
 				return Err(Error::new(
@@ -259,7 +344,6 @@ impl Parse for Input {
 		};
 
 		let required = option_inner(ty).is_none() && !is_bool(ty);
-
 		let row = edit.is_some().then(|| {
 			let value = if is_bool(ty) {
 				quote! {
@@ -286,6 +370,7 @@ impl Parse for Input {
 					value: #value,
 					required: #required,
 					needs: #needs,
+					children: ::std::vec::Vec::new(),
 				}
 			}
 		});
@@ -305,8 +390,14 @@ impl Parse for Input {
 				#(#docs)*
 				pub #ident: crate::tui::Input<#inner>,
 			},
-			given: quote! {
-				let #ident = crate::tui::Input::new(#given);
+			given: match default {
+				Some(default) => quote! {
+					let mut #ident = crate::tui::Input::new(#given);
+					#ident.fill(#default);
+				},
+				None => quote! {
+					let #ident = crate::tui::Input::new(#given);
+				},
 			},
 			row,
 			edit,
@@ -328,6 +419,15 @@ struct Tui {
 	aliases: Vec<LitStr>,
 	/// The field whose value scopes the lookup of a `search`
 	scope: Option<Ident>,
+	/// The environment variable the input is also read from
+	env: Option<LitStr>,
+	/// The value the input starts with
+	default: Option<Expr>,
+	/// The function that refuses values of a `number`
+	validate: Option<Path>,
+	/// What the key and the value of an entry of a `map` are written with
+	/// between them
+	separator: Option<LitChar>,
 }
 
 impl Parse for Tui {
@@ -339,10 +439,18 @@ impl Parse for Tui {
 		let mut short = None;
 		let mut aliases = Vec::new();
 		let mut scope = None;
+		let mut env = None;
+		let mut default = None;
+		let mut validate = None;
+		let mut separator = None;
 
 		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
 			match meta {
-				Meta::Path(path) if path.is_ident("text") || path.is_ident("flag") => {
+				Meta::Path(path)
+					if ["text", "number", "flag", "map"]
+						.iter()
+						.any(|name| path.is_ident(name)) =>
+				{
 					if kind.is_some() {
 						return Err(Error::new(path.span(), "expected a single kind"));
 					}
@@ -350,8 +458,12 @@ impl Parse for Tui {
 					kind = Some(
 						if path.is_ident("text") {
 							Kind::Text
-						} else {
+						} else if path.is_ident("number") {
+							Kind::Number
+						} else if path.is_ident("flag") {
 							Kind::Flag
+						} else {
+							Kind::Map
 						},
 					);
 				}
@@ -417,6 +529,41 @@ impl Parse for Tui {
 
 					scope = Some(field.clone());
 				}
+				Meta::NameValue(MetaNameValue {
+					path,
+					value: Expr::Lit(ExprLit {
+						lit: Lit::Str(value),
+						..
+					}),
+					..
+				}) if path.is_ident("env") => {
+					env = Some(value);
+				}
+				Meta::NameValue(MetaNameValue { path, value, .. }) if path.is_ident("default") => {
+					default = Some(value);
+				}
+				Meta::NameValue(MetaNameValue {
+					path,
+					value:
+						Expr::Path(ExprPath {
+							qself: None,
+							path: function,
+							..
+						}),
+					..
+				}) if path.is_ident("validate") => {
+					validate = Some(function);
+				}
+				Meta::NameValue(MetaNameValue {
+					path,
+					value: Expr::Lit(ExprLit {
+						lit: Lit::Char(value),
+						..
+					}),
+					..
+				}) if path.is_ident("separator") => {
+					separator = Some(value);
+				}
 				meta => {
 					return Err(Error::new(meta.span(), "unknown `tui` kind or modifier"));
 				}
@@ -426,7 +573,7 @@ impl Parse for Tui {
 		let Some(kind) = kind else {
 			return Err(Error::new(
 				span,
-				"expected a kind: `text`, `flag` or `search = <type>`",
+				"expected a kind: `text`, `number`, `flag`, `search = <type>` or `map`",
 			));
 		};
 
@@ -436,6 +583,24 @@ impl Parse for Tui {
 			return Err(Error::new(
 				scope.span(),
 				"only a `search` can have a `scope`",
+			));
+		}
+
+		if let Some(validate) = &validate &&
+			!matches!(kind, Kind::Number)
+		{
+			return Err(Error::new(
+				validate.span(),
+				"only a `number` can have a `validate`",
+			));
+		}
+
+		if let Some(separator) = &separator &&
+			!matches!(kind, Kind::Map)
+		{
+			return Err(Error::new(
+				separator.span(),
+				"only a `map` can have a `separator`",
 			));
 		}
 
@@ -449,6 +614,9 @@ impl Parse for Tui {
 					"a positional has no flag to give a `short` or an `alias` to",
 				));
 			}
+			if env.is_some() {
+				return Err(Error::new(span, "a positional can't have an `env`"));
+			}
 		}
 
 		Ok(Self {
@@ -457,6 +625,10 @@ impl Parse for Tui {
 			short,
 			aliases,
 			scope,
+			env,
+			default,
+			validate,
+			separator,
 		})
 	}
 }
@@ -492,10 +664,15 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	};
 
 	let mut submit = None;
+	let mut validate = None;
 	for attr in attrs.iter().filter(|attr| attr.path().is_ident("command")) {
 		attr.parse_nested_meta(|meta| {
 			if meta.path.is_ident("submit") {
 				submit = Some(meta.value()?.parse::<LitStr>()?.value());
+				return Ok(());
+			}
+			if meta.path.is_ident("validate") {
+				validate = Some(meta.value()?.parse::<Path>()?);
 				return Ok(());
 			}
 
@@ -585,6 +762,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let givens = inputs.iter().map(|input| &input.given);
 	let rows = inputs.iter().filter_map(|input| input.row.as_ref());
 	let finishes = inputs.iter().map(|input| &input.finish);
+	let validate = validate.iter();
 	let field_names = fields
 		.named
 		.iter()
@@ -605,6 +783,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		}
 
 		#[doc = #inputs_doc]
+		#[derive(Clone)]
 		#vis struct #inputs_ident {
 			#(#input_fields)*
 		}
@@ -625,6 +804,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				inputs: &mut Self::Inputs,
 				ctx: &#context,
 				index: usize,
+				child: ::core::option::Option<usize>,
 				back: bool,
 			) -> ::core::result::Result<(), crate::error::AppError> {
 				match index {
@@ -633,6 +813,16 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				}
 
 				::core::result::Result::Ok(())
+			}
+
+			fn finish(
+				__inputs: Self::Inputs,
+			) -> ::core::result::Result<Self, crate::error::AppError> {
+				let __command = Self { #(#field_names: #finishes,)* };
+
+				#(#validate(&__command)?;)*
+
+				::core::result::Result::Ok(__command)
 			}
 		}
 
@@ -661,13 +851,11 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				#(#givens)*
 				let mut __inputs = #inputs_ident { #(#field_names,)* };
 
-				crate::tui::form::<#ident>(&mut __inputs, &__ctx, &__ctx).await?;
+				<#ident as crate::command::Command>::prepare(&mut __inputs, &__ctx).await?;
 
-				let __output = crate::command::Command::execute(
-					#ident { #(#field_names: #finishes,)* },
-					&__ctx,
-				)
-				.await?;
+				let __command = crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?;
+
+				let __output = crate::command::Command::execute(__command, &__ctx).await?;
 
 				::core::result::Result::Ok(crate::command::CommandResult::into_untyped(__output))
 			}

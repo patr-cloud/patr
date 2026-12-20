@@ -8,7 +8,7 @@ use crate::prelude::*;
 pub trait Form: Command {
 	/// The inputs of the command while they are being filled in, with one
 	/// [`Input`] per field
-	type Inputs;
+	type Inputs: Clone;
 
 	/// What the form is headed with
 	const TITLE: &'static str;
@@ -18,14 +18,19 @@ pub trait Form: Command {
 	/// The rows of the form, one per input that has one
 	fn rows(inputs: &Self::Inputs) -> Vec<Row>;
 
-	/// Opens the prompt of the row at `index`. With `back`, it is opened from
-	/// the form and can go back to it.
+	/// Opens the prompt of the row at `index`, or of the row at `child` under
+	/// it. With `back`, it is opened from the form and can go back to it.
 	fn edit(
 		inputs: &mut Self::Inputs,
 		ctx: &Self::Context,
 		index: usize,
+		child: Option<usize>,
 		back: bool,
 	) -> impl Future<Output = Result<(), AppError>>;
+
+	/// Turns the inputs into the command. It fails when a required one has no
+	/// value, or when the command's `validate` refuses them.
+	fn finish(inputs: Self::Inputs) -> Result<Self, AppError>;
 }
 
 /// The inputs of a command while they are being filled in
@@ -118,7 +123,7 @@ impl<T> Input<T> {
 pub struct Row {
 	/// The input's flag as it's written on the command line
 	pub flag: &'static str,
-	/// What the input is for
+	/// What the input is for. A row without one is shown as its value alone.
 	pub description: &'static str,
 	/// What the input's value is shown as, if it has one
 	pub value: Option<String>,
@@ -126,6 +131,8 @@ pub struct Row {
 	pub required: bool,
 	/// The input that has to be set before this one can be, if it isn't yet
 	pub needs: Option<&'static str>,
+	/// The rows nested under this one
+	pub children: Vec<Row>,
 }
 
 impl Row {
@@ -136,13 +143,33 @@ impl Row {
 
 	/// What the row is shown as
 	fn label(&self) -> String {
-		format!(
-			"{} {}: {}",
-			if self.is_missing() { "*" } else { " " },
-			self.description,
-			self.value.as_deref().unwrap_or("(not set)")
-		)
+		let mark = if self.is_missing() { "*" } else { " " };
+		let value = self.value.as_deref().unwrap_or("(not set)");
+
+		if self.description.is_empty() {
+			format!("{mark} {value}")
+		} else {
+			format!("{mark} {}: {value}", self.description)
+		}
 	}
+}
+
+/// The rows of a form in the order they are listed, each with the index of
+/// its input, and its place under that input's row when it is nested
+fn listed(rows: Vec<Row>) -> Vec<(usize, Option<usize>, Row)> {
+	rows.into_iter()
+		.enumerate()
+		.flat_map(|(index, mut row)| {
+			let children = std::mem::take(&mut row.children);
+
+			std::iter::once((index, None, row)).chain(
+				children
+					.into_iter()
+					.enumerate()
+					.map(move |(child, row)| (index, Some(child), row)),
+			)
+		})
+		.collect()
 }
 
 /// The terminal's alternate screen, which a form is drawn on so that it leaves
@@ -164,27 +191,28 @@ impl Drop for AlternateScreen {
 	}
 }
 
-/// Fills in the inputs of a command on its form. The form only opens when a
-/// required input is missing or `--interactive` was given, and missing inputs
-/// are an error when the command can't prompt. A single missing input is
-/// asked for on its own, without the form.
+/// Fills in the inputs of a command on its form, and turns them into the
+/// command. The form only opens when a required input is missing or
+/// `--interactive` was given, and missing inputs are an error when the command
+/// can't prompt. A single missing input is asked for on its own, without the
+/// form.
 pub async fn form<C>(
-	inputs: &mut C::Inputs,
+	mut inputs: C::Inputs,
 	ctx: &C::Context,
 	local: &LocalContext,
-) -> Result<(), AppError>
+) -> Result<C, AppError>
 where
 	C: Form,
 {
 	if !local.interactive {
-		let missing = C::rows(inputs)
+		let missing = C::rows(&inputs)
 			.into_iter()
 			.enumerate()
 			.filter(|(_, row)| row.is_missing())
 			.collect::<Vec<_>>();
 
 		if missing.is_empty() {
-			return Ok(());
+			return C::finish(inputs);
 		}
 
 		if !local.interactable() {
@@ -200,13 +228,13 @@ where
 		}
 
 		if let [(index, _)] = missing[..] {
-			C::edit(inputs, ctx, index, false).await?;
+			C::edit(&mut inputs, ctx, index, None, false).await?;
 
-			if C::rows(inputs)[index].is_missing() {
+			if C::rows(&inputs)[index].is_missing() {
 				return Err(AppError::Aborted);
 			}
 
-			return Ok(());
+			return C::finish(inputs);
 		}
 	}
 
@@ -216,10 +244,16 @@ where
 	let mut help = None::<String>;
 
 	loop {
-		let rows = C::rows(inputs);
-		let missing = rows.iter().filter(|row| row.is_missing()).count();
+		let rows = listed(C::rows(&inputs));
+		let missing = rows.iter().filter(|(_, _, row)| row.is_missing()).count();
 
-		let mut options = rows.iter().map(Row::label).collect::<Vec<_>>();
+		let mut options = rows
+			.iter()
+			.map(|(_, child, row)| match child {
+				Some(_) => format!("    {}", row.label()),
+				None => row.label(),
+			})
+			.collect::<Vec<_>>();
 		options.push(match missing {
 			0 => C::SUBMIT.to_string(),
 			1 => format!("{} (1 required input missing)", C::SUBMIT),
@@ -230,7 +264,12 @@ where
 
 		let mut select = Select::new(C::TITLE, options)
 			.without_filtering()
-			.with_starting_cursor(cursor);
+			.with_starting_cursor(cursor)
+			.with_page_size(
+				crossterm::terminal::size()
+					.map_or(0, |(_, height)| usize::from(height).saturating_sub(2))
+					.max(Select::<String>::DEFAULT_PAGE_SIZE),
+			);
 		if let Some(help) = &help {
 			select = select.with_help_message(help);
 		}
@@ -238,9 +277,12 @@ where
 		cursor = select.raw_prompt()?.index;
 		help = None;
 
-		let Some(row) = rows.get(cursor) else {
+		let Some((index, child, row)) = rows.get(cursor) else {
 			if missing == 0 {
-				return Ok(());
+				match C::finish(inputs.clone()) {
+					Err(AppError::InvalidInput(message)) => help = Some(message),
+					command => return command,
+				}
 			}
 
 			continue;
@@ -251,6 +293,6 @@ where
 			continue;
 		}
 
-		C::edit(inputs, ctx, cursor, true).await?;
+		C::edit(&mut inputs, ctx, *index, *child, true).await?;
 	}
 }

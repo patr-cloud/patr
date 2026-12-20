@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::prelude::*;
+use crate::{prelude::*, tui::Form};
 
 /// A command of the CLI. The struct holds its inputs, `#[derive(Command)]`
 /// turns them into flags, and `execute` runs with every required one set.
@@ -10,6 +10,19 @@ pub trait Command: Sized {
 	type Context: Context;
 	/// What the command hands back to be printed
 	type Output: CommandResult;
+
+	/// Sets inputs from other inputs, or from what they point at. It runs once
+	/// the flags are parsed, before the form opens, and sets nothing unless a
+	/// command says otherwise.
+	fn prepare(
+		_inputs: &mut Inputs<Self>,
+		_ctx: &Self::Context,
+	) -> impl Future<Output = Result<(), AppError>>
+	where
+		Self: Form,
+	{
+		async { Ok(()) }
+	}
 
 	/// Runs the command
 	fn execute(self, ctx: &Self::Context) -> impl Future<Output = Result<Self::Output, AppError>>;

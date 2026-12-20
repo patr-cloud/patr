@@ -211,9 +211,19 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
-/// field is: `text`, `flag` or `search = X`, with the modifiers `positional`,
-/// `short = 'c'`, `alias = "…"` and `scope = <field>`. A field is required
-/// unless its type is an `Option` or a `bool`.
+/// field is: `text`, `number`, `flag`, `search = X` or `map`, with the
+/// modifiers `positional`, `short = 'c'`, `alias = "…"`, `scope = <field>`,
+/// `env = "…"`, `default = <expr>`, `validate = <fn>` and
+/// `separator = 'c'`. A field is required unless its type is an `Option`, a
+/// `bool` or a map.
+///
+/// An `env` names the environment variable the input is also read from. A
+/// `default` is the value the input starts with, which can still be changed. A
+/// `flag` with one gets a `--no-` form. A `validate` on a `number` is a
+/// function that takes the number and refuses it with an error.
+///
+/// A `map` field is a `BTreeMap`, whose flag is given once per entry as
+/// `KEY=VALUE`, or with the `separator` in place of the `=`.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
 /// It is given by name or ID, or picked from a list on the form. `scope =
@@ -223,7 +233,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// When a required input wasn't given, or `--interactive` was, the inputs are
 /// set on a form with a row per input. `#[command(submit = "…")]` on the
-/// struct is the text of the row that submits it.
+/// struct is the text of the row that submits it, and `#[command(validate =
+/// <fn>)]` is a function that takes the finished command and refuses it with
+/// an error, which the form shows.
 ///
 /// ## Example usage:
 /// ```rust,ignore
@@ -238,8 +250,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
 /// every input optional, and a struct `CreateWorkspaceInputs` that holds them
-/// while they are filled in. The `run` of the args builds the context, opens
-/// the form if it has to, and executes the command.
+/// while they are filled in. The `run` of the args builds the context, calls
+/// the command's `prepare`, opens the form if it has to, and executes the
+/// command.
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
 	command::parse(input)
