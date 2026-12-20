@@ -7,22 +7,31 @@
 
 /// All items related to running the CLI goes here
 pub mod app;
+/// What a command is, and how one is run.
+pub mod command;
 /// All the commands, arguments and the functionalities for it.
 pub mod commands;
+/// What a command runs with: who it runs as, and on which workspace.
+pub mod context;
 /// The errors thrown by the CLI.
 pub mod error;
+/// The prompts and forms a command asks its inputs with.
+pub mod tui;
 /// Utilities module for helper functions, structs, and enums.
 pub mod utils;
 
 /// A prelude that re-exports commonly used items.
 pub mod prelude {
+	pub use macros::Command;
 	pub use models::prelude::*;
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 
 	pub use crate::{
 		app::{CommandOutput, OutputType},
+		command::{Command, CommandResult, NoJson, Output},
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
-		error::AppError,
+		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
+		error::{AppError, MissingFlag},
 		utils::{
 			AppState,
 			AuthState,

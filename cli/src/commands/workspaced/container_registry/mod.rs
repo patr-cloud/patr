@@ -22,6 +22,8 @@ mod tags;
 /// Print the full registry image URL for a repository
 mod url;
 
+pub use self::create::CreateRepositoryArgs;
+
 /// All container registry related commands
 #[derive(Debug, Clone, Subcommand)]
 #[command(rename_all = "kebab-case")]
@@ -53,7 +55,7 @@ pub enum ContainerRegistryCommand {
 pub enum RegistryActionCommand {
 	/// Create a new container registry repository
 	#[command(alias = "new", alias = "add")]
-	Create(create::Args),
+	Create(CreateRepositoryArgs),
 	/// List all container registry repositories in the workspace
 	#[command(alias = "ls")]
 	List,
@@ -86,7 +88,7 @@ pub async fn execute(
 
 	match command {
 		ContainerRegistryCommand::RegistryAction(Create(args)) => {
-			create::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		ContainerRegistryCommand::RegistryAction(List) |
 		ContainerRegistryCommand::ListRegistries => list::execute(global_args, state).await,

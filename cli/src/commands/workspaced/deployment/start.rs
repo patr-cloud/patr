@@ -145,7 +145,10 @@ pub async fn execute(
 	.map_err(AppError::from)
 	{
 		Ok(response) => Some(response.body.runner.data),
-		Err(AppError::ApiError(ErrorType::Unauthorized)) => None,
+		Err(AppError::ApiError {
+			error: ErrorType::Unauthorized,
+			..
+		}) => None,
 		Err(err) => return Err(err),
 	};
 

@@ -26,7 +26,7 @@ async fn main() -> std::process::ExitCode {
 			let error_response = ApiErrorResponseBody {
 				success: False,
 				error: match &err {
-					AppError::ApiError(err) => *err,
+					AppError::ApiError { error, .. } => *error,
 					other => ErrorType::server_error(other),
 				},
 				message: err.to_string(),
@@ -53,7 +53,7 @@ async fn main() -> std::process::ExitCode {
 
 	match output_format {
 		OutputType::Text => {
-			eprintln!("{}", output.text)
+			println!("{}", output.text)
 		}
 		OutputType::Json => {
 			println!(

@@ -70,6 +70,9 @@ async fn starts_without_runner_details_when_the_runner_is_hidden() {
 async fn does_not_start_when_the_runner_lookup_fails() {
 	assert!(matches!(
 		start(setup::error(ErrorType::InternalServerError), 0).await,
-		Err(AppError::ApiError(ErrorType::InternalServerError))
+		Err(AppError::ApiError {
+			error: ErrorType::InternalServerError,
+			..
+		})
 	));
 }

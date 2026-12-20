@@ -7,6 +7,8 @@
 
 use proc_macro::TokenStream;
 
+/// A derive macro that turns a struct into a command of the CLI.
+mod command;
 /// The proc macro for declaring an API endpoint.
 mod declare_api_endpoint;
 /// The proc macro for declaring a registry endpoint.
@@ -201,6 +203,35 @@ pub fn declare_stream_endpoint(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(ListableResource, attributes(sortable, search))]
 pub fn listable_resource(input: TokenStream) -> TokenStream {
 	listable_resource::parse(input)
+}
+
+/// A derive macro that turns a struct into a command of the CLI. Each field is
+/// an input of the command, and becomes a flag named after it. The field's doc
+/// comment is the flag's help.
+///
+/// The flags of the command's context, the `Context` of its `Command` impl,
+/// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
+/// field is: `text` or `flag`, with the modifiers `positional`,
+/// `short = 'c'` and `alias = "…"`. A field is required unless its type is an
+/// `Option` or a `bool`.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// Create a new workspace
+/// #[derive(Command)]
+/// pub struct CreateWorkspace {
+///     /// The name of the workspace
+///     #[tui(text, positional)]
+///     pub name: String,
+/// }
+/// ```
+///
+/// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
+/// every input optional. Its `run` builds the context, asks for the required
+/// inputs that weren't given, and executes the command.
+#[proc_macro_derive(Command, attributes(command, tui))]
+pub fn command(input: TokenStream) -> TokenStream {
+	command::parse(input)
 }
 
 /// A derive macro that makes it easy to implement `HasHeader` for every single

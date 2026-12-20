@@ -39,6 +39,7 @@ pub struct GlobalArgs {
 		long = "output-type",
 		env = "PATR_OUTPUT_TYPE",
 		default_value_t = OutputType::default(),
+		global = true,
 	)]
 	pub output: OutputType,
 	/// The token used to authenticate with the API, instead of the login

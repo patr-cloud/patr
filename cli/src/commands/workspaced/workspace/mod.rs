@@ -1,5 +1,6 @@
 use clap::Subcommand;
 
+pub use self::create::CreateWorkspaceArgs;
 use crate::prelude::*;
 
 /// The command to create a new workspace
@@ -32,7 +33,7 @@ pub enum WorkspaceCommand {
 pub enum WorkspaceActionCommand {
 	/// The command to create a new workspace
 	#[command(alias = "new")]
-	Create(create::Args),
+	Create(CreateWorkspaceArgs),
 	/// The command to switch between workspace contexts
 	Switch(switch::Args),
 	/// The command to list all workspaces that the user is a part of
@@ -60,7 +61,7 @@ pub async fn execute(
 
 	match command {
 		WorkspaceCommand::WorkspaceAction(Create(args)) => {
-			create::execute(global_args, args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		WorkspaceCommand::WorkspaceAction(Switch(args)) |
 		WorkspaceCommand::Context(ContextCommand::Switch(args)) => {
