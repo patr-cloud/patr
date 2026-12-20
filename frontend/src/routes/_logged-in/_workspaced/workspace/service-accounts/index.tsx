@@ -37,7 +37,7 @@ const ListServiceAccounts = () => {
 	const serviceAccountsQuery = useServiceAccountsQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasServiceAccounts = () =>
@@ -82,7 +82,7 @@ const ListServiceAccounts = () => {
 					<Show when={hasServiceAccounts() || listSearch.isSearching()}>
 						<SearchInput
 							id="service-account-search"
-							placeholder="Search service accounts by name"
+							placeholder="Search service accounts"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

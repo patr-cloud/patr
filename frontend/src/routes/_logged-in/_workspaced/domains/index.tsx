@@ -215,7 +215,7 @@ const ListDomainsPage = () => {
 	const domainsQuery = useDomainsQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasDomains = () => domainsQuery.isSuccess && domainsQuery.data.domains.length > 0;
@@ -261,7 +261,7 @@ const ListDomainsPage = () => {
 					<Show when={hasDomains() || listSearch.isSearching()}>
 						<SearchInput
 							id="domain-search"
-							placeholder="Search domains by name"
+							placeholder="Search domains"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

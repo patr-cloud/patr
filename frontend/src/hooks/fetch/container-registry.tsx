@@ -18,13 +18,13 @@ import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 /**
- * Lists the workspace's repositories a page at a time. An optional [name]
+ * Lists the workspace's repositories a page at a time. An optional search [q]
  * narrows them on the server to names containing it, case-insensitively.
  */
 export const useContainerRegistriesQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -34,15 +34,15 @@ export const useContainerRegistriesQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: containerRegistryKeys.list(wsId ?? "", p, c, n),
+			queryKey: containerRegistryKeys.list(wsId ?? "", p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch container registries" },
 			queryFn: async () => {
 				const response = await httpRequest<ListContainerRepositoriesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 
@@ -71,8 +71,9 @@ type RepositoryPage = {
 
 /**
  * Loads a workspace's repositories a page at a time, for pickers that load
- * the next page as they're scrolled. An optional [search] narrows them by name
- * on the server. List pages use [useContainerRegistriesQuery].
+ * the next page as they're scrolled. An optional [search] is sent as `q`,
+ * which narrows them by name on the server. List pages use
+ * [useContainerRegistriesQuery].
  */
 export const useContainerRegistriesInfiniteQuery = (search?: Accessor<string>) => {
 	const [authState] = useAuthState();
@@ -82,7 +83,7 @@ export const useContainerRegistriesInfiniteQuery = (search?: Accessor<string>) =
 		const auth = authState();
 		const wsId = workspaceId();
 		const s = search?.() ?? "";
-		const searchParam = s ? `&search[name]=${encodeURIComponent(s)}` : "";
+		const searchParam = s ? `&q=${encodeURIComponent(s)}` : "";
 		return {
 			queryKey: containerRegistryKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the

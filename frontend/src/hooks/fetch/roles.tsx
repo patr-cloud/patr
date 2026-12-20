@@ -11,13 +11,14 @@ import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 /**
- * Lists the workspace's roles a page at a time. An optional [name] narrows
- * them on the server to names containing it, case-insensitively.
+ * Lists the workspace's roles a page at a time. An optional search [q]
+ * narrows them on the server to names or descriptions containing it,
+ * case-insensitively.
  */
 export const useRolesQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -27,15 +28,15 @@ export const useRolesQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: roleKeys.list(wsId ?? "", p, c, n),
+			queryKey: roleKeys.list(wsId ?? "", p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			queryFn: async () => {
 				const response = await httpRequest<ListAllRolesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 
@@ -107,7 +108,8 @@ type RolePage = {
 
 /**
  * Loads a workspace's roles a page at a time, for pickers that load the next
- * page as they're scrolled. [search] narrows them by name on the server.
+ * page as they're scrolled. [search] is sent as `q`, which narrows them by
+ * name or description on the server.
  */
 const useRolesInfiniteQuery = (search: Accessor<string>, workspaceId?: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
@@ -117,7 +119,7 @@ const useRolesInfiniteQuery = (search: Accessor<string>, workspaceId?: Accessor<
 		const auth = authState();
 		const wsId = workspaceId ? workspaceId() : lastWorkspaceId();
 		const s = search();
-		const searchParam = s ? `&search[name]=${encodeURIComponent(s)}` : "";
+		const searchParam = s ? `&q=${encodeURIComponent(s)}` : "";
 		return {
 			queryKey: roleKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the

@@ -53,8 +53,8 @@ type RunnerPage = {
 
 /**
  * Loads a workspace's runners a page at a time, for pickers that load the
- * next page as they're scrolled. An optional [search] narrows them by name on
- * the server. List pages use [useRunnersListQuery].
+ * next page as they're scrolled. An optional [search] is sent as `q`, which
+ * narrows them by name on the server. List pages use [useRunnersListQuery].
  */
 export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 	const [authState] = useAuthState();
@@ -64,7 +64,7 @@ export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const s = search?.() ?? "";
-		const searchParam = s ? `&search[name]=${encodeURIComponent(s)}` : "";
+		const searchParam = s ? `&q=${encodeURIComponent(s)}` : "";
 		return {
 			queryKey: runnerKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the
@@ -126,13 +126,13 @@ export const useRunnerInfoQuery = (id: Accessor<string>) => {
 };
 
 /**
- * Lists the workspace's runners a page at a time. An optional [name] narrows
- * them on the server to names containing it, case-insensitively.
+ * Lists the workspace's runners a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
  */
 export const useRunnersListQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -142,15 +142,15 @@ export const useRunnersListQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: runnerKeys.pagedList(wsId ?? "", p, c, n),
+			queryKey: runnerKeys.pagedList(wsId ?? "", p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
 				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 
@@ -168,14 +168,14 @@ export const useRunnersListQuery = (
 };
 
 /**
- * Lists a runner's deployments a page at a time. An optional [name] narrows
- * them on the server to names containing it, case-insensitively.
+ * Lists a runner's deployments a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
  */
 export const useRunnerDeploymentsQuery = (
 	runnerId: Accessor<string>,
 	page: Accessor<number>,
 	count: Accessor<number>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -186,14 +186,14 @@ export const useRunnerDeploymentsQuery = (
 		const rid = runnerId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c, n),
+			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!rid,
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {
-				const qs = listQueryString(String(p), String(c), { runner: rid, name: n });
+				const qs = listQueryString(String(p), String(c), s, { runner: rid });
 				const response = await httpRequest<ListDeploymentResponse>(
 					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${qs}`,
 					{ method: "GET" }

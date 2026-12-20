@@ -1,5 +1,5 @@
 import { debounce } from "@solid-primitives/scheduled";
-import { createEffect, createSignal, untrack, type Accessor } from "solid-js";
+import { createEffect, createSignal, on, untrack, type Accessor } from "solid-js";
 
 export interface PaginationState {
 	/** The current 0-indexed page number */
@@ -34,8 +34,8 @@ type NavigateFn = (opts: Record<string, unknown>) => void;
 export type PaginationSearch = {
 	page?: number;
 	count?: number;
-	/** The list's search text, matched against item names on the server. */
-	name?: string;
+	/** The list's search text, matched against the list's fields on the server. */
+	q?: string;
 };
 
 /**
@@ -43,19 +43,21 @@ export type PaginationSearch = {
  * numbers, so they're written as `?page=2` rather than JSON-quoted strings.
  * Older links carried the quoted form (`?page=%222%22`), which parses to the
  * string `"2"`, so strings are coerced too.
- * `name` is the reverse: TanStack parses `?name=123` as a number, so numbers
- * are turned back into the string that was typed.
+ * `q` is the reverse: TanStack parses `?q=123` as a number, so numbers are
+ * turned back into the string that was typed. A `q` longer than the API
+ * accepts (255 characters; it 400s on more) is dropped, rather than failing
+ * the list.
  */
 export const paginationSearch = (search: Record<string, unknown>): PaginationSearch => {
 	const toNumber = (value: unknown, min: number) => {
 		const n = typeof value === "string" ? Number(value) : value;
 		return typeof n === "number" && Number.isInteger(n) && n >= min ? n : undefined;
 	};
-	const name = typeof search.name === "number" ? String(search.name) : search.name;
+	const q = typeof search.q === "number" ? String(search.q) : search.q;
 	return {
 		page: toNumber(search.page, 0),
 		count: toNumber(search.count, 1),
-		name: typeof name === "string" && name !== "" ? name : undefined,
+		q: typeof q === "string" && q !== "" && q.length <= 255 ? q : undefined,
 	};
 };
 
@@ -121,18 +123,21 @@ const createPaginationState = (opts: {
 };
 
 /**
- * The query string for one page of a list: `page`, `count` and any search
- * fields that are set, as `search[field]=value`. The brackets stay literal, as
- * the API's query parser expects; only the values are encoded.
+ * The query string for one page of a list: `page`, `count`, the free-text
+ * search `q`, and any field filters that are set, as `search[field]=value`.
+ * The brackets stay literal, as the API's query parser expects; only the
+ * values are encoded.
  */
 export const listQueryString = (
 	page?: string,
 	count?: string,
+	q?: string,
 	search: Record<string, string | undefined> = {}
 ): string => {
 	const params = new URLSearchParams();
 	if (page) params.set("page", page);
 	if (count) params.set("count", count);
+	if (q) params.set("q", q);
 	const searchParts = Object.entries(search).flatMap(([field, value]) =>
 		value ? [`search[${field}]=${encodeURIComponent(value)}`] : []
 	);
@@ -155,27 +160,44 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * The search box state for a paginated list. The box shows what's typed; the
- * URL's `name` (and so the list query) follows once typing pauses. A new
- * search starts again from the first page.
+ * URL's `q` (and so the list query) follows once typing pauses. A new search
+ * starts again from the first page. When the URL changes some other way (the
+ * back button, or the sidebar link re-clicked), the box follows the URL.
  */
 export const createListSearch = (opts: { search: Accessor<PaginationSearch>; navigate: NavigateFn }) => {
-	const [text, setText] = createSignal(untrack(() => opts.search().name) ?? "");
-	const apply = (value: string) =>
+	const [text, setText] = createSignal(untrack(() => opts.search().q) ?? "");
+	// Set while typing hasn't paused yet, so the box isn't overwritten mid-word.
+	let typing = false;
+	const apply = (value: string) => {
+		typing = false;
 		opts.navigate({
-			search: (prev: Record<string, unknown>) => ({ ...prev, name: value.trim() || undefined, page: 0 }),
+			search: (prev: Record<string, unknown>) => ({ ...prev, q: value.trim() || undefined, page: 0 }),
 			replace: true,
 		});
+	};
 	const applyDebounced = debounce(apply, SEARCH_DEBOUNCE_MS);
+
+	createEffect(
+		on(
+			() => opts.search().q,
+			(q) => {
+				// The URL holds the trimmed text, so a trailing space isn't a change.
+				if (!typing && untrack(text).trim() !== (q ?? "")) setText(q ?? "");
+			},
+			{ defer: true }
+		)
+	);
 
 	return {
 		/** What's in the box right now. */
 		text,
 		/** The search the list is showing, from the URL. */
-		query: () => opts.search().name,
+		query: () => opts.search().q,
 		/** Whether the list is narrowed by a search. */
-		isSearching: () => !!opts.search().name,
+		isSearching: () => !!opts.search().q,
 		/** Takes what's typed; the search follows once typing pauses. */
 		setText: (value: string) => {
+			typing = true;
 			setText(value);
 			applyDebounced(value);
 		},

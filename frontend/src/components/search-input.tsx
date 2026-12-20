@@ -10,7 +10,7 @@ import { MaybeAccessor } from "~/utils/types";
 interface SearchInputProps {
 	/** The input's element ID, so the keyboard shortcut can focus it. */
 	id: string;
-	/** The placeholder text, e.g. "Search runners by name". */
+	/** The placeholder text, e.g. "Search runners". */
 	placeholder: string;
 	/** What's in the box. */
 	value: MaybeAccessor<string>;
@@ -46,6 +46,8 @@ const SearchInput = (props: SearchInputProps) => {
 			placeholder={props.placeholder}
 			class="group mb-md"
 			value={get(props.value)}
+			// The API rejects a longer search.
+			maxLength={255}
 			startIcon={() => <FiSearch size={16} class="text-grey ml-md shrink-0" />}
 			// The shortcut hint hides while the box has focus.
 			endIcon={() => (

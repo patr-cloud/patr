@@ -93,7 +93,7 @@ const ListRunnersPage = () => {
 	const runnersQuery = useRunnersListQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const versionQuery = useApiVersionQuery();
 	const listSearch = createListSearch({ search: () => search(), navigate });
@@ -140,7 +140,7 @@ const ListRunnersPage = () => {
 					<Show when={hasRunners() || listSearch.isSearching()}>
 						<SearchInput
 							id="runner-search"
-							placeholder="Search runners by name"
+							placeholder="Search runners"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

@@ -140,7 +140,7 @@ const ListDeploymentsPage = () => {
 	const deploymentsQuery = useDeploymentsQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const runnersQuery = useRunnersQuery();
 	const listSearch = createListSearch({ search: () => search(), navigate });
@@ -191,7 +191,7 @@ const ListDeploymentsPage = () => {
 					<Show when={hasDeployments() || listSearch.isSearching()}>
 						<SearchInput
 							id="deployment-search"
-							placeholder="Search deployments by name"
+							placeholder="Search deployments"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

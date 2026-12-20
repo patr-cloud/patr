@@ -18,13 +18,14 @@ type GetDomainsForWorkspaceResponse = {
 };
 
 /**
- * Lists the workspace's domains a page at a time. An optional [name] narrows
- * them on the server to full domain names containing it, case-insensitively.
+ * Lists the workspace's domains a page at a time. An optional search [q]
+ * narrows them on the server to full domain names containing it,
+ * case-insensitively.
  */
 export const useDomainsQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -34,15 +35,15 @@ export const useDomainsQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: domainKeys.list(wsId ?? "", p, c, n),
+			queryKey: domainKeys.list(wsId ?? "", p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch domains" },
 			queryFn: async () => {
 				const response = await httpRequest<GetDomainsForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 

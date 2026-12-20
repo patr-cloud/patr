@@ -7,9 +7,11 @@ import {
 	BindingRows,
 	Checkbox,
 	Link,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
+	SearchInput,
 	UnsavedChangesGuard,
 	useToast,
 	Initials,
@@ -19,6 +21,7 @@ import { FiCopy, FiMail, FiTrash } from "solid-icons/fi";
 import { useNavigate } from "@tanstack/solid-router";
 import {
 	createAuthenticatedAction,
+	createListSearch,
 	createPaginationState,
 	useIsAllowed,
 	recoverFromOutOfBounds,
@@ -72,8 +75,10 @@ const ManageWorkspace = () => {
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
 	const membersQuery = useMembersQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().q
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
 	const invitesQuery = useInvitesQuery();
 	const canModifyMembers = useIsAllowed("modifyRoles", "edit");
 
@@ -102,11 +107,16 @@ const ManageWorkspace = () => {
 	 * sit. The owner isn't pinned: the list endpoint returns them as a member
 	 * like any other, flagged `isOwner`, so they're already inside the
 	 * paginated set and counted there.
+	 * A search narrows them here, by email, since they aren't paginated.
 	 */
 	const pinnedRows = createMemo<PersonRow[]>(() => {
 		if (!isFirstPage()) return [];
 
-		return (invitesQuery.data ?? []).map((invite): PersonRow => ({
+		const query = listSearch.query()?.toLowerCase();
+		const invites = (invitesQuery.data ?? []).filter(
+			(invite) => !query || invite.email.toLowerCase().includes(query)
+		);
+		return invites.map((invite): PersonRow => ({
 			key: `invite:${invite.id}`,
 			kind: "invite",
 			id: invite.id,
@@ -121,7 +131,7 @@ const ManageWorkspace = () => {
 	});
 
 	/** How many rows sit outside the paginated set, for the range label. */
-	const pinnedCount = createMemo(() => (isFirstPage() ? (invitesQuery.data?.length ?? 0) : 0));
+	const pinnedCount = createMemo(() => pinnedRows().length);
 
 	// Owner, then anyone still pending, then the rest — the list reads top-down
 	// from "runs this workspace" to "hasn't accepted yet" to "already here".
@@ -163,15 +173,15 @@ const ManageWorkspace = () => {
 
 	const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
 
-	createEffect(() => {
-		const rows = people();
-		if (rows.length === 0) return;
-		if (selectedKey() === null || !rows.some((row) => row.key === selectedKey())) {
-			setSelectedKey(rows[0].key);
-		}
-	});
-
-	const selected = createMemo(() => people().find((row) => row.key === selectedKey()) ?? null);
+	// While their access has unsaved changes, the selected person stays selected
+	// even after a search or page change hides them, so the draft can't move to
+	// someone else. `prev` is null on the first run, so `access` isn't read yet.
+	const selected = createMemo<PersonRow | null>((prev) => {
+		const row = people().find((row) => row.key === selectedKey());
+		if (row) return row;
+		if (prev && prev.key === selectedKey() && access.isDirty()) return prev;
+		return null;
+	}, null);
 
 	/**
 	 * Whose access is on screen. The selection also changes without a click, on a
@@ -205,6 +215,14 @@ const ManageWorkspace = () => {
 	}, personKey);
 	const rolePicker = useRolePicker(() => access.draft().map((binding) => binding.subjectId));
 
+	createEffect(() => {
+		const rows = people();
+		if (rows.length === 0) return;
+		if (selected() === null) {
+			setSelectedKey(rows[0].key);
+		}
+	});
+
 	const selectRow = (key: string) => {
 		if (key === selectedKey()) return;
 		// The draft belongs to the selected person, so leaving it would lose it.
@@ -214,6 +232,19 @@ const ManageWorkspace = () => {
 		}
 		setSelectedKey(key);
 		setDeleteRequestedFor();
+	};
+
+	// A search would hide the person whose changes are unsaved, so it waits
+	// until they're saved or discarded.
+	const onSearchInput = (text: string) => {
+		if (access.isDirty()) {
+			toast("Save or discard your changes first", "warn");
+			// The box is only updated from the search text, so put back what it held.
+			const box = document.getElementById("member-search") as HTMLInputElement | null;
+			if (box) box.value = listSearch.text();
+			return;
+		}
+		listSearch.setText(text);
 	};
 
 	const { execute: saveBindings, isLoading: isSaving } = createAuthenticatedAction(async ({ workspaceId }) => {
@@ -338,6 +369,13 @@ const ManageWorkspace = () => {
 					)}
 				/>
 				<PageContainerBody class="flex flex-col justify-between gap-4">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<SearchInput
+						id="member-search"
+						placeholder="Search members by name or email"
+						value={listSearch.text}
+						onInput={onSearchInput}
+					/>
 					<div class="flex flex-col gap-6 flex-1 min-h-0">
 						<div class="flex flex-1 min-h-0 flex-col lg:flex-row lg:items-stretch">
 							{/* Narrow rail: the editor beside it is what needs the room. It
@@ -354,9 +392,17 @@ const ManageWorkspace = () => {
 									<Show
 										when={people().length > 0}
 										fallback={
-											<div class="flex items-center justify-center py-16 text-grey">
-												<span class="text-sm">No members found.</span>
-											</div>
+											listSearch.isSearching() ? (
+												<NoSearchMatches
+													resource="Members"
+													query={listSearch.query}
+													onClear={listSearch.clear}
+												/>
+											) : (
+												<div class="flex items-center justify-center py-16 text-grey">
+													<span class="text-sm">No members found.</span>
+												</div>
+											)
 										}
 									>
 										<ul class="flex flex-col gap-2 p-2">

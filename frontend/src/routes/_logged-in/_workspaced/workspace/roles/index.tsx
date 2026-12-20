@@ -154,7 +154,7 @@ const ManageRoles = () => {
 	const rolesQuery = useRolesQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasRoles = () => rolesQuery.isSuccess && rolesQuery.data.roles.length > 0;
@@ -189,7 +189,7 @@ const ManageRoles = () => {
 					<Show when={hasRoles() || listSearch.isSearching()}>
 						<SearchInput
 							id="role-search"
-							placeholder="Search roles by name"
+							placeholder="Search roles"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

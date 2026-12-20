@@ -12,13 +12,13 @@ type ListSecretsForWorkspaceResponse = {
 };
 
 /**
- * Lists the workspace's secrets a page at a time. An optional [name] narrows
- * them on the server to names containing it, case-insensitively.
+ * Lists the workspace's secrets a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
  */
 export const useSecretsQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -28,15 +28,15 @@ export const useSecretsQuery = (
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: secretKeys.list(wsId ?? "", p, c, n),
+			queryKey: secretKeys.list(wsId ?? "", p, c, s),
 			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch secrets" },
 			queryFn: async () => {
 				const response = await httpRequest<ListSecretsForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 

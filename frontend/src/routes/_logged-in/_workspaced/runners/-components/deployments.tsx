@@ -72,7 +72,7 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 		() => props.runnerId,
 		() => pagination.page(),
 		() => pagination.count(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasDeployments = () => deploymentsQuery.isSuccess && deploymentsQuery.data.deployments.length > 0;
@@ -91,7 +91,7 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 			<Show when={hasDeployments() || listSearch.isSearching()}>
 				<SearchInput
 					id="runner-deployment-search"
-					placeholder="Search this runner's deployments by name"
+					placeholder="Search this runner's deployments"
 					value={listSearch.text}
 					onInput={listSearch.setText}
 				/>

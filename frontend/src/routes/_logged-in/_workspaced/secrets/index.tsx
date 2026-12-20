@@ -38,7 +38,7 @@ const ListSecretsPage = () => {
 	const secretsQuery = useSecretsQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasSecrets = () => secretsQuery.isSuccess && secretsQuery.data.secrets.length > 0;

@@ -70,7 +70,7 @@ const ListContainerRepositories = () => {
 	const repositoriesQuery = useContainerRegistriesQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasRepositories = () => repositoriesQuery.isSuccess && repositoriesQuery.data.repositories.length > 0;
@@ -132,7 +132,7 @@ const ListContainerRepositories = () => {
 					<Show when={hasRepositories() || listSearch.isSearching()}>
 						<SearchInput
 							id="repository-search"
-							placeholder="Search repositories by name"
+							placeholder="Search repositories"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

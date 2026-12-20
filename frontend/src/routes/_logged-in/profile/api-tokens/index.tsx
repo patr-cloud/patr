@@ -31,7 +31,7 @@ const ListApiTokens = () => {
 	const apiTokensQuery = useApiTokensQuery(
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasTokens = () => apiTokensQuery.isSuccess && apiTokensQuery.data.tokens.length > 0;
@@ -85,7 +85,7 @@ const ListApiTokens = () => {
 					<Show when={hasTokens() || listSearch.isSearching()}>
 						<SearchInput
 							id="api-token-search"
-							placeholder="Search API tokens by name"
+							placeholder="Search API tokens"
 							value={listSearch.text}
 							onInput={listSearch.setText}
 						/>

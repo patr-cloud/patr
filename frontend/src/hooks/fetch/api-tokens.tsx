@@ -34,13 +34,13 @@ export const useApiTokenInfoQuery = (id: Accessor<string>) => {
 };
 
 /**
- * Lists the user's API tokens a page at a time. An optional [name] narrows
- * them on the server to names containing it, case-insensitively.
+ * Lists the user's API tokens a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
  */
 export const useApiTokensQuery = (
 	page: Accessor<string | undefined>,
 	count: Accessor<string | undefined>,
-	name?: Accessor<string | undefined>
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 
@@ -48,9 +48,9 @@ export const useApiTokensQuery = (
 		const auth = authState();
 		const p = page();
 		const c = count();
-		const n = name?.();
+		const s = q?.();
 		return {
-			queryKey: apiTokenKeys.list(p, c, n),
+			queryKey: apiTokenKeys.list(p, c, s),
 			// Tokens belong to the user, not a workspace, so there's no
 			// workspace to keep the previous rows within.
 			placeholderData: keepPreviousData,
@@ -58,7 +58,7 @@ export const useApiTokensQuery = (
 			meta: { errorMessage: "Failed to fetch API tokens" },
 			queryFn: async () => {
 				const response = await httpRequest<ListApiTokensResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/api-token${listQueryString(p, c, { name: n })}`,
+					`${import.meta.env.VITE_BASE_URL}/api/user/api-token${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 

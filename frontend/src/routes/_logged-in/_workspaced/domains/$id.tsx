@@ -89,8 +89,7 @@ const DomainInfo = () => {
 		() => params().id,
 		() => search().page?.toString(),
 		() => search().count?.toString(),
-		// Managed URLs have no name, so the search box matches subdomains.
-		() => search().name
+		() => search().q
 	);
 	const listSearch = createListSearch({ search: () => search(), navigate });
 	const hasManagedUrls = () => managedUrlsQuery.isSuccess && managedUrlsQuery.data.urls.length > 0;
@@ -462,7 +461,7 @@ const DomainInfo = () => {
 									<div class="w-full">
 										<SearchInput
 											id="managed-url-search"
-											placeholder="Search managed URLs by subdomain"
+											placeholder="Search managed URLs"
 											value={listSearch.text}
 											onInput={listSearch.setText}
 										/>
