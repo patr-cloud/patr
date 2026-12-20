@@ -6,7 +6,7 @@ use models::{
 		WithId,
 		workspace::{deployment::*, managed_url::*},
 	},
-	utils::{ListResourceQuery, StringifiedU16},
+	utils::{ListResourceQuery, ResourceSearcher, StringifiedU16},
 };
 
 use crate::prelude::*;
@@ -1627,6 +1627,7 @@ async fn list_managed_urls_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -1671,6 +1672,7 @@ async fn list_managed_urls_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -1731,6 +1733,7 @@ async fn list_managed_urls_search_counts_only_matches() {
 						sub_domain: Some(sub_domain),
 						..Default::default()
 					},
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),
@@ -1747,6 +1750,101 @@ async fn list_managed_urls_search_counts_only_matches() {
 	let body = response.json::<ApiSuccessResponseBody<ListManagedURLResponse>>();
 	assert_eq!(1, body.response.urls.len());
 	assert_eq!(url1, body.response.urls[0].id);
+}
+
+/// `q` matches a managed URL by its path or by the URL it points at, combines
+/// with `search[domainId]`, and the total count only covers the matches.
+#[tokio::test]
+async fn list_managed_urls_q_matches_path_or_target() {
+	let setup = setup().await.expect("failed to setup test server");
+	let f = mu_fixture(&setup).await;
+	let other_domain = verified_domain(&setup, &f.user.access_token, f.ws).await;
+	let path = random_name(8);
+	let target = random_name(8);
+
+	let create = async |domain: Uuid, path: String, url_type: ManagedUrlType| {
+		send_create_mu(
+			&setup,
+			&f.user.access_token,
+			f.ws,
+			CreateManagedURLRequest {
+				sub_domain: rand_subdomain(),
+				domain_id: domain,
+				path,
+				url_type,
+			},
+		)
+		.await
+		.json::<ApiSuccessResponseBody<CreateManagedURLResponse>>()
+		.response
+		.id
+		.id
+	};
+	let proxy = ManagedUrlType::ProxyDeployment {
+		deployment_id: f.deployment,
+		port: 80,
+	};
+	let by_path = create(f.domain, format!("/{path}"), proxy.clone()).await;
+	let by_path_elsewhere = create(other_domain, format!("/{path}"), proxy.clone()).await;
+	let by_target = create(
+		f.domain,
+		"/".to_string(),
+		ManagedUrlType::Redirect {
+			url: format!("https://{target}.example.com"),
+			permanent_redirect: false,
+			http_only: false,
+		},
+	)
+	.await;
+	create(f.domain, "/".to_string(), proxy).await;
+
+	for (q, domain_id, expected_ids) in [
+		(path.to_uppercase(), None, vec![by_path, by_path_elsewhere]),
+		(path.clone(), Some(other_domain), vec![by_path_elsewhere]),
+		(target.clone(), None, vec![by_target]),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListManagedURLRequest>::builder()
+					.path(ListManagedURLPath { workspace_id: f.ws })
+					.query(ListResourceQuery {
+						sort: None,
+						search: ManagedUrlSearchParams {
+							domain_id: domain_id
+								.map(|resource_id| ResourceSearcher { resource_id }),
+							..Default::default()
+						},
+						q: Some(q.clone()),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListManagedURLRequestHeaders {
+						authorization: f.user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!(
+			expected_ids.len().to_string(),
+			response.header("x-total-count"),
+			"q = {q}"
+		);
+		let body = response.json::<ApiSuccessResponseBody<ListManagedURLResponse>>();
+		assert_eq!(
+			expected_ids
+				.into_iter()
+				.collect::<std::collections::BTreeSet<_>>(),
+			body.response
+				.urls
+				.iter()
+				.map(|url| url.id)
+				.collect::<std::collections::BTreeSet<_>>(),
+			"q = {q}"
+		);
+	}
 }
 
 #[tokio::test]

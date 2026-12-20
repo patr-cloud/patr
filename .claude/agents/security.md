@@ -28,6 +28,7 @@ These are the surfaces to probe:
 - **SSRF.** Anything the server fetches on a user's behalf, such as external registries, domain verification, and the loki, mimir and openbao proxies.
 - **Injection:**
   - SQL built with string formatting;
+  - user input in a `LIKE`/`ILIKE` pattern that isn't escaped (`%`, `_` and `\` act as wildcards; see `contains_pattern`), or text that reaches Postgres without a check for NUL bytes;
   - shell commands built from user input, including in the CLI;
   - header injection;
   - regexes that can be made to backtrack.

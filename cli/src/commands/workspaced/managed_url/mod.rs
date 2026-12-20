@@ -390,6 +390,7 @@ async fn list_page(
 			})
 			.query(ListResourceQuery {
 				search,
+				q: None,
 				sort: Default::default(),
 				count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 				page,

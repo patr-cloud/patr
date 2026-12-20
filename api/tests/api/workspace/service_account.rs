@@ -523,6 +523,7 @@ async fn list_service_accounts_ordered_created_desc() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -572,6 +573,7 @@ async fn list_service_accounts_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -619,6 +621,7 @@ async fn list_service_accounts_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -701,6 +704,79 @@ async fn list_service_accounts_search_counts_only_matches() {
 					.query(ListResourceQuery {
 						sort: None,
 						search,
+						q: None,
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListServiceAccountsRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!("1", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListServiceAccountsResponse>>();
+		assert_eq!(1, body.response.service_accounts.len());
+		assert_eq!(expected_id, body.response.service_accounts[0].id);
+	}
+}
+
+/// `q` matches a service account by its name or by its description, and the
+/// total count only covers the matches.
+#[tokio::test]
+async fn list_service_accounts_q_matches_name_or_description() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let by_name = setup
+		.create_test_service_account(&user.access_token, workspace.id, vec![])
+		.await;
+	let description = random_name(12);
+	let by_description = setup
+		.make_web_dashboard_call(
+			ApiRequest::<CreateServiceAccountRequest>::builder()
+				.path(CreateServiceAccountPath {
+					workspace_id: workspace.id,
+				})
+				.headers(CreateServiceAccountRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(CreateServiceAccountRequest {
+					service_account: ServiceAccount {
+						name: random_name(8),
+						description: Some(format!("deploys {description} nightly")),
+					},
+					role_bindings: vec![],
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<CreateServiceAccountResponse>>()
+		.response
+		.id
+		.id;
+	setup
+		.create_test_service_account(&user.access_token, workspace.id, vec![])
+		.await;
+
+	for (q, expected_id) in [
+		(by_name.name.clone(), by_name.id),
+		(description.to_uppercase(), by_description),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListServiceAccountsRequest>::builder()
+					.path(ListServiceAccountsPath {
+						workspace_id: workspace.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(q),
 						count: 10,
 						page: 0,
 						additional_query: (),

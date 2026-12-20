@@ -21,6 +21,7 @@ pub async fn list_deploy_history(
 								image_digest: image_digest_filter,
 								created: created_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -73,16 +74,18 @@ pub async fn list_deploy_history(
 			deployment_id = $1 AND
 			($2::TEXT IS NULL OR image_digest = $2) AND
 			($3::TIMESTAMPTZ IS NULL OR created >= $3) AND
-			($4::TIMESTAMPTZ IS NULL OR created <= $4)
+			($4::TIMESTAMPTZ IS NULL OR created <= $4) AND
+			($5::TEXT IS NULL OR image_digest ILIKE $5)
 		ORDER BY
 			created DESC
-		LIMIT $5
-		OFFSET $6;
+		LIMIT $6
+		OFFSET $7;
 		"#,
 		deployment_id,
 		image_digest_filter,
 		created_filter.as_ref().map(|created_at| created_at.start()),
 		created_filter.as_ref().map(|created_at| created_at.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32
 	)

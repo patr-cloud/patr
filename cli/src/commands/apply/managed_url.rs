@@ -37,6 +37,7 @@ pub async fn apply(
 					name: Some(domain.clone()),
 					..Default::default()
 				},
+				q: None,
 				sort: Default::default(),
 				count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 				page: 0,
@@ -72,6 +73,7 @@ pub async fn apply(
 							name: Some(deployment.clone()),
 							..Default::default()
 						},
+						q: None,
 						sort: Default::default(),
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						page: 0,
@@ -175,6 +177,7 @@ pub async fn apply(
 					path: Some(path.clone()),
 					..Default::default()
 				},
+				q: None,
 				sort: Default::default(),
 				count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 				page: 0,

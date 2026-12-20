@@ -35,7 +35,7 @@ use models::{
 		SecretPermission,
 		WorkspacePermission,
 	},
-	utils::ListResourceQuery,
+	utils::{ListResourceQuery, Uuid},
 };
 
 use super::{mint_token_raw, probe_modify_roles};
@@ -996,6 +996,7 @@ async fn api_token_scoped_view_lists_only_listed_secret() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -1101,6 +1102,167 @@ async fn api_token_scoped_view_lists_only_listed_managed_url() {
 				.build(),
 		)
 		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListManagedURLResponse>>();
+	assert_eq!(1, body.response.urls.len());
+	assert_eq!(url1, body.response.urls[0].id);
+}
+
+/// Lists a workspace's deployments with `q`, as the given caller: through the
+/// dashboard for a web login, through the API host for an API token.
+async fn list_deployments_with_q(
+	setup: &TestSetup,
+	token: BearerToken,
+	workspace_id: Uuid,
+	q: &str,
+	via_dashboard: bool,
+) -> axum_test::TestResponse {
+	let request = ApiRequest::<ListDeploymentRequest>::builder()
+		.path(ListDeploymentPath { workspace_id })
+		.query(ListResourceQuery {
+			sort: None,
+			search: Default::default(),
+			q: Some(q.to_string()),
+			count: 10,
+			page: 0,
+			additional_query: (),
+		})
+		.headers(ListDeploymentRequestHeaders {
+			authorization: token,
+			user_agent: TEST_USER_AGENT,
+		})
+		.build();
+	if via_dashboard {
+		setup.make_web_dashboard_call(request).await
+	} else {
+		setup.make_api_call(request).await
+	}
+}
+
+/// A token scoped to one deployment still lists and counts only that
+/// deployment when `q` also matches a deployment it can't see.
+#[tokio::test]
+async fn api_token_scoped_view_q_lists_only_listed_deployment() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let deployment1 = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	// Every test deployment's name starts with `t`.
+	let q = "T";
+
+	let response =
+		list_deployments_with_q(&setup, user.access_token.clone(), workspace.id, q, true).await;
+	assert_eq!(
+		"2",
+		response.header("x-total-count"),
+		"q should match both deployments for the owner"
+	);
+
+	let view_perm = setup.get_permission_id(Permission::Deployment(DeploymentPermission::View));
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(
+				workspace.id,
+				WorkspacePermission::Member {
+					permissions: BTreeMap::from([(view_perm, BTreeSet::from([deployment1.id]))]),
+				},
+			)]),
+		)
+		.await;
+	let token_bearer = BearerToken::from_str(&api_token.token).unwrap();
+
+	let response = list_deployments_with_q(&setup, token_bearer, workspace.id, q, false).await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListDeploymentResponse>>();
+	assert_eq!(1, body.response.deployments.len());
+	assert_eq!(deployment1.id, body.response.deployments[0].id);
+}
+
+/// Lists a workspace's managed URLs with `q`, as the given caller: through the
+/// dashboard for a web login, through the API host for an API token.
+async fn list_managed_urls_with_q(
+	setup: &TestSetup,
+	token: BearerToken,
+	workspace_id: Uuid,
+	q: &str,
+	via_dashboard: bool,
+) -> axum_test::TestResponse {
+	let request = ApiRequest::<ListManagedURLRequest>::builder()
+		.path(ListManagedURLPath { workspace_id })
+		.query(ListResourceQuery {
+			sort: None,
+			search: Default::default(),
+			q: Some(q.to_string()),
+			count: 10,
+			page: 0,
+			additional_query: (),
+		})
+		.headers(ListManagedURLRequestHeaders {
+			authorization: token,
+			user_agent: TEST_USER_AGENT,
+		})
+		.build();
+	if via_dashboard {
+		setup.make_web_dashboard_call(request).await
+	} else {
+		setup.make_api_call(request).await
+	}
+}
+
+/// A token scoped to one managed URL still lists and counts only that managed
+/// URL when `q` also matches a managed URL it can't see.
+#[tokio::test]
+async fn api_token_scoped_view_q_lists_only_listed_managed_url() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let domain = setup
+		.create_test_domain(&user.access_token, workspace.id)
+		.await;
+	setup.mark_test_domain_verified(domain.id).await;
+	let url1 = setup
+		.create_test_managed_url(&user.access_token, workspace.id, domain.id)
+		.await;
+	setup
+		.create_test_managed_url(&user.access_token, workspace.id, domain.id)
+		.await;
+	// Every test managed URL redirects to `https://example.com`.
+	let q = "EXAMPLE.COM";
+
+	let response =
+		list_managed_urls_with_q(&setup, user.access_token.clone(), workspace.id, q, true).await;
+	assert_eq!(
+		"2",
+		response.header("x-total-count"),
+		"q should match both managed URLs for the owner"
+	);
+
+	let view_perm = setup.get_permission_id(Permission::ManagedURL(ManagedURLPermission::View));
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(
+				workspace.id,
+				WorkspacePermission::Member {
+					permissions: BTreeMap::from([(view_perm, BTreeSet::from([url1]))]),
+				},
+			)]),
+		)
+		.await;
+	let token_bearer = BearerToken::from_str(&api_token.token).unwrap();
+
+	let response = list_managed_urls_with_q(&setup, token_bearer, workspace.id, q, false).await;
 
 	assert_eq!("1", response.header("x-total-count"));
 	let body = response.json::<ApiSuccessResponseBody<ListManagedURLResponse>>();

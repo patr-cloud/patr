@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT image_digest, created, COUNT(*) OVER() AS \"total_count!\" FROM deployment_deploy_history WHERE deployment_id = $1 AND ($2::TEXT IS NULL OR image_digest = $2) AND ($3::TIMESTAMPTZ IS NULL OR created >= $3) AND ($4::TIMESTAMPTZ IS NULL OR created <= $4) ORDER BY created DESC LIMIT $5 OFFSET $6;",
+  "query": "SELECT image_digest, created, COUNT(*) OVER() AS \"total_count!\" FROM deployment_deploy_history WHERE deployment_id = $1 AND ($2::TEXT IS NULL OR image_digest = $2) AND ($3::TIMESTAMPTZ IS NULL OR created >= $3) AND ($4::TIMESTAMPTZ IS NULL OR created <= $4) AND ($5::TEXT IS NULL OR image_digest ILIKE $5) ORDER BY created DESC LIMIT $6 OFFSET $7;",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,7 @@
         "Text",
         "Timestamptz",
         "Timestamptz",
+        "Text",
         "Int8",
         "Int8"
       ]
@@ -48,5 +49,5 @@
       null
     ]
   },
-  "hash": "8b766e3464591129cf7bb619a415b6a0b01a27c5651b6199b60e2b4cbc7dfa1c"
+  "hash": "1d1ef441f4f99ecf59c7b9df09a2409b02c189d2eaab50805c5d4c90c7fec521"
 }

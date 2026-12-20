@@ -145,6 +145,7 @@ async fn list_secrets_returns_workspace_secrets() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -194,6 +195,7 @@ async fn list_secrets_excludes_other_workspaces() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -241,6 +243,7 @@ async fn list_secrets_filters_by_name() {
 						name: Some(wanted.name.to_lowercase()),
 						..Default::default()
 					},
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -263,6 +266,50 @@ async fn list_secrets_filters_by_name() {
 		"a name filter should match case-insensitively and exclude {}",
 		other.name
 	);
+}
+
+/// `q` matches a secret by name, and the total count only covers the matches.
+#[tokio::test]
+async fn list_secrets_q_counts_only_matches() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let wanted = setup
+		.create_test_secret(&user.access_token, workspace.id)
+		.await;
+	setup
+		.create_test_secret(&user.access_token, workspace.id)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListSecretsForWorkspaceRequest>::builder()
+				.path(ListSecretsForWorkspacePath {
+					workspace_id: workspace.id,
+				})
+				.headers(ListSecretsForWorkspaceRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q: Some(wanted.name.to_lowercase()),
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let secrets = response
+		.json::<ApiSuccessResponseBody<ListSecretsForWorkspaceResponse>>()
+		.response
+		.secrets;
+	assert_eq!(1, secrets.len());
+	assert_eq!(wanted.id, secrets[0].id);
 }
 
 /// A runner lists secrets with its own token during its full resync, to catch
@@ -292,6 +339,7 @@ async fn list_secrets_works_with_runner_token() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -333,6 +381,7 @@ async fn list_secrets_page_out_of_bounds() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 100,
 						page,
 						additional_query: (),
@@ -747,6 +796,7 @@ pub async fn list_secret_deployments(
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count,
 					page,
 					additional_query: (),
@@ -826,6 +876,60 @@ async fn list_secret_deployments_returns_deployments_and_variables() {
 			DeploymentStatus::Observed(ObservedDeploymentStatus::Stopped)),
 		"each deployment should carry its status"
 	);
+}
+
+/// `q` matches a secret's deployments by name, and the total count only
+/// covers the matches.
+#[tokio::test]
+async fn list_secret_deployments_q_counts_only_matches() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let secret = setup
+		.create_test_secret(&user.access_token, workspace.id)
+		.await;
+	let first = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	let second = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	use_secret_as(&setup, workspace.id, first.id, secret.id, "API_KEY").await;
+	use_secret_as(&setup, workspace.id, second.id, secret.id, "API_KEY").await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListSecretDeploymentsRequest>::builder()
+				.path(ListSecretDeploymentsPath {
+					workspace_id: workspace.id,
+					secret_id: secret.id,
+				})
+				.headers(ListSecretDeploymentsRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q: Some(first.name.to_uppercase()),
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let deployments = response
+		.json::<ApiSuccessResponseBody<ListSecretDeploymentsResponse>>()
+		.response
+		.deployments;
+	assert_eq!(1, deployments.len());
+	assert_eq!(first.id, deployments[0].id);
 }
 
 /// The primary key is `(deployment_id, name)`, so one deployment can use a
