@@ -62,25 +62,19 @@ pub async fn execute(
 	command: RunnerCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use RunnerActionCommand::*;
 	match command {
 		RunnerCommand::RunnerAction(Setup(args)) => setup::execute(args, global_args, state).await,
 		RunnerCommand::RunnerAction(List(args)) | RunnerCommand::ListRunners(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
+			args.run(global_args, state).await
 		}
-		RunnerCommand::RunnerAction(Run(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		RunnerCommand::RunnerAction(Run(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Service(cmd)) => {
 			service::execute(cmd, global_args, state).await
 		}
-		RunnerCommand::RunnerAction(Current(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		RunnerCommand::RunnerAction(Deployments(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		RunnerCommand::RunnerAction(Current(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Deployments(args)) => args.run(global_args, state).await,
 	}
 }
 

@@ -12,7 +12,10 @@ use crate::setup;
 
 /// Run `patr deployment start` with the runner lookup answered by
 /// `runner_info`, and assert it sent `starts` start requests.
-async fn start(runner_info: ResponseTemplate, starts: u64) -> Result<CommandOutput, AppError> {
+async fn start(
+	runner_info: ResponseTemplate,
+	starts: u64,
+) -> Result<Output<serde_json::Value>, AppError> {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 

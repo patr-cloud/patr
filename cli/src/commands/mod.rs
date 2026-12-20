@@ -50,24 +50,6 @@ pub struct GlobalArgs {
 		global = true,
 	)]
 	pub output: OutputType,
-	/// The token used to authenticate with the API, instead of the login
-	/// credentials
-	#[arg(
-		short = 't',
-		long = "token",
-		env = "PATR_TOKEN",
-		hide_env_values = true
-	)]
-	pub token: Option<String>,
-	/// The workspace to use for the command. If not specified, the current
-	/// workspace will be used.
-	#[arg(
-		short = 'w',
-		long = "workspace",
-		value_name = "WORKSPACE-ID-OR-NAME",
-		env = "PATR_WORKSPACE"
-	)]
-	pub workspace: Option<String>,
 }
 
 /// A list of all the commands that can be called on the CLI.
@@ -101,16 +83,14 @@ pub async fn execute(
 	command: GlobalCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		GlobalCommand::Login(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Logout(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Info(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Apply(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Upgrade(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Uninstall(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		GlobalCommand::Login(args) => args.run(global_args, state).await,
+		GlobalCommand::Logout(args) => args.run(global_args, state).await,
+		GlobalCommand::Info(args) => args.run(global_args, state).await,
+		GlobalCommand::Apply(args) => args.run(global_args, state).await,
+		GlobalCommand::Upgrade(args) => args.run(global_args, state).await,
+		GlobalCommand::Uninstall(args) => args.run(global_args, state).await,
 		GlobalCommand::Workspaced(commands) => {
 			workspaced::execute(commands, global_args, state).await
 		}

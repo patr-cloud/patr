@@ -35,15 +35,11 @@ pub async fn execute(
 	command: ServiceCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		ServiceCommand::Install(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ServiceCommand::Uninstall(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ServiceCommand::Status(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		ServiceCommand::Install(args) => args.run(global_args, state).await,
+		ServiceCommand::Uninstall(args) => args.run(global_args, state).await,
+		ServiceCommand::Status(args) => args.run(global_args, state).await,
 	}
 }
 

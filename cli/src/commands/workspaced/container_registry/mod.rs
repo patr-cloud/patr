@@ -93,38 +93,26 @@ pub async fn execute(
 	command: ContainerRegistryCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use RegistryActionCommand::*;
 
 	match command {
 		ContainerRegistryCommand::RegistryAction(Create(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
+			args.run(global_args, state).await
 		}
 		ContainerRegistryCommand::RegistryAction(List(args)) |
-		ContainerRegistryCommand::ListRegistries(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ContainerRegistryCommand::RegistryAction(Tags(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		ContainerRegistryCommand::ListRegistries(args) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Tags(args)) => args.run(global_args, state).await,
 		ContainerRegistryCommand::RegistryAction(Delete(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
+			args.run(global_args, state).await
 		}
 		ContainerRegistryCommand::RegistryAction(Image(command)) => {
 			image::execute(command, global_args, state).await
 		}
-		ContainerRegistryCommand::RegistryAction(Url(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ContainerRegistryCommand::RegistryAction(Login(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ContainerRegistryCommand::RegistryAction(Push(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		ContainerRegistryCommand::RegistryAction(Build(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		ContainerRegistryCommand::RegistryAction(Url(args)) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Login(args)) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Push(args)) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Build(args)) => args.run(global_args, state).await,
 	}
 }
 

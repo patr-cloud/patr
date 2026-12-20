@@ -217,7 +217,7 @@ impl Command for Upgrade {
 				Action::Reinstall => format!("reinstall available: {current} (channel {target})"),
 			};
 			// `--check` is expected to exit non-zero when an update is available so
-			// callers can script against it. The current CommandOutput contract
+			// callers can script against it. The current `Output` contract
 			// only gives us Ok→0 / Err→1, so "update available" under --check
 			// maps to exit 0 with a message — good enough for humans, not yet
 			// right for scripts. TODO: add an exit-code hint to AppError.

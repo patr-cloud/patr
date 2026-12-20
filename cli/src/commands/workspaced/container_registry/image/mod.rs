@@ -27,10 +27,10 @@ pub async fn execute(
 	command: ImageCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		ImageCommand::List(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		ImageCommand::Delete(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		ImageCommand::List(args) => args.run(global_args, state).await,
+		ImageCommand::Delete(args) => args.run(global_args, state).await,
 	}
 }
 

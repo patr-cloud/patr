@@ -5,17 +5,95 @@ The `patr` CLI — talks to the Patr API and manages on-host runners (systemd-in
 ## Layout
 
 - `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner}/`.
-- `utils/` — anything reused across ≥2 commands, re-exported through `prelude.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point), `authenticator.rs`, `ext_trait.rs`. Single-use helpers stay co-located with their command.
+- `command.rs` — the `Command` trait, `Output<J>` and `NoJson`. `context/` — `LocalContext`, `AuthContext`, `WorkspaceContext`. `tui/` — the form, one prompt per input kind, and `Searchable`. The derive is `macros/src/command.rs`.
+- `utils/` — anything reused across ≥2 commands, re-exported through the `prelude` in `lib.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point). Single-use helpers stay co-located with their command.
 
 ## Command anatomy
 
-Every command module has a `pub struct Args` (deriving `clap::Args`; empty if none) and `pub(super) async fn execute(args, global_args, state) -> Result<CommandOutput, AppError>`, plus an entry in the parent `mod.rs`'s `Subcommand` enum + dispatcher. Subcommands are `#[command(rename_all = "kebab-case")]`; add aliases liberally (`alias = "ls"`). Commands with no `Args` drop that parameter; runner subcommands that don't touch the API drop `global_args`/`state` — don't pad signatures.
+One struct per command, holding its inputs, with `#[derive(Command)]` and an `impl Command`:
 
-## Output — `CommandOutput`, never `json!`
+```rust
+/// Delete a deployment
+#[derive(Command)]
+pub struct DeleteDeployment {
+	/// The deployment to delete
+	#[tui(search = Deployment, positional)]
+	pub deployment: Uuid,
+	/// Skip the confirmation
+	#[tui(flag, short = 'y')]
+	pub yes: Confirmation,
+}
 
-`execute` returns a `CommandOutput` built via `TypedBuilder` with a `.text(...)` (shown in default `OutputType::Text`, via `comfy_table` for tables) and a `.json(...)` (for `-o json` / `-o pretty-json`).
+impl Command for DeleteDeployment {
+	type Context = WorkspaceContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
 
-**Do not use `serde_json::json!`.** For JSON output, define a small local `#[derive(Serialize)]` struct (or reuse an API response type) and call `.to_json_value()` (from the `ToJsonValue` prelude trait) — a named struct is the schema; `json!` drifts. Nothing to return → `ApiSuccessResponseBody::empty().to_json_value()`.
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self { deployment: deployment_id, yes } = self;
+		…
+	}
+}
+```
+
+- The derive generates `<Name>Args` (the `clap::Args`, with the context's flags flattened in), `<Name>Inputs` (one `Input<T>` per field) and `<Name>Args::run(global_args, state)`. Wire a command by re-exporting `<Name>Args` from the parent `mod.rs`, adding it to that `Subcommand` enum, and adding an arm `args.run(global_args, state).await` to its dispatcher. Every dispatcher returns `Result<Output<serde_json::Value>, AppError>`. Subcommand enums are `#[command(rename_all = "kebab-case")]`.
+- `type Context` says what the command runs with, and adds its flags **after the subcommand** (`patr deployments -w acme`, not `patr -w acme deployments`). `LocalContext` adds none: it has the saved `state`, the output type and `interactable()`. `AuthContext` adds `--token`/`PATR_TOKEN` and has `actor.token()`, falling back to the saved login (`NotLoggedIn` without one). `WorkspaceContext` adds `-w/--workspace`/`PATR_WORKSPACE` (ID or name) on top and has `workspace_id`; without `-w` it's the saved workspace, unless `--token` was given, and a service-account token needs the ID. Each derefs to the one before it. The only root flag is `-o/--output-type`, a clap global.
+- `execute(self, ctx)` destructures `self` on the first line of its body (`let Self { .. } = self;`), never in the parameter list.
+- `prepare(inputs, ctx)` is optional. It runs after the flags are parsed and before the form opens, to set inputs from other inputs or to fail early (`inputs.x.get()`, `.fill(value)` which a given flag wins over, `.set(value)`).
+- `run` goes: refuse an unsupported output type → build the context → turn flags into inputs (resolving `search` names) → `prepare` → form → `execute`.
+- `runner setup` without `new`/`reconnect` is the one hand-written dispatcher: it asks which, then runs that command.
+
+### Inputs — `#[tui(<kind>, <modifiers>)]`
+
+Every field has exactly one `#[tui(…)]`. Its name is the flag (`min_scale` → `--min-scale`), and the first paragraph of its doc comment is both the `--help` text and its label on the form. The struct's doc comment is the form's title.
+
+| Kind | Field type | Notes |
+| --- | --- | --- |
+| `text` | `String` | |
+| `number` | any `FromStr + Display` number | `validate = path` to a `fn(&T) -> Result<(), AppError>` |
+| `secret` | `String` | never shown; `hide_env_values` is set for it |
+| `flag` | `bool`, `Option<bool>`, `Confirmation` | `bool` is `--x`; `Option<bool>`, or a `bool` with a `default`, also gets `--no-x`, and with an `env` takes `--x=false` too; a `Confirmation` has no row on the form |
+| `select` | a `clap::ValueEnum` | |
+| `file` | `PathBuf` | completes paths |
+| `search = Type` | `<Type as Searchable>::Id` | given by name or ID, picked from a list on the form; `scope = field` narrows it by an earlier, required field |
+| `map` | `BTreeMap<K, V>` | repeatable `KEY=VALUE`; `separator = ':'` changes the `=`; never required |
+
+Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "…"`, `default = <expr>`, plus `scope`, `validate` and `separator` on the kinds above. A positional takes no `short`, `alias` or `env`, and a `flag` can't be one.
+
+- **Required comes from the type.** A field that isn't `Option<T>`, `bool` or a map is required; `Option<T>` is optional. A `default` fills a required field unless the flag is given, so it never comes up as missing.
+- **The positional is the thing the command is about, whether it exists yet or not** (`secret create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag.
+- **A scope is a flag**, never a second positional: `registry image delete -r repo <digest>`.
+- **Env vars are always declared explicitly, with their full name** (`env = "PATR_DEPLOYMENT_IMAGE"`), and never on a positional. Nothing derives one from the field name.
+- **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`).
+
+### `#[command(…)]` on the struct
+
+- `submit = "Create deployment"` — the text of the form's submit row (default `Submit`).
+- `validate = path` — a `fn(&Self) -> Result<(), AppError>` run once every input is set. An `InvalidInput` from it is shown on the form instead of ending the command.
+- `form = false` — no form and no `--interactive`; a missing required input is `MissingInput` even on a terminal. For commands with nothing worth a form: no inputs, or only switches and optional values.
+
+### When it prompts
+
+`ctx.interactable()` is the one test: stdin and stderr are a terminal, and either `--interactive` was given or the output is text and `CI` isn't set. Never check `is_terminal()` yourself.
+
+- Every required input given → no prompt. `--interactive` opens the form anyway, and is an error without a terminal.
+- Some missing and not interactable → `MissingInput`, naming each missing flag.
+- Exactly one missing → that input is asked for on its own, without the form.
+- More than one missing → the form opens.
+
+So every command works entirely from flags. A prompt a command writes itself must hold to the same rule: check `ctx.interactable()`, and propagate the `inquire` error with `?` (it becomes `AppError::Prompt`).
+
+- **Confirmations:** a `Confirmation` field (`#[tui(flag, short = 'y')] pub yes: Confirmation`) with `ctx.confirm("…?", &yes)?`. Given → goes ahead. Not interactable → `ConfirmationRequired` naming the flag. Declined → `Aborted`. Every destructive command has one.
+- **Optional yes/no:** `ctx.ask("…?", default)?` returns `default` when it can't prompt.
+
+### `Searchable`
+
+Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIND`, `Context`, `Id`, `Scope` (`()` unless something narrows it, like an image's repository), `page(ctx, scope, query, page)` and `name()`; `label()` when the list needs more than the name. Input that parses as the `Id` is used as is; a name has to match exactly one (`NotFound`, or `InvalidInput` when several do). The impls live in the resource's own `mod.rs` under `commands/` (`deployment`, `runner`, `container_registry`, `container_registry/image`, `workspace`). Outside the derive, call `crate::tui::resolve::<T>(ctx, &scope, given)`.
+
+## Output — `Output<J>`, never `json!`
+
+`execute` returns `Output { text, json }`: `text` is printed to stdout for the default `OutputType::Text` (`comfy_table` for tables), `json` for `-o json` / `-o pretty-json`.
+
+**Do not use `serde_json::json!`.** `json` is a typed value: a small local `#[derive(Serialize)]` struct, or an API response type — a named struct is the schema; `json!` drifts. Nothing to return → `ApiSuccessResponseBody::empty()`. A command with no JSON at all returns `Output<NoJson>`, and `-o json` on it is refused before it runs.
 
 ## State
 
@@ -23,7 +101,7 @@ Every command module has a `pub struct Args` (deriving `clap::Args`; empty if no
 
 ## Errors
 
-Single `AppError` enum (`error.rs`), returned from every `execute`. Network errors convert via `From<ReqwestError>`, API errors via `From<ApiErrorResponse>`. `main` serializes errors through the requested `OutputType` — **don't print errors yourself, just return them.** Don't prepend "Error:" (callers add it). `AppError::RunnerError(String)` is the catch-all for shelled-out lifecycle failures (systemd, extraction, binary swap).
+Single `AppError` enum (`error.rs`), returned from every `execute`. Network errors convert via `From<ReqwestError>`, API errors via `From<ApiErrorResponse>`, a cancelled or impossible prompt via `From<InquireError>`. `main` serializes errors through the requested `OutputType` and exits non-zero — **don't print errors yourself, just return them.** Don't prepend "Error:" (callers add it). The framework raises `MissingInput`, `ConfirmationRequired`, `Aborted`, `Prompt`, `NotFound`, `NotLoggedIn`, `NoWorkspace` and `InvalidInput`; for a bad value use `InvalidInput(…).for_flag("--flag")`. `AppError::RunnerError(String)` is the catch-all for shelled-out lifecycle failures (systemd, extraction, binary swap).
 
 ## API client
 
@@ -31,10 +109,10 @@ Single `AppError` enum (`error.rs`), returned from every `execute`. Network erro
 
 ## TTY / systemd / self-lifecycle
 
-- Prompts use `inquire`, wrapped with `.expect_tty("…")` (`TtyExpectable`) so non-TTY stdin exits cleanly instead of panicking. Destructive commands also check `stdin().is_terminal()` and hint `-y`.
+- Prompts are `inquire`, through the framework wherever it has one (see "When it prompts"). The Docker settings in `runner setup` are still hand-written prompts with no flags, so they fail with `AppError::Prompt` without a terminal.
 - Runner `service {install,uninstall,status}` share `run_systemctl` (strict; `sudo` when non-root) and `sudo_spawn_error`. `uninstall`'s `stop`/`disable` are deliberately lenient (not-running shouldn't fail); `daemon-reload` + unit removal stay strict. Always check `/run/systemd/system` exists first.
 - `upgrade`/`uninstall` are gated off when built `--features package-managed` (Homebrew/distro builds) — the CLI refuses to touch its own install, no path-sniffing.
-- Flags that take a secret also read an env var, with `hide_env_values = true` so `--help` doesn't print it (`--token`/`PATR_TOKEN`, `--runner-token`/`PATR_RUNNER_TOKEN`). Files holding a token are opened with `.mode(0o600)` and also `set_permissions(0o600)`, since `mode` only applies when the file is created.
+- Flags that take a secret also read an env var, and `--help` never prints its value: the `secret` kind sets `hide_env_values` (`--token`/`PATR_TOKEN`, `--runner-token`/`PATR_RUNNER_TOKEN`). Files holding a token are opened with `.mode(0o600)` and also `set_permissions(0o600)`, since `mode` only applies when the file is created.
 - `runner setup {new,reconnect}` writes `utils::runner_config_path()`, with the runner's SQLite beside it as `.db`. `new` needs a login. `reconnect` uses `--runner-token` if given (asked for when logged out); otherwise it regenerates the token (confirm, or `-y`). Reconnecting the runner already configured only swaps `apiToken`. Replacing another runner's config needs `-f` and a confirmation (or `-y`), because the new runner reconciles the old one's deployments, volumes included, off the host. Both ask every question before the call that creates or regenerates, so an aborted prompt changes nothing.
 - `runner current`, `runner deployments` (without `--runner`) and `reconnect --runner-token` call the API with the runner's own `patr_rn_…` token, which only reaches endpoints whose `client_type` lists `Runner`, within the runner's fixed permissions. A new call from them needs `Runner` added in `models`. `login` refuses a `patr_rn_` token before any request.
 

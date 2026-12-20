@@ -69,10 +69,9 @@ test.describe('runner > detail [UI]', () => {
 			await infoTab(page).click();
 			await expect(neverConnectedCallout(page)).toBeVisible({ timeout: 10_000 });
 			await expect(
-				page.getByText(
-					`patr runner setup reconnect ${runner.id} -w ${user.workspaceId}`,
-					{ exact: true },
-				),
+				page.getByText(`patr runner setup reconnect ${runner.id} -w ${user.workspaceId}`, {
+					exact: true,
+				}),
 			).toBeVisible();
 			// The owner can regenerate, so the callout says where the token comes from.
 			await expect(page.getByText(/use Regenerate Token above/)).toBeVisible();

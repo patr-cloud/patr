@@ -79,11 +79,10 @@ impl Command for ReconnectRunnerSetup {
 		let workspace_id = match &user {
 			Some(user) => user.workspace_id,
 			None => {
-				let workspace = workspace.unwrap_or_else(|| {
-					Text::new("Workspace ID:")
-						.prompt()
-						.expect_tty("Failed to read workspace ID")
-				});
+				let workspace = match workspace {
+					Some(workspace) => workspace,
+					None => Text::new("Workspace ID:").prompt()?,
+				};
 				workspace.parse::<Uuid>().map_err(|_| {
 					AppError::ParseError(format!(
 						"`{workspace}` isn't a workspace ID. Without logging in, the workspace must be given by ID."
@@ -149,14 +148,11 @@ impl Command for ReconnectRunnerSetup {
 					.unwrap_or(0);
 				let selected = Select::new("Select the runner to reconnect:", names)
 					.with_starting_cursor(starting_cursor)
-					.raw_prompt()
-					.expect_tty("Failed to read runner selection");
+					.raw_prompt()?;
 				runners[selected.index].id
 			}
 			(None, None) => {
-				let runner = Text::new("Runner ID:")
-					.prompt()
-					.expect_tty("Failed to read runner ID");
+				let runner = Text::new("Runner ID:").prompt()?;
 				runner
 					.parse::<Uuid>()
 					.map_err(|_| AppError::ParseError(format!("`{runner}` isn't a runner ID")))?
@@ -182,16 +178,16 @@ impl Command for ReconnectRunnerSetup {
 		let runner_token = match (runner_token, &user) {
 			(None, Some(_)) => None,
 			(runner_token, _) => {
-				let runner_token = runner_token.unwrap_or_else(|| {
-					Password::new("Runner token:")
+				let runner_token = match runner_token {
+					Some(runner_token) => runner_token,
+					None => Password::new("Runner token:")
 						.with_display_mode(PasswordDisplayMode::Masked)
 						.with_help_message(
 							"Shown once when the runner is created or its token is regenerated",
 						)
 						.without_confirmation()
-						.prompt()
-						.expect_tty("Failed to read runner token")
-				});
+						.prompt()?,
+				};
 				if !runner_token.starts_with("patr_rn_") {
 					return Err(AppError::ParseError(
 						"That isn't a runner token. A runner's token starts with `patr_rn_`."

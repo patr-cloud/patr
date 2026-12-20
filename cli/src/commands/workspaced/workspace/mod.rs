@@ -4,6 +4,7 @@ use models::api::{user::*, workspace::Workspace};
 pub use self::{
 	create::CreateWorkspaceArgs,
 	list::ListWorkspacesArgs,
+	rename::RenameWorkspaceArgs,
 	switch::SwitchWorkspaceArgs,
 };
 use crate::prelude::*;
@@ -45,7 +46,7 @@ pub enum WorkspaceActionCommand {
 	#[command(alias = "ls")]
 	List(ListWorkspacesArgs),
 	/// The command to rename a workspace
-	Rename(rename::Args),
+	Rename(RenameWorkspaceArgs),
 }
 
 /// The utility command to switch between workspace contexts
@@ -61,23 +62,17 @@ pub async fn execute(
 	command: WorkspaceCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use WorkspaceActionCommand::*;
 
 	match command {
-		WorkspaceCommand::WorkspaceAction(Create(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		WorkspaceCommand::WorkspaceAction(Create(args)) => args.run(global_args, state).await,
 		WorkspaceCommand::WorkspaceAction(Switch(args)) |
-		WorkspaceCommand::Context(ContextCommand::Switch(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		WorkspaceCommand::Context(ContextCommand::Switch(args)) => args.run(global_args, state).await,
 		WorkspaceCommand::WorkspaceAction(List(args)) | WorkspaceCommand::ListWorkspaces(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
+			args.run(global_args, state).await
 		}
-		WorkspaceCommand::WorkspaceAction(Rename(args)) => {
-			rename::execute(global_args, args, state).await
-		}
+		WorkspaceCommand::WorkspaceAction(Rename(args)) => args.run(global_args, state).await,
 	}
 }
 

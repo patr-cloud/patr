@@ -12,7 +12,10 @@ use crate::setup;
 
 /// Run `patr deployment stop` with the runner lookup answered by
 /// `runner_info`, and assert it sent `stops` stop requests.
-async fn stop(runner_info: ResponseTemplate, stops: u64) -> Result<CommandOutput, AppError> {
+async fn stop(
+	runner_info: ResponseTemplate,
+	stops: u64,
+) -> Result<Output<serde_json::Value>, AppError> {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 

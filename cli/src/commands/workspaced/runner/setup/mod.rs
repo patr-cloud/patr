@@ -57,44 +57,46 @@ pub async fn execute(
 	args: Args,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	let action = args.action.unwrap_or_else(|| {
-		const NEW: &str = "New runner";
-		const RECONNECT: &str = "Reconnect as an existing runner";
+) -> Result<Output<serde_json::Value>, AppError> {
+	let action = match args.action {
+		Some(action) => action,
+		None => {
+			const NEW: &str = "New runner";
+			const RECONNECT: &str = "Reconnect as an existing runner";
 
-		let selection = Select::new("What would you like to set up?", vec![NEW, RECONNECT])
-			.prompt()
-			.expect_tty("Failed to read setup action");
-		if selection == NEW {
-			SetupAction::New(NewRunnerSetupArgs {
-				name: None,
-				config: None,
-				force: false,
-				yes: false,
-				interactive: false,
-				context_flags: WorkspaceFlags {
-					auth: AuthFlags {
-						token: std::env::var("PATR_TOKEN").ok(),
+			let selection =
+				Select::new("What would you like to set up?", vec![NEW, RECONNECT]).prompt()?;
+			if selection == NEW {
+				SetupAction::New(NewRunnerSetupArgs {
+					name: None,
+					config: None,
+					force: false,
+					yes: false,
+					interactive: false,
+					context_flags: WorkspaceFlags {
+						auth: AuthFlags {
+							token: std::env::var("PATR_TOKEN").ok(),
+						},
+						workspace: std::env::var("PATR_WORKSPACE").ok(),
 					},
+				})
+			} else {
+				SetupAction::Reconnect(ReconnectRunnerSetupArgs {
+					runner: None,
+					runner_token: std::env::var("PATR_RUNNER_TOKEN").ok(),
 					workspace: std::env::var("PATR_WORKSPACE").ok(),
-				},
-			})
-		} else {
-			SetupAction::Reconnect(ReconnectRunnerSetupArgs {
-				runner: None,
-				runner_token: std::env::var("PATR_RUNNER_TOKEN").ok(),
-				workspace: std::env::var("PATR_WORKSPACE").ok(),
-				config: None,
-				force: false,
-				yes: false,
-				context_flags: NoFlags {},
-			})
+					config: None,
+					force: false,
+					yes: false,
+					context_flags: NoFlags {},
+				})
+			}
 		}
-	});
+	};
 
 	match action {
-		SetupAction::New(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		SetupAction::Reconnect(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		SetupAction::New(args) => args.run(global_args, state).await,
+		SetupAction::Reconnect(args) => args.run(global_args, state).await,
 	}
 }
 
@@ -172,28 +174,24 @@ fn prompt_settings(config_path: &Path) -> Result<(DatabaseConfig, DockerSettings
 	let docker_swarm_listen_addr = Text::new("Docker Swarm listen address:")
 		.with_default("127.0.0.1:2377")
 		.with_help_message("The address Docker Swarm will listen on for cluster management")
-		.prompt()
-		.expect_tty("Failed to read swarm address");
+		.prompt()?;
 
 	let ingress_http_listen_port = CustomType::<u16>::new("HTTP ingress port:")
 		.with_default(80)
 		.with_help_message("The port the ingress will use for HTTP traffic")
-		.prompt()
-		.expect_tty("Failed to read HTTP port");
+		.prompt()?;
 
 	let ingress_https_listen_port = CustomType::<u16>::new("HTTPS ingress port:")
 		.with_default(443)
 		.with_help_message("The port the ingress will use for HTTPS traffic")
-		.prompt()
-		.expect_tty("Failed to read HTTPS port");
+		.prompt()?;
 
 	let exposure_selection = Select::new(
 		"How will deployments be reachable?",
 		vec!["Private (tunnel via Patr)", "Public IP", "Public DNS"],
 	)
 	.with_help_message("How your deployments will be reachable from the internet")
-	.prompt()
-	.expect_tty("Failed to read exposure type");
+	.prompt()?;
 
 	let runner_exposure_type = if exposure_selection.starts_with("Private") {
 		RunnerExposureType::Private
@@ -219,8 +217,7 @@ fn prompt_settings(config_path: &Path) -> Result<(DatabaseConfig, DockerSettings
 				.collect(),
 		)
 		.with_help_message("Detected IPs from this machine's network interfaces. Select one or more, or choose 'Enter manually'")
-		.prompt()
-		.expect_tty("Failed to read IP selection");
+		.prompt()?;
 
 		let mut ip_addresses = ip_selections
 			.iter()
@@ -234,8 +231,7 @@ fn prompt_settings(config_path: &Path) -> Result<(DatabaseConfig, DockerSettings
 		if ip_selections.iter().any(|s| s == ENTER_MANUALLY) {
 			let ip_input = Text::new("Additional public IP address(es):")
 				.with_help_message("Enter additional public IP address(es), comma-separated")
-				.prompt()
-				.expect_tty("Failed to read IP addresses");
+				.prompt()?;
 
 			let manual_ips: Vec<IpAddr> = ip_input
 				.split(',')
@@ -260,8 +256,7 @@ fn prompt_settings(config_path: &Path) -> Result<(DatabaseConfig, DockerSettings
 			.with_help_message(
 				"The public DNS name that points to this machine (e.g. runner.example.com)",
 			)
-			.prompt()
-			.expect_tty("Failed to read DNS name");
+			.prompt()?;
 		RunnerExposureType::PublicDNS { dns_name }
 	};
 

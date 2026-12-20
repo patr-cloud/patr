@@ -1,17 +1,10 @@
-/// The module that contains the authentication logic for the CLI
-mod authenticator;
 /// The client used to make requests to the Patr API
 mod client;
-/// The module that contains the extension traits that are used to extend
-/// functionalities to help make it easier to work with the CLI code
-mod ext_trait;
-/// A reusable search-and-select prompt widget for async search-based selection
-pub mod search_and_select;
 /// The storage module, used to store data between CLI sessions such as the
 /// user's API token or access token + refresh token
 mod storage;
 
-pub use self::{authenticator::*, client::*, ext_trait::*, search_and_select::*, storage::*};
+pub use self::{client::*, storage::*};
 
 /// Constants used in the CLI
 pub mod constants {

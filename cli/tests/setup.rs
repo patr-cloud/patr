@@ -102,7 +102,7 @@ pub fn config_file(contents: &str) -> NamedTempFile {
 }
 
 /// Run `patr <argv>` against the stub API.
-pub async fn run(state: AppState, argv: &[&str]) -> Result<CommandOutput, AppError> {
+pub async fn run(state: AppState, argv: &[&str]) -> Result<Output<serde_json::Value>, AppError> {
 	use clap::Parser;
 
 	let AppArgs { args, command } =

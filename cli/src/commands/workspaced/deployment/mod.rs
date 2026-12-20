@@ -59,26 +59,16 @@ pub async fn execute(
 	command: DeploymentCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use DeploymentActionCommand::*;
 
 	match command {
 		DeploymentCommand::DeploymentAction(List(args)) |
-		DeploymentCommand::ListDeployments(args) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		DeploymentCommand::DeploymentAction(Create(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		DeploymentCommand::DeploymentAction(Start(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		DeploymentCommand::DeploymentAction(Stop(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
-		DeploymentCommand::DeploymentAction(Delete(args)) => {
-			args.run(global_args, state).await.map(CommandOutput::from)
-		}
+		DeploymentCommand::ListDeployments(args) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Create(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Start(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Stop(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Delete(args)) => args.run(global_args, state).await,
 	}
 }
 

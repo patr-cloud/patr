@@ -1,12 +1,8 @@
-#![feature(exitcode_exit_method)]
-
 //! A CLI tool for interacting and managing your Patr resources.
 //!
 //! The binary (`patr`) is a thin wrapper around this library — everything lives
 //! here so the integration tests in `tests/` can drive commands directly.
 
-/// All items related to running the CLI goes here
-pub mod app;
 /// What a command is, and how one is run.
 pub mod command;
 /// All the commands, arguments and the functionalities for it.
@@ -27,23 +23,11 @@ pub mod prelude {
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 
 	pub use crate::{
-		app::{CommandOutput, OutputType},
-		command::{Command, CommandResult, NoJson, Output},
+		command::{Command, CommandResult, NoJson, Output, OutputType},
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
 		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
 		error::{AppError, MissingFlag},
 		tui::{Inputs, Page, Searchable},
-		utils::{
-			AppState,
-			AuthState,
-			Channel,
-			SearchAndSelect,
-			ToJsonValue,
-			TtyExpectable,
-			WorkspacedArgs,
-			clear_screen,
-			constants,
-			make_request,
-		},
+		utils::{AppState, AuthState, Channel, ToJsonValue, clear_screen, constants, make_request},
 	};
 }
