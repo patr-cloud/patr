@@ -1,19 +1,17 @@
-use std::{
-	collections::BTreeSet,
-	io::IsTerminal,
-	iter,
-	net::IpAddr,
-	path::{Path, PathBuf},
-};
+use std::{collections::BTreeSet, iter, net::IpAddr, path::Path};
 
 use clap::{Args as ClapArgs, Subcommand};
 use common::prelude::{DatabaseConfig, RunnerSettings};
 use docker::prelude::DockerSettings;
-use inquire::{Confirm, CustomType, MultiSelect, Select, Text};
+use inquire::{CustomType, MultiSelect, Select, Text};
 use models::api::workspace::runner::*;
 use serde::Serialize;
 
-use crate::prelude::*;
+pub use self::{new::NewRunnerSetupArgs, reconnect::ReconnectRunnerSetupArgs};
+use crate::{
+	context::{AuthFlags, NoFlags, WorkspaceFlags},
+	prelude::*,
+};
 
 /// Create a new runner and set this host up to run it
 mod new;
@@ -27,12 +25,6 @@ pub struct Args {
 	/// not given.
 	#[command(subcommand)]
 	pub action: Option<SetupAction>,
-	/// Path to write the config file to (defaults to the standard location)
-	#[arg(short = 'c', long = "config", global = true)]
-	pub config: Option<PathBuf>,
-	/// Replace an existing config that belongs to a different runner
-	#[arg(short = 'f', long = "force", global = true)]
-	pub force: bool,
 }
 
 /// Whether `patr runner setup` creates a runner or reconnects to one.
@@ -40,23 +32,23 @@ pub struct Args {
 #[command(rename_all = "kebab-case")]
 pub enum SetupAction {
 	/// Create a new runner in the workspace and set this host up to run it
-	New(new::Args),
+	New(NewRunnerSetupArgs),
 	/// Set this host up to run an existing runner
-	Reconnect(reconnect::Args),
+	Reconnect(ReconnectRunnerSetupArgs),
 }
 
 /// JSON output of `patr runner setup`. Never includes the runner's token.
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SetupOutput {
+pub struct SetupOutput {
 	/// Path the config file was written to.
-	config_path: String,
+	pub config_path: String,
 	/// The workspace the runner belongs to.
-	workspace_id: Uuid,
+	pub workspace_id: Uuid,
 	/// The runner this host is set up to run.
-	runner_id: Uuid,
+	pub runner_id: Uuid,
 	/// The runner's name.
-	name: String,
+	pub name: String,
 }
 
 /// Sets this host up to run a runner, new or existing, by writing the config
@@ -66,8 +58,6 @@ pub async fn execute(
 	global_args: GlobalArgs,
 	state: AppState,
 ) -> Result<CommandOutput, AppError> {
-	let config_path = args.config.unwrap_or_else(crate::utils::runner_config_path);
-
 	let action = args.action.unwrap_or_else(|| {
 		const NEW: &str = "New runner";
 		const RECONNECT: &str = "Reconnect as an existing runner";
@@ -76,26 +66,35 @@ pub async fn execute(
 			.prompt()
 			.expect_tty("Failed to read setup action");
 		if selection == NEW {
-			SetupAction::New(new::Args {
+			SetupAction::New(NewRunnerSetupArgs {
 				name: None,
+				config: None,
+				force: false,
 				yes: false,
+				interactive: false,
+				context_flags: WorkspaceFlags {
+					auth: AuthFlags {
+						token: std::env::var("PATR_TOKEN").ok(),
+					},
+					workspace: std::env::var("PATR_WORKSPACE").ok(),
+				},
 			})
 		} else {
-			SetupAction::Reconnect(reconnect::Args {
-				runner_id: None,
+			SetupAction::Reconnect(ReconnectRunnerSetupArgs {
+				runner: None,
 				runner_token: std::env::var("PATR_RUNNER_TOKEN").ok(),
+				workspace: std::env::var("PATR_WORKSPACE").ok(),
+				config: None,
+				force: false,
 				yes: false,
+				context_flags: NoFlags {},
 			})
 		}
 	});
 
 	match action {
-		SetupAction::New(new_args) => {
-			new::execute(new_args, config_path, args.force, global_args, state).await
-		}
-		SetupAction::Reconnect(reconnect_args) => {
-			reconnect::execute(reconnect_args, config_path, args.force, global_args, state).await
-		}
+		SetupAction::New(args) => args.run(global_args, state).await.map(CommandOutput::from),
+		SetupAction::Reconnect(args) => args.run(global_args, state).await.map(CommandOutput::from),
 	}
 }
 
@@ -156,30 +155,16 @@ async fn another_runners_config(config_path: &Path, user_token: Option<&BearerTo
 }
 
 /// Warns that the new runner takes over this host and removes what the runner
-/// it replaces deployed here, then asks to go ahead unless `yes`. Runs once
-/// `--force` lets setup replace another runner's config.
-fn confirm_takeover(yes: bool) -> Result<(), AppError> {
+/// it replaces deployed here, then asks to go ahead unless `yes` was given.
+/// Runs once `--force` lets setup replace another runner's config.
+fn confirm_takeover(ctx: &LocalContext, yes: &Confirmation) -> Result<(), AppError> {
 	eprintln!(
 		"This replaces the runner configured on this host. Once the new runner starts, it takes \
 		 over this host and removes everything the previous runner deployed here, including \
 		 their volumes."
 	);
-	if yes {
-		return Ok(());
-	}
-	if !std::io::stdin().is_terminal() {
-		return Err(AppError::RunnerError(
-			"Running in non-TTY mode. Pass `-y` to confirm.".to_string(),
-		));
-	}
-	let confirmed = Confirm::new("Continue?")
-		.with_default(false)
-		.prompt()
-		.expect_tty("Failed to read replace confirmation");
-	if !confirmed {
-		return Err(AppError::RunnerError("Aborted.".to_string()));
-	}
-	Ok(())
+
+	ctx.confirm("Continue?", yes)
 }
 
 /// Asks the Docker questions for a fresh runner config.

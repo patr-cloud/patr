@@ -42,8 +42,7 @@ impl Command for Login {
 		if token.starts_with("patr_rn_") {
 			return Err(AppError::ParseError(
 				"That's a runner token, which can't log in. To set a runner up with it, run `patr \
-				 runner setup reconnect -w <workspace-id> --runner-id <runner-id> --runner-token \
-				 <token>`."
+				 runner setup reconnect <runner-id> -w <workspace-id> --runner-token <token>`."
 					.to_string(),
 			));
 		}

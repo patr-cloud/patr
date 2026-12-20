@@ -6,162 +6,132 @@ use std::{
 	str::FromStr,
 };
 
-use clap::Args as ClapArgs;
 use common::prelude::{RunnerSettings, RunningEnvironment};
-use inquire::{Select, Text};
-use models::api::{user::*, workspace::runner::*};
+use models::api::workspace::runner::*;
 
 use super::{SetupOutput, another_runners_config, confirm_takeover, prompt_settings};
 use crate::prelude::*;
 
-/// Args for `patr runner setup new`.
-#[derive(Debug, Clone, ClapArgs)]
-pub struct Args {
-	/// The name of the new runner. Asks if not given.
-	#[arg(short = 'n', long = "name")]
-	pub name: Option<String>,
+/// Create a new runner in the workspace and set this host up to run it
+#[derive(Command)]
+pub struct NewRunnerSetup {
+	/// The name of the new runner
+	#[tui(text, positional)]
+	pub name: String,
+	/// Path to write the config file to (defaults to the standard location)
+	#[tui(file, short = 'c')]
+	pub config: Option<PathBuf>,
+	/// Replace an existing config that belongs to a different runner
+	#[tui(flag, short = 'f')]
+	pub force: bool,
 	/// Replace another runner's config, with `--force`, without asking
-	#[arg(short = 'y', long = "yes")]
-	pub yes: bool,
+	#[tui(flag, short = 'y')]
+	pub yes: Confirmation,
 }
 
-/// Creates a runner in the workspace and sets this host up to run it.
-pub(super) async fn execute(
-	args: Args,
-	config_path: PathBuf,
-	force: bool,
-	global_args: GlobalArgs,
-	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	let AuthState::LoggedIn {
-		token: user_token,
-		current_workspace,
-	} = state.auth
-	else {
-		return Err(AppError::NotLoggedIn);
-	};
-	if config_path.exists() {
-		if !force {
-			return Err(another_runners_config(&config_path, Some(&user_token)).await);
+impl Command for NewRunnerSetup {
+	type Context = WorkspaceContext;
+	type Output = Output<SetupOutput>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		let config_path = inputs
+			.config
+			.get()
+			.cloned()
+			.unwrap_or_else(crate::utils::runner_config_path);
+
+		if config_path.exists() && inputs.force.get() != Some(&true) {
+			return Err(another_runners_config(&config_path, Some(ctx.actor.token())).await);
 		}
-		confirm_takeover(args.yes)?;
+
+		Ok(())
 	}
 
-	let workspaces = make_request(
-		ApiRequest::<ListUserWorkspacesRequest>::builder()
-			.headers(ListUserWorkspacesRequestHeaders {
-				authorization: user_token.clone(),
-				user_agent: constants::USER_AGENT,
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			name,
+			config,
+			force,
+			yes,
+		} = self;
+
+		let config_path = config.unwrap_or_else(crate::utils::runner_config_path);
+
+		if config_path.exists() {
+			if !force {
+				return Err(another_runners_config(&config_path, Some(ctx.actor.token())).await);
+			}
+			confirm_takeover(ctx, &yes)?;
+		}
+
+		// Ask everything before creating the runner, so an aborted prompt doesn't
+		// leave an unused runner behind.
+		let (database, data) = prompt_settings(&config_path)?;
+
+		let CreateRunnerResponse { id, token } = make_request(
+			ApiRequest::<CreateRunnerRequest>::builder()
+				.path(CreateRunnerPath {
+					workspace_id: ctx.workspace_id,
+				})
+				.headers(CreateRunnerRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.body(CreateRunnerRequest { name: name.clone() })
+				.build(),
+		)
+		.await?
+		.body;
+
+		let config = RunnerSettings {
+			workspace_id: ctx.workspace_id,
+			runner_id: id.id,
+			api_token: BearerToken::from_str(&token)?,
+			user_agent: constants::USER_AGENT,
+			environment: if cfg!(debug_assertions) {
+				RunningEnvironment::Development
+			} else {
+				RunningEnvironment::Production
+			},
+			database,
+			data,
+		};
+
+		let json = serde_json::to_string_pretty(&config)
+			.map_err(|e| AppError::ParseError(format!("Failed to serialize config: {e}")))?;
+
+		if let Some(parent) = config_path.parent() {
+			std::fs::create_dir_all(parent).map_err(|e| {
+				AppError::ParseError(format!("Failed to create config directory: {e}"))
+			})?;
+		}
+
+		// The config holds the runner's token, so only its owner can read it.
+		OpenOptions::new()
+			.write(true)
+			.create(true)
+			.truncate(true)
+			.mode(0o600)
+			.open(&config_path)
+			.and_then(|mut file| {
+				file.set_permissions(Permissions::from_mode(0o600))?;
+				file.write_all(json.as_bytes())
 			})
-			.build(),
-	)
-	.await?
-	.body
-	.workspaces;
+			.map_err(|e| AppError::ParseError(format!("Failed to write config file: {e}")))?;
 
-	let workspace_id = if let Some(workspace) = global_args.workspace {
-		workspaces
-			.into_iter()
-			.find(|w| w.id.to_string() == workspace || w.name == workspace)
-			.map(|w| w.id)
-			.ok_or_else(|| {
-				AppError::ParseError(format!("No workspace found with ID or name: `{workspace}`"))
-			})?
-	} else if workspaces.len() == 1 {
-		workspaces.into_iter().next().unwrap().id
-	} else {
-		let names = workspaces
-			.iter()
-			.map(|w| w.name.clone())
-			.collect::<Vec<String>>();
-		let starting_cursor = current_workspace
-			.and_then(|id| workspaces.iter().position(|w| w.id == id))
-			.unwrap_or(0);
-		let selected = Select::new("Select the workspace the runner belongs to:", names)
-			.with_starting_cursor(starting_cursor)
-			.prompt()
-			.expect_tty("Failed to read workspace selection");
-		workspaces
-			.into_iter()
-			.find(|w| w.name == selected)
-			.expect("selected name came from the workspace list")
-			.id
-	};
-
-	let name = args.name.unwrap_or_else(|| {
-		Text::new("Runner name:")
-			.prompt()
-			.expect_tty("Failed to read runner name")
-	});
-
-	// Ask everything before creating the runner, so an aborted prompt doesn't
-	// leave an unused runner behind.
-	let (database, data) = prompt_settings(&config_path)?;
-
-	let CreateRunnerResponse { id, token } = make_request(
-		ApiRequest::<CreateRunnerRequest>::builder()
-			.path(CreateRunnerPath { workspace_id })
-			.headers(CreateRunnerRequestHeaders {
-				authorization: user_token,
-				user_agent: constants::USER_AGENT,
-			})
-			.body(CreateRunnerRequest { name: name.clone() })
-			.build(),
-	)
-	.await?
-	.body;
-
-	let config = RunnerSettings {
-		workspace_id,
-		runner_id: id.id,
-		api_token: BearerToken::from_str(&token)?,
-		user_agent: constants::USER_AGENT,
-		environment: if cfg!(debug_assertions) {
-			RunningEnvironment::Development
-		} else {
-			RunningEnvironment::Production
-		},
-		database,
-		data,
-	};
-
-	let json = serde_json::to_string_pretty(&config)
-		.map_err(|e| AppError::ParseError(format!("Failed to serialize config: {e}")))?;
-
-	if let Some(parent) = config_path.parent() {
-		std::fs::create_dir_all(parent)
-			.map_err(|e| AppError::ParseError(format!("Failed to create config directory: {e}")))?;
-	}
-
-	// The config holds the runner's token, so only its owner can read it.
-	OpenOptions::new()
-		.write(true)
-		.create(true)
-		.truncate(true)
-		.mode(0o600)
-		.open(&config_path)
-		.and_then(|mut file| {
-			file.set_permissions(Permissions::from_mode(0o600))?;
-			file.write_all(json.as_bytes())
-		})
-		.map_err(|e| AppError::ParseError(format!("Failed to write config file: {e}")))?;
-
-	CommandOutput::builder()
-		.text(format!(
-			"Runner `{name}` is set up. Config written to {}.\n\
-			 Run it with `patr runner run`, or install it as a service with \
-			 `patr runner service install`.",
-			config_path.display()
-		))
-		.json(
-			SetupOutput {
+		Ok(Output {
+			text: format!(
+				"Runner `{name}` is set up. Config written to {}.\n\
+				 Run it with `patr runner run`, or install it as a service with \
+				 `patr runner service install`.",
+				config_path.display()
+			),
+			json: SetupOutput {
 				config_path: config_path.display().to_string(),
-				workspace_id,
+				workspace_id: ctx.workspace_id,
 				runner_id: id.id,
 				name,
-			}
-			.to_json_value(),
-		)
-		.build()
-		.into_result()
+			},
+		})
+	}
 }
