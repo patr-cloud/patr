@@ -2,14 +2,17 @@ use crossterm::{
 	cursor::MoveToPreviousLine,
 	terminal::{Clear, ClearType},
 };
-use inquire::{Select, Text};
+use inquire::{InquireError, Select, Text};
 
+use super::Input;
 use crate::prelude::*;
 
 /// The row of a picker that asks what to search for
 const SEARCH: &str = "🔍 Search...";
 /// The row of a picker that loads the next page
 const LOAD_MORE: &str = "Load more...";
+/// The row of a picker that goes back to the form it was opened from
+const BACK: &str = "Back";
 
 /// Finds what a name or ID given on the command line points at. An ID is
 /// taken as it is, and a name has to match exactly one in `scope`.
@@ -62,13 +65,16 @@ where
 	}
 }
 
-/// Asks for one in `scope` to be picked from a list, which loads a page at a
-/// time and can be searched
+/// Asks for one in `scope` to be picked for an input, from a list which
+/// loads a page at a time and can be searched. It says whether one was
+/// picked: with `back`, the list can be left without picking.
 pub async fn search<T>(
 	ctx: &T::Context,
 	scope: &T::Scope,
 	description: &str,
-) -> Result<T::Id, AppError>
+	input: &mut Input<T::Id>,
+	back: bool,
+) -> Result<bool, AppError>
 where
 	T: Searchable,
 {
@@ -98,6 +104,9 @@ where
 		if more {
 			options.push(LOAD_MORE.to_string());
 		}
+		if back {
+			options.push(BACK.to_string());
+		}
 
 		let no_match = format!("No {} matches `{query}`", T::KIND);
 		let mut select = Select::new(description, options)
@@ -107,10 +116,16 @@ where
 			select = select.with_help_message(&no_match);
 		}
 
-		let index = select.raw_prompt()?.index;
+		let index = match select.raw_prompt() {
+			Err(InquireError::OperationCanceled) if back => return Ok(false),
+			choice => choice?.index,
+		};
 
 		if (1..=items.len()).contains(&index) {
-			return Ok(items.swap_remove(index - 1).0);
+			let (id, item) = items.swap_remove(index - 1);
+			input.set_labelled(id, item.label());
+
+			return Ok(true);
 		}
 
 		erase_line();
@@ -123,8 +138,10 @@ where
 			erase_line();
 			items.clear();
 			page = 0;
-		} else {
+		} else if more && index == items.len() + 1 {
 			page += 1;
+		} else {
+			return Ok(false);
 		}
 	}
 }

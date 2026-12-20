@@ -2,6 +2,7 @@ use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, format_ident, quote};
 use syn::{
+	Attribute,
 	Data,
 	DataStruct,
 	DeriveInput,
@@ -44,10 +45,16 @@ struct Input {
 	args: TokenStream2,
 	/// The names of those fields
 	arg_names: Vec<Ident>,
-	/// Records the input as missing if it is required and wasn't given
-	check: TokenStream2,
-	/// Turns what was parsed into the value of the field
-	fill: TokenStream2,
+	/// The field it adds to the inputs struct
+	field: TokenStream2,
+	/// Turns what was parsed into the input of the field
+	given: TokenStream2,
+	/// Its row on the form, if it has one
+	row: Option<TokenStream2>,
+	/// Opens the prompt of its row, and says whether it was answered
+	edit: Option<TokenStream2>,
+	/// Takes the value of the field out of its input
+	finish: TokenStream2,
 	/// The field whose value scopes the lookup of this one
 	scope: Option<Ident>,
 }
@@ -88,25 +95,7 @@ impl Parse for Input {
 			.iter()
 			.filter(|attr| attr.path().is_ident("doc"))
 			.collect::<Vec<_>>();
-		let description = docs
-			.iter()
-			.filter_map(|attr| {
-				let Meta::NameValue(MetaNameValue {
-					value: Expr::Lit(ExprLit {
-						lit: Lit::Str(line),
-						..
-					}),
-					..
-				}) = &attr.meta
-				else {
-					return None;
-				};
-
-				Some(line.value().trim().to_string())
-			})
-			.take_while(|line| !line.is_empty())
-			.collect::<Vec<_>>()
-			.join(" ");
+		let description = description(&field.attrs);
 
 		let name = ident.to_string().trim_start_matches("r#").to_string();
 		let long = name.replace('_', "-");
@@ -127,145 +116,120 @@ impl Parse for Input {
 			)
 		};
 
-		match kind {
-			Kind::Text => {
-				let Some(inner) = option_inner(&field.ty) else {
-					let ty = &field.ty;
+		let ty = &field.ty;
+		let inner = option_inner(ty).unwrap_or(ty);
 
-					return Ok(Input {
-						args: quote! {
-							#(#docs)*
-							#[arg(#arg)]
-							pub #ident: Option<#ty>,
-						},
-						arg_names: vec![ident.clone()],
-						check: quote! {
-							if #ident.is_none() {
-								__missing.push(crate::error::MissingFlag {
-									flag: #flag.to_string(),
-									description: #description.to_string(),
-								});
+		let (args, arg_names, given, edit) = match kind {
+			Kind::Text => (
+				quote! {
+					#(#docs)*
+					#[arg(#arg)]
+					pub #ident: Option<#inner>,
+				},
+				vec![ident.clone()],
+				quote!(#ident),
+				Some(quote!(crate::tui::text(#description, &mut inputs.#ident)?)),
+			),
+			Kind::Search(target) => {
+				let (given, edit) = match &scope {
+					Some(scope) => (
+						quote! {
+							match (#ident, #scope.get()) {
+								(
+									::core::option::Option::Some(value),
+									::core::option::Option::Some(scope),
+								) => ::core::option::Option::Some(
+									crate::tui::resolve::<#target>(&__ctx, scope, &value)
+										.await
+										.map_err(|error| error.for_flag(#flag))?,
+								),
+								_ => ::core::option::Option::None,
 							}
 						},
-						fill: quote! {
-							let #ident = match #ident {
-								::core::option::Option::Some(value) => value,
-								::core::option::Option::None => {
-									crate::tui::text(#description)?
+						quote! {
+							match inputs.#scope.get() {
+								::core::option::Option::Some(scope) => {
+									crate::tui::search::<#target>(
+										ctx,
+										scope,
+										#description,
+										&mut inputs.#ident,
+										back,
+									)
+									.await?
 								}
-							};
+								::core::option::Option::None => false,
+							}
 						},
-						scope: None,
-					});
+					),
+					None => (
+						quote! {
+							match #ident {
+								::core::option::Option::Some(value) => ::core::option::Option::Some(
+									crate::tui::resolve::<#target>(&__ctx, &(), &value)
+										.await
+										.map_err(|error| error.for_flag(#flag))?,
+								),
+								::core::option::Option::None => ::core::option::Option::None,
+							}
+						},
+						quote! {
+							crate::tui::search::<#target>(
+								ctx,
+								&(),
+								#description,
+								&mut inputs.#ident,
+								back,
+							)
+							.await?
+						},
+					),
 				};
 
-				Ok(Input {
-					args: quote! {
-						#(#docs)*
-						#[arg(#arg)]
-						pub #ident: Option<#inner>,
-					},
-					arg_names: vec![ident.clone()],
-					check: quote!(),
-					fill: quote!(),
-					scope: None,
-				})
-			}
-			Kind::Search(target) => {
-				let scope_value = scope
-					.as_ref()
-					.map(|scope| quote!(&#scope))
-					.unwrap_or_else(|| quote!(&()));
-
-				if option_inner(&field.ty).is_none() {
-					return Ok(Input {
-						args: quote! {
-							#(#docs)*
-							#[arg(#arg)]
-							pub #ident: Option<String>,
-						},
-						arg_names: vec![ident.clone()],
-						check: quote! {
-							if #ident.is_none() {
-								__missing.push(crate::error::MissingFlag {
-									flag: #flag.to_string(),
-									description: #description.to_string(),
-								});
-							}
-						},
-						fill: quote! {
-							let #ident = match #ident {
-								::core::option::Option::Some(value) => {
-									crate::tui::resolve::<#target>(&__ctx, #scope_value, &value)
-										.await
-										.map_err(|error| error.for_flag(#flag))?
-								}
-								::core::option::Option::None => {
-									crate::tui::search::<#target>(&__ctx, #scope_value, #description)
-										.await?
-								}
-							};
-						},
-						scope,
-					});
-				}
-
-				Ok(Input {
-					args: quote! {
+				(
+					quote! {
 						#(#docs)*
 						#[arg(#arg)]
 						pub #ident: Option<String>,
 					},
-					arg_names: vec![ident.clone()],
-					check: quote!(),
-					fill: quote! {
-						let #ident = match #ident {
-							::core::option::Option::Some(value) => ::core::option::Option::Some(
-								crate::tui::resolve::<#target>(&__ctx, #scope_value, &value)
-									.await
-									.map_err(|error| error.for_flag(#flag))?,
-							),
-							::core::option::Option::None => ::core::option::Option::None,
-						};
-					},
-					scope,
-				})
+					vec![ident.clone()],
+					given,
+					Some(edit),
+				)
 			}
-			Kind::Flag if is_bool(&field.ty) => Ok(Input {
-				args: quote! {
+			Kind::Flag if is_bool(ty) => (
+				quote! {
 					#(#docs)*
 					#[arg(#arg)]
 					pub #ident: bool,
 				},
-				arg_names: vec![ident.clone()],
-				check: quote!(),
-				fill: quote!(),
-				scope: None,
-			}),
-			Kind::Flag if is_confirmation(&field.ty) => Ok(Input {
-				args: quote! {
+				vec![ident.clone()],
+				quote!(#ident.then_some(true)),
+				Some(quote!(crate::tui::flag(#description, &mut inputs.#ident)?)),
+			),
+			Kind::Flag if is_confirmation(ty) => (
+				quote! {
 					#(#docs)*
 					#[arg(#arg)]
 					pub #ident: bool,
 				},
-				arg_names: vec![ident.clone()],
-				check: quote!(),
-				fill: quote! {
-					let #ident = crate::context::Confirmation {
+				vec![ident.clone()],
+				quote! {
+					::core::option::Option::Some(crate::context::Confirmation {
 						given: #ident,
 						flag: #confirmation_flag,
-					};
+					})
 				},
-				scope: None,
-			}),
-			Kind::Flag if option_inner(&field.ty).is_some_and(is_bool) => {
+				None,
+			),
+			Kind::Flag if option_inner(ty).is_some_and(is_bool) => {
 				let negated = format_ident!("no_{name}");
 				let negated_name = negated.to_string();
 				let negated_long = format!("no-{long}");
 				let negated_doc = format!(" The opposite of `--{long}`");
 
-				Ok(Input {
-					args: quote! {
+				(
+					quote! {
 						#(#docs)*
 						#[arg(#arg, overrides_with = #negated_name)]
 						pub #ident: bool,
@@ -273,25 +237,82 @@ impl Parse for Input {
 						#[arg(long = #negated_long, overrides_with = #name)]
 						pub #negated: bool,
 					},
-					arg_names: vec![ident.clone(), negated.clone()],
-					check: quote!(),
-					fill: quote! {
-						let #ident = if #ident {
+					vec![ident.clone(), negated.clone()],
+					quote! {
+						if #ident {
 							::core::option::Option::Some(true)
 						} else if #negated {
 							::core::option::Option::Some(false)
 						} else {
 							::core::option::Option::None
-						};
+						}
 					},
-					scope: None,
-				})
+					Some(quote!(crate::tui::flag(#description, &mut inputs.#ident)?)),
+				)
 			}
-			Kind::Flag => Err(Error::new(
-				field.ty.span(),
-				"a `flag` is a `bool`, an `Option<bool>` or a `Confirmation`",
-			)),
-		}
+			Kind::Flag => {
+				return Err(Error::new(
+					ty.span(),
+					"a `flag` is a `bool`, an `Option<bool>` or a `Confirmation`",
+				));
+			}
+		};
+
+		let required = option_inner(ty).is_none() && !is_bool(ty);
+
+		let row = edit.is_some().then(|| {
+			let value = if is_bool(ty) {
+				quote! {
+					::core::option::Option::Some(
+						inputs.#ident.get().copied().unwrap_or_default().to_string(),
+					)
+				}
+			} else {
+				quote!(inputs.#ident.shown())
+			};
+			let needs = scope
+				.as_ref()
+				.map(|scope| {
+					let scope_name = scope.to_string().replace('_', " ");
+
+					quote!(inputs.#scope.get().is_none().then_some(#scope_name))
+				})
+				.unwrap_or_else(|| quote!(::core::option::Option::None));
+
+			quote! {
+				crate::tui::Row {
+					flag: #flag,
+					description: #description,
+					value: #value,
+					required: #required,
+					needs: #needs,
+				}
+			}
+		});
+
+		let finish = if is_bool(ty) {
+			quote!(__inputs.#ident.into_value().unwrap_or_default())
+		} else if required {
+			quote!(__inputs.#ident.require(#flag, #description)?)
+		} else {
+			quote!(__inputs.#ident.into_value())
+		};
+
+		Ok(Input {
+			args,
+			arg_names,
+			field: quote! {
+				#(#docs)*
+				pub #ident: crate::tui::Input<#inner>,
+			},
+			given: quote! {
+				let #ident = crate::tui::Input::new(#given);
+			},
+			row,
+			edit,
+			finish,
+			scope,
+		})
 	}
 }
 
@@ -470,9 +491,19 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		));
 	};
 
+	let mut submit = None;
 	for attr in attrs.iter().filter(|attr| attr.path().is_ident("command")) {
-		attr.parse_nested_meta(|meta| Err(meta.error("unknown `command` attribute")))?;
+		attr.parse_nested_meta(|meta| {
+			if meta.path.is_ident("submit") {
+				submit = Some(meta.value()?.parse::<LitStr>()?.value());
+				return Ok(());
+			}
+
+			Err(meta.error("unknown `command` attribute"))
+		})?;
 	}
+	let submit = submit.unwrap_or_else(|| "Submit".to_string());
+	let title = description(&attrs);
 
 	let context = quote!(<#ident as crate::command::Command>::Context);
 
@@ -511,22 +542,98 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		}
 	}
 
+	let edits = fields
+		.named
+		.iter()
+		.zip(&inputs)
+		.filter_map(|(field, input)| Some((field, input.edit.as_ref()?)))
+		.enumerate()
+		.map(|(index, (field, edit))| {
+			let scoped = fields
+				.named
+				.iter()
+				.zip(&inputs)
+				.filter(|(_, input)| input.scope.is_some() && input.scope == field.ident)
+				.map(|(field, _)| &field.ident)
+				.collect::<Vec<_>>();
+
+			if scoped.is_empty() {
+				return quote! {
+					#index => {
+						#edit;
+					}
+				};
+			}
+
+			quote! {
+				#index => {
+					if #edit {
+						#(inputs.#scoped.clear();)*
+					}
+				}
+			}
+		})
+		.collect::<Vec<_>>();
+
 	let args_ident = format_ident!("{ident}Args");
 	let args_doc = format!(" The flags of [`{ident}`]");
+	let inputs_ident = format_ident!("{ident}Inputs");
+	let inputs_doc = format!(" The inputs of [`{ident}`] while they are being filled in");
 	let arg_fields = inputs.iter().map(|input| &input.args);
 	let arg_names = inputs.iter().flat_map(|input| &input.arg_names);
-	let checks = inputs.iter().map(|input| &input.check);
-	let fills = inputs.iter().map(|input| &input.fill);
-	let field_names = fields.named.iter().map(|field| &field.ident);
+	let input_fields = inputs.iter().map(|input| &input.field);
+	let givens = inputs.iter().map(|input| &input.given);
+	let rows = inputs.iter().filter_map(|input| input.row.as_ref());
+	let finishes = inputs.iter().map(|input| &input.finish);
+	let field_names = fields
+		.named
+		.iter()
+		.map(|field| &field.ident)
+		.collect::<Vec<_>>();
 
 	Ok(quote! {
 		#[doc = #args_doc]
 		#[derive(Debug, Clone, ::clap::Args)]
 		#vis struct #args_ident {
 			#(#arg_fields)*
+			#[doc = " Open the form to set the inputs, even when they are all provided"]
+			#[arg(long = "interactive")]
+			pub interactive: bool,
 			#[doc = " The flags of the command's context"]
 			#[command(flatten)]
 			pub context_flags: <#context as crate::context::Context>::Flags,
+		}
+
+		#[doc = #inputs_doc]
+		#vis struct #inputs_ident {
+			#(#input_fields)*
+		}
+
+		impl crate::tui::Form for #ident {
+			type Inputs = #inputs_ident;
+
+			const TITLE: &'static str = #title;
+			const SUBMIT: &'static str = #submit;
+
+			#[allow(unused_variables)]
+			fn rows(inputs: &Self::Inputs) -> ::std::vec::Vec<crate::tui::Row> {
+				::std::vec![#(#rows,)*]
+			}
+
+			#[allow(unused_variables)]
+			async fn edit(
+				inputs: &mut Self::Inputs,
+				ctx: &#context,
+				index: usize,
+				back: bool,
+			) -> ::core::result::Result<(), crate::error::AppError> {
+				match index {
+					#(#edits)*
+					_ => {}
+				}
+
+				::core::result::Result::Ok(())
+			}
 		}
 
 		impl #args_ident {
@@ -539,7 +646,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				crate::command::Output<::serde_json::Value>,
 				crate::error::AppError,
 			> {
-				let Self { #(#arg_names,)* context_flags } = self;
+				let Self { #(#arg_names,)* interactive, context_flags } = self;
 
 				<<#ident as crate::command::Command>::Output as crate::command::CommandResult>::supports(
 					global_args.output,
@@ -547,23 +654,17 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				let __ctx = <#context as crate::context::Context>::build(
 					context_flags,
-					crate::context::LocalContext::new(state, global_args.output),
+					crate::context::LocalContext::new(state, global_args.output, interactive)?,
 				)
 				.await?;
 
-				#[allow(unused_mut)]
-				let mut __missing = ::std::vec::Vec::new();
-				#(#checks)*
-				if !__missing.is_empty() && !__ctx.interactable() {
-					return ::core::result::Result::Err(crate::error::AppError::MissingInput {
-						flags: __missing,
-					});
-				}
+				#(#givens)*
+				let mut __inputs = #inputs_ident { #(#field_names,)* };
 
-				#(#fills)*
+				crate::tui::form::<#ident>(&mut __inputs, &__ctx, &__ctx).await?;
 
 				let __output = crate::command::Command::execute(
-					#ident { #(#field_names,)* },
+					#ident { #(#field_names: #finishes,)* },
 					&__ctx,
 				)
 				.await?;
@@ -572,6 +673,30 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			}
 		}
 	})
+}
+
+/// The first paragraph of a doc comment, on one line
+fn description(attrs: &[Attribute]) -> String {
+	attrs
+		.iter()
+		.filter(|attr| attr.path().is_ident("doc"))
+		.filter_map(|attr| {
+			let Meta::NameValue(MetaNameValue {
+				value: Expr::Lit(ExprLit {
+					lit: Lit::Str(line),
+					..
+				}),
+				..
+			}) = &attr.meta
+			else {
+				return None;
+			};
+
+			Some(line.value().trim().to_string())
+		})
+		.take_while(|line| !line.is_empty())
+		.collect::<Vec<_>>()
+		.join(" ")
 }
 
 /// The `T` of an `Option<T>`

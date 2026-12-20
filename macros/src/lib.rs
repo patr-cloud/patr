@@ -216,10 +216,14 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// unless its type is an `Option` or a `bool`.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
-/// It is given by name or ID, and picked from a list when it's required and
-/// wasn't given. `scope = <field>` names the required field declared before it
-/// whose value is the `Scope` of `X`, such as the repository of an image.
-/// Inputs are resolved in the order they are declared.
+/// It is given by name or ID, or picked from a list on the form. `scope =
+/// <field>` names the required field declared before it whose value is the
+/// `Scope` of `X`, such as the repository of an image. Inputs are resolved in
+/// the order they are declared.
+///
+/// When a required input wasn't given, or `--interactive` was, the inputs are
+/// set on a form with a row per input. `#[command(submit = "…")]` on the
+/// struct is the text of the row that submits it.
 ///
 /// ## Example usage:
 /// ```rust,ignore
@@ -233,8 +237,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// ```
 ///
 /// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
-/// every input optional. Its `run` builds the context, asks for the required
-/// inputs that weren't given, and executes the command.
+/// every input optional, and a struct `CreateWorkspaceInputs` that holds them
+/// while they are filled in. The `run` of the args builds the context, opens
+/// the form if it has to, and executes the command.
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
 	command::parse(input)
