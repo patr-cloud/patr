@@ -2,6 +2,7 @@ use clap::{Args, Parser, Subcommand};
 
 use self::workspaced::WorkspacedCommand;
 pub use self::{
+	apply::ApplyArgs,
 	info::InfoArgs,
 	login::LoginArgs,
 	logout::LogoutArgs,
@@ -83,7 +84,7 @@ pub enum GlobalCommand {
 	Info(InfoArgs),
 	/// Apply a configuration file to the current workspace.
 	#[command(name = "apply")]
-	Apply(apply::Args),
+	Apply(ApplyArgs),
 	/// Upgrade the Patr CLI in place.
 	#[command(alias = "update", alias = "self-update")]
 	Upgrade(UpgradeArgs),
@@ -105,7 +106,7 @@ pub async fn execute(
 		GlobalCommand::Login(args) => args.run(global_args, state).await.map(CommandOutput::from),
 		GlobalCommand::Logout(args) => args.run(global_args, state).await.map(CommandOutput::from),
 		GlobalCommand::Info(args) => args.run(global_args, state).await.map(CommandOutput::from),
-		GlobalCommand::Apply(args) => apply::execute(args, global_args, state).await,
+		GlobalCommand::Apply(args) => args.run(global_args, state).await.map(CommandOutput::from),
 		GlobalCommand::Upgrade(args) => args.run(global_args, state).await.map(CommandOutput::from),
 		GlobalCommand::Uninstall(args) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
