@@ -1,7 +1,12 @@
 use clap::Subcommand;
 use models::api::workspace::runner::*;
 
-pub use self::{deployments::ListRunnerDeploymentsArgs, list::ListRunnersArgs};
+pub use self::{
+	current::CurrentRunnerArgs,
+	deployments::ListRunnerDeploymentsArgs,
+	list::ListRunnersArgs,
+	run::RunRunnerArgs,
+};
 use crate::prelude::*;
 
 /// Print info about the runner configured on this host
@@ -40,13 +45,13 @@ pub enum RunnerActionCommand {
 	List(ListRunnersArgs),
 	#[command(alias = "exec", alias = "execute", alias = "start")]
 	/// Run a configured runner
-	Run(run::Args),
+	Run(RunRunnerArgs),
 	/// Systemd service lifecycle for the runner (install / uninstall / status)
 	#[command(subcommand)]
 	Service(service::ServiceCommand),
 	/// Print info about the runner configured on this host
 	#[command(alias = "whoami", alias = "info", alias = "status")]
-	Current(current::Args),
+	Current(CurrentRunnerArgs),
 	/// List deployments assigned to a runner
 	#[command(alias = "list-deployments", alias = "ls-deployments")]
 	Deployments(ListRunnerDeploymentsArgs),
@@ -64,9 +69,15 @@ pub async fn execute(
 		RunnerCommand::RunnerAction(List(args)) | RunnerCommand::ListRunners(args) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}
-		RunnerCommand::RunnerAction(Run(args)) => run::execute(args).await,
-		RunnerCommand::RunnerAction(Service(cmd)) => service::execute(cmd, global_args).await,
-		RunnerCommand::RunnerAction(Current(args)) => current::execute(args).await,
+		RunnerCommand::RunnerAction(Run(args)) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
+		}
+		RunnerCommand::RunnerAction(Service(cmd)) => {
+			service::execute(cmd, global_args, state).await
+		}
+		RunnerCommand::RunnerAction(Current(args)) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
+		}
 		RunnerCommand::RunnerAction(Deployments(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}
