@@ -42,6 +42,8 @@ enum Kind {
 	Flag,
 	/// One of the choices of a `ValueEnum`
 	Select,
+	/// A path
+	File,
 	/// The ID of a `Searchable`, given by name or ID or picked from a list
 	Search(Path),
 	/// Keys with a value each, given one entry at a time
@@ -137,6 +139,7 @@ impl Parse for Input {
 
 		let secret = matches!(kind, Kind::Secret);
 		let select = matches!(kind, Kind::Select);
+		let file = matches!(kind, Kind::File);
 
 		let (args, arg_names, given, edit) = match kind {
 			Kind::Text => (
@@ -193,6 +196,16 @@ impl Parse for Input {
 				vec![ident.clone()],
 				quote!(#ident),
 				Some(quote!(crate::tui::select(#description, &mut inputs.#ident)?)),
+			),
+			Kind::File => (
+				quote! {
+					#(#docs)*
+					#[arg(#arg, value_hint = ::clap::ValueHint::FilePath)]
+					pub #ident: Option<#inner>,
+				},
+				vec![ident.clone()],
+				quote!(#ident),
+				Some(quote!(crate::tui::file(#description, &mut inputs.#ident)?)),
 			),
 			Kind::Search(target) => {
 				let (given, edit) = match &scope {
@@ -392,6 +405,8 @@ impl Parse for Input {
 						.and_then(::clap::ValueEnum::to_possible_value)
 						.map(|choice| choice.get_name().to_string())
 				}
+			} else if file {
+				quote!(inputs.#ident.get().map(|path| path.display().to_string()))
 			} else {
 				quote!(inputs.#ident.shown())
 			};
@@ -489,7 +504,7 @@ impl Parse for Tui {
 		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
 			match meta {
 				Meta::Path(path)
-					if ["text", "number", "secret", "flag", "select", "map"]
+					if ["text", "number", "secret", "flag", "select", "file", "map"]
 						.iter()
 						.any(|name| path.is_ident(name)) =>
 				{
@@ -508,6 +523,8 @@ impl Parse for Tui {
 							Kind::Flag
 						} else if path.is_ident("select") {
 							Kind::Select
+						} else if path.is_ident("file") {
+							Kind::File
 						} else {
 							Kind::Map
 						},
@@ -612,8 +629,8 @@ impl Parse for Tui {
 		let Some(kind) = kind else {
 			return Err(Error::new(
 				span,
-				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `search = <type>` or \
-				 `map`",
+				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `file`, `search = \
+				 <type>` or `map`",
 			));
 		};
 

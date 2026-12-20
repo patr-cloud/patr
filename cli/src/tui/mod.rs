@@ -1,3 +1,5 @@
+/// A path
+mod file;
 /// A switch that is either given or not
 mod flag;
 /// The form a command's inputs are filled in on
@@ -18,6 +20,7 @@ mod select;
 mod text;
 
 pub use self::{
+	file::*,
 	flag::*,
 	form::*,
 	map::*,

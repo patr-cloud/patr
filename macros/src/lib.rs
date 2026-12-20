@@ -211,8 +211,8 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
-/// field is: `text`, `number`, `secret`, `flag`, `select`, `search = X` or
-/// `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
+/// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
+/// X` or `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
 /// `scope = <field>`, `env = "…"`, `default = <expr>`, `validate = <fn>` and
 /// `separator = 'c'`. A field is required unless its type is an `Option`, a
 /// `bool` or a map.
@@ -224,7 +224,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// A `secret` is a line of text that is never shown: not as it is typed, not
 /// on the form, and not when the flags are printed. A `select` field is a
-/// `ValueEnum`, given as one of its values or picked from them on the form.
+/// `ValueEnum`, given as one of its values or picked from them on the form. A
+/// `file` field is a `PathBuf`, which the shell is told to complete as a path,
+/// and which is completed to the paths that exist as it is typed on the form.
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
 /// `KEY=VALUE`, or with the `separator` in place of the `=`.

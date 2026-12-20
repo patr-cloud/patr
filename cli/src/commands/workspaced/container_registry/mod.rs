@@ -24,9 +24,12 @@ mod tags;
 mod url;
 
 pub use self::{
+	build::BuildImageArgs,
 	create::CreateRepositoryArgs,
 	delete::DeleteRepositoryArgs,
 	list::ListRepositoriesArgs,
+	login::RegistryLoginArgs,
+	push::PushImageArgs,
 	tags::ListRepositoryTagsArgs,
 	url::RepositoryUrlArgs,
 };
@@ -78,11 +81,11 @@ pub enum RegistryActionCommand {
 	Url(RepositoryUrlArgs),
 	/// Log the local docker CLI into registry.patr.cloud using your API token
 	#[command(alias = "docker-login")]
-	Login,
+	Login(RegistryLoginArgs),
 	/// Tag a local image with the Patr registry URL and push it
-	Push(push::Args),
+	Push(PushImageArgs),
 	/// Build a Dockerfile and (optionally) push it to the Patr registry
-	Build(build::Args),
+	Build(BuildImageArgs),
 }
 
 /// Execute a container registry command
@@ -113,12 +116,14 @@ pub async fn execute(
 		ContainerRegistryCommand::RegistryAction(Url(args)) => {
 			args.run(global_args, state).await.map(CommandOutput::from)
 		}
-		ContainerRegistryCommand::RegistryAction(Login) => login::execute(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Login(args)) => {
+			args.run(global_args, state).await.map(CommandOutput::from)
+		}
 		ContainerRegistryCommand::RegistryAction(Push(args)) => {
-			push::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		ContainerRegistryCommand::RegistryAction(Build(args)) => {
-			build::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 	}
 }
