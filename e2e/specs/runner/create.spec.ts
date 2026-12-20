@@ -261,7 +261,7 @@ test.describe('runner > create [UI]', () => {
 			await openRunnerCreate(page);
 			await expect(setupCommand(page, 'patr login')).toBeVisible();
 			await expect(
-				setupCommand(page, `patr -w ${user.workspaceId} runner setup new`),
+				setupCommand(page, `patr runner setup new -w ${user.workspaceId}`),
 			).toBeVisible();
 		});
 	});

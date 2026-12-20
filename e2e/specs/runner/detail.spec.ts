@@ -70,7 +70,7 @@ test.describe('runner > detail [UI]', () => {
 			await expect(neverConnectedCallout(page)).toBeVisible({ timeout: 10_000 });
 			await expect(
 				page.getByText(
-					`patr -w ${user.workspaceId} runner setup reconnect --runner-id ${runner.id}`,
+					`patr runner setup reconnect ${runner.id} -w ${user.workspaceId}`,
 					{ exact: true },
 				),
 			).toBeVisible();

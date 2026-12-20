@@ -120,8 +120,8 @@ where
 					error!(
 						"Upstream rejected the API token of runner {runner_id} in workspace \
 						 {workspace_id} ({}: {}). It was probably regenerated, or the runner was \
-						 deleted. Run `patr -w {workspace_id} runner setup reconnect --runner-id \
-						 {runner_id}` on this host to write a new token to `apiToken` in the \
+						 deleted. Run `patr runner setup reconnect {runner_id} -w \
+						 {workspace_id}` on this host to write a new token to `apiToken` in the \
 						 runner's config (it regenerates the token if the CLI is logged in; \
 						 otherwise use Regenerate token on the runner's page in the dashboard and \
 						 paste it), then restart the runner service.",
@@ -133,8 +133,8 @@ where
 						"Upstream says runner {runner_id} is already connected. This clears \
 						 within two minutes if the runner restarted abruptly. If it persists, \
 						 another machine is running this runner: stop it there, or move the \
-						 runner here with `patr -w {workspace_id} runner setup reconnect \
-						 --runner-id {runner_id}`, which regenerates its token and disconnects \
+						 runner here with `patr runner setup reconnect {runner_id} -w \
+						 {workspace_id}`, which regenerates its token and disconnects \
 						 the other machine, then restart the runner service."
 					);
 				}
