@@ -5,7 +5,6 @@ use crate::prelude::*;
 
 /// A command of the CLI. The struct holds its inputs, `#[derive(Command)]`
 /// turns them into flags, and `execute` runs with every required one set.
-#[allow(async_fn_in_trait)]
 pub trait Command: Sized {
 	/// The context the command runs with, whose flags are added to it
 	type Context: Context;
@@ -13,7 +12,7 @@ pub trait Command: Sized {
 	type Output: CommandResult;
 
 	/// Runs the command
-	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError>;
+	fn execute(self, ctx: &Self::Context) -> impl Future<Output = Result<Self::Output, AppError>>;
 }
 
 /// The output of a command: the text to show, and the data behind it for

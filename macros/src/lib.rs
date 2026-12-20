@@ -211,9 +211,15 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
-/// field is: `text` or `flag`, with the modifiers `positional`,
-/// `short = 'c'` and `alias = "…"`. A field is required unless its type is an
-/// `Option` or a `bool`.
+/// field is: `text`, `flag` or `search = X`, with the modifiers `positional`,
+/// `short = 'c'`, `alias = "…"` and `scope = <field>`. A field is required
+/// unless its type is an `Option` or a `bool`.
+///
+/// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
+/// It is given by name or ID, and picked from a list when it's required and
+/// wasn't given. `scope = <field>` names the required field declared before it
+/// whose value is the `Scope` of `X`, such as the repository of an image.
+/// Inputs are resolved in the order they are declared.
 ///
 /// ## Example usage:
 /// ```rust,ignore

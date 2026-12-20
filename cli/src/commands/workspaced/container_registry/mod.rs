@@ -1,4 +1,5 @@
 use clap::Subcommand;
+use models::api::workspace::container_registry::*;
 
 use self::image::ImageCommand;
 use crate::prelude::*;
@@ -22,7 +23,12 @@ mod tags;
 /// Print the full registry image URL for a repository
 mod url;
 
-pub use self::create::CreateRepositoryArgs;
+pub use self::{
+	create::CreateRepositoryArgs,
+	delete::DeleteRepositoryArgs,
+	tags::ListRepositoryTagsArgs,
+	url::RepositoryUrlArgs,
+};
 
 /// All container registry related commands
 #[derive(Debug, Clone, Subcommand)]
@@ -60,15 +66,15 @@ pub enum RegistryActionCommand {
 	#[command(alias = "ls")]
 	List,
 	/// List tags for a container registry repository
-	Tags(tags::Args),
+	Tags(ListRepositoryTagsArgs),
 	/// Delete a container registry repository
 	#[command(alias = "remove", alias = "rm")]
-	Delete(delete::Args),
+	Delete(DeleteRepositoryArgs),
 	/// Image (manifest) related commands
 	#[command(subcommand)]
 	Image(ImageCommand),
 	/// Print the full registry image URL for a repository
-	Url(url::Args),
+	Url(RepositoryUrlArgs),
 	/// Log the local docker CLI into registry.patr.cloud using your API token
 	#[command(alias = "docker-login")]
 	Login,
@@ -93,16 +99,16 @@ pub async fn execute(
 		ContainerRegistryCommand::RegistryAction(List) |
 		ContainerRegistryCommand::ListRegistries => list::execute(global_args, state).await,
 		ContainerRegistryCommand::RegistryAction(Tags(args)) => {
-			tags::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		ContainerRegistryCommand::RegistryAction(Delete(args)) => {
-			delete::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		ContainerRegistryCommand::RegistryAction(Image(command)) => {
 			image::execute(command, global_args, state).await
 		}
 		ContainerRegistryCommand::RegistryAction(Url(args)) => {
-			url::execute(args, global_args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		ContainerRegistryCommand::RegistryAction(Login) => login::execute(global_args, state).await,
 		ContainerRegistryCommand::RegistryAction(Push(args)) => {
@@ -111,5 +117,57 @@ pub async fn execute(
 		ContainerRegistryCommand::RegistryAction(Build(args)) => {
 			build::execute(args, global_args, state).await
 		}
+	}
+}
+
+impl Searchable for ContainerRepository {
+	type Context = WorkspaceContext;
+	type Id = Uuid;
+	type Scope = ();
+
+	const KIND: &'static str = "repository";
+
+	async fn page(
+		ctx: &Self::Context,
+		_scope: &Self::Scope,
+		query: &str,
+		page: usize,
+	) -> Result<Page<Self>, AppError> {
+		let response = make_request(
+			ApiRequest::<ListContainerRepositoriesRequest>::builder()
+				.path(ListContainerRepositoriesPath {
+					workspace_id: ctx.workspace_id,
+				})
+				.headers(ListContainerRepositoriesRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					search: ContainerRepositorySearchParams {
+						name: (!query.is_empty()).then(|| query.to_string()),
+						..Default::default()
+					},
+					sort: Default::default(),
+					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await?;
+
+		Ok(Page {
+			total: response.headers.total_count.0,
+			items: response
+				.body
+				.repositories
+				.into_iter()
+				.map(|WithId { id, data }| (id, data))
+				.collect(),
+		})
+	}
+
+	fn name(&self) -> &str {
+		&self.name
 	}
 }

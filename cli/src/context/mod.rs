@@ -17,11 +17,13 @@ pub use self::{
 
 /// What a command runs with. A command names its context in
 /// `#[command(context = …)]`, and the context's flags are added to it.
-#[allow(async_fn_in_trait)]
 pub trait Context: Sized {
 	/// The flags the context adds to a command
 	type Flags: clap::Args + Clone + Debug;
 
 	/// Builds the context from its flags. This never writes anything.
-	async fn build(flags: Self::Flags, local: LocalContext) -> Result<Self, AppError>;
+	fn build(
+		flags: Self::Flags,
+		local: LocalContext,
+	) -> impl Future<Output = Result<Self, AppError>>;
 }

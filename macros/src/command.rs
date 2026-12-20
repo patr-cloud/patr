@@ -8,6 +8,7 @@ use syn::{
 	Error,
 	Expr,
 	ExprLit,
+	ExprPath,
 	Field,
 	Fields,
 	GenericArgument,
@@ -17,6 +18,7 @@ use syn::{
 	LitStr,
 	Meta,
 	MetaNameValue,
+	Path,
 	PathArguments,
 	Token,
 	Type,
@@ -32,6 +34,8 @@ enum Kind {
 	Text,
 	/// A switch that is either given or not
 	Flag,
+	/// The ID of a `Searchable`, given by name or ID or picked from a list
+	Search(Path),
 }
 
 /// The code generated for one field
@@ -44,6 +48,8 @@ struct Input {
 	check: TokenStream2,
 	/// Turns what was parsed into the value of the field
 	fill: TokenStream2,
+	/// The field whose value scopes the lookup of this one
+	scope: Option<Ident>,
 }
 
 impl Parse for Input {
@@ -74,6 +80,7 @@ impl Parse for Input {
 			positional,
 			short,
 			aliases,
+			scope,
 		} = attr.parse_args::<Tui>()?;
 
 		let docs = field
@@ -148,6 +155,7 @@ impl Parse for Input {
 								}
 							};
 						},
+						scope: None,
 					});
 				};
 
@@ -160,6 +168,67 @@ impl Parse for Input {
 					arg_names: vec![ident.clone()],
 					check: quote!(),
 					fill: quote!(),
+					scope: None,
+				})
+			}
+			Kind::Search(target) => {
+				let scope_value = scope
+					.as_ref()
+					.map(|scope| quote!(&#scope))
+					.unwrap_or_else(|| quote!(&()));
+
+				if option_inner(&field.ty).is_none() {
+					return Ok(Input {
+						args: quote! {
+							#(#docs)*
+							#[arg(#arg)]
+							pub #ident: Option<String>,
+						},
+						arg_names: vec![ident.clone()],
+						check: quote! {
+							if #ident.is_none() {
+								__missing.push(crate::error::MissingFlag {
+									flag: #flag.to_string(),
+									description: #description.to_string(),
+								});
+							}
+						},
+						fill: quote! {
+							let #ident = match #ident {
+								::core::option::Option::Some(value) => {
+									crate::tui::resolve::<#target>(&__ctx, #scope_value, &value)
+										.await
+										.map_err(|error| error.for_flag(#flag))?
+								}
+								::core::option::Option::None => {
+									crate::tui::search::<#target>(&__ctx, #scope_value, #description)
+										.await?
+								}
+							};
+						},
+						scope,
+					});
+				}
+
+				Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[arg(#arg)]
+						pub #ident: Option<String>,
+					},
+					arg_names: vec![ident.clone()],
+					check: quote!(),
+					fill: quote! {
+						let #ident = match #ident {
+							::core::option::Option::Some(value) => ::core::option::Option::Some(
+								crate::tui::resolve::<#target>(&__ctx, #scope_value, &value)
+									.await
+									.map_err(|error| error.for_flag(#flag))?,
+							),
+							::core::option::Option::None => ::core::option::Option::None,
+						};
+					},
+					scope,
 				})
 			}
 			Kind::Flag if is_bool(&field.ty) => Ok(Input {
@@ -171,6 +240,7 @@ impl Parse for Input {
 				arg_names: vec![ident.clone()],
 				check: quote!(),
 				fill: quote!(),
+				scope: None,
 			}),
 			Kind::Flag if is_confirmation(&field.ty) => Ok(Input {
 				args: quote! {
@@ -186,6 +256,7 @@ impl Parse for Input {
 						flag: #confirmation_flag,
 					};
 				},
+				scope: None,
 			}),
 			Kind::Flag if option_inner(&field.ty).is_some_and(is_bool) => {
 				let negated = format_ident!("no_{name}");
@@ -213,6 +284,7 @@ impl Parse for Input {
 							::core::option::Option::None
 						};
 					},
+					scope: None,
 				})
 			}
 			Kind::Flag => Err(Error::new(
@@ -233,6 +305,8 @@ struct Tui {
 	short: Option<LitChar>,
 	/// Other names the flag goes by
 	aliases: Vec<LitStr>,
+	/// The field whose value scopes the lookup of a `search`
+	scope: Option<Ident>,
 }
 
 impl Parse for Tui {
@@ -243,6 +317,7 @@ impl Parse for Tui {
 		let mut positional = None;
 		let mut short = None;
 		let mut aliases = Vec::new();
+		let mut scope = None;
 
 		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
 			match meta {
@@ -258,6 +333,22 @@ impl Parse for Tui {
 							Kind::Flag
 						},
 					);
+				}
+				Meta::NameValue(MetaNameValue {
+					path,
+					value:
+						Expr::Path(ExprPath {
+							qself: None,
+							path: target,
+							..
+						}),
+					..
+				}) if path.is_ident("search") => {
+					if kind.is_some() {
+						return Err(Error::new(path.span(), "expected a single kind"));
+					}
+
+					kind = Some(Kind::Search(target));
 				}
 				Meta::Path(path) if path.is_ident("positional") => {
 					positional = Some(path.span());
@@ -289,6 +380,22 @@ impl Parse for Tui {
 				}) if path.is_ident("alias") => {
 					aliases.push(value);
 				}
+				Meta::NameValue(MetaNameValue {
+					path,
+					value:
+						Expr::Path(ExprPath {
+							qself: None,
+							path: field,
+							..
+						}),
+					..
+				}) if path.is_ident("scope") => {
+					let Some(field) = field.get_ident() else {
+						return Err(Error::new(field.span(), "expected the name of a field"));
+					};
+
+					scope = Some(field.clone());
+				}
 				meta => {
 					return Err(Error::new(meta.span(), "unknown `tui` kind or modifier"));
 				}
@@ -296,8 +403,20 @@ impl Parse for Tui {
 		}
 
 		let Some(kind) = kind else {
-			return Err(Error::new(span, "expected a kind: `text` or `flag`"));
+			return Err(Error::new(
+				span,
+				"expected a kind: `text`, `flag` or `search = <type>`",
+			));
 		};
+
+		if let Some(scope) = &scope &&
+			!matches!(kind, Kind::Search(_))
+		{
+			return Err(Error::new(
+				scope.span(),
+				"only a `search` can have a `scope`",
+			));
+		}
 
 		if let Some(span) = positional {
 			if matches!(kind, Kind::Flag) {
@@ -316,6 +435,7 @@ impl Parse for Tui {
 			positional: positional.is_some(),
 			short,
 			aliases,
+			scope,
 		})
 	}
 }
@@ -361,6 +481,35 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		.iter()
 		.map(|field| syn::parse2::<Input>(field.to_token_stream()))
 		.collect::<Result<Vec<_>, _>>()?;
+
+	for (index, input) in inputs.iter().enumerate() {
+		let Some(scope) = &input.scope else {
+			continue;
+		};
+
+		let Some((position, field)) = fields
+			.named
+			.iter()
+			.enumerate()
+			.find(|(_, field)| field.ident.as_ref() == Some(scope))
+		else {
+			return Err(Error::new(
+				scope.span(),
+				format!("no field is named `{scope}`"),
+			));
+		};
+
+		if position >= index {
+			return Err(Error::new(
+				scope.span(),
+				"a `scope` has to be declared before the field it scopes",
+			));
+		}
+
+		if option_inner(&field.ty).is_some() {
+			return Err(Error::new(scope.span(), "a `scope` can't be optional"));
+		}
+	}
 
 	let args_ident = format_ident!("{ident}Args");
 	let args_doc = format!(" The flags of [`{ident}`]");

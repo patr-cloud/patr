@@ -1,4 +1,5 @@
 use clap::Subcommand;
+use models::api::workspace::runner::*;
 
 use crate::prelude::*;
 
@@ -68,5 +69,57 @@ pub async fn execute(
 		RunnerCommand::RunnerAction(Deployments(args)) => {
 			deployments::execute(args, global_args, state).await
 		}
+	}
+}
+
+impl Searchable for Runner {
+	type Context = WorkspaceContext;
+	type Id = Uuid;
+	type Scope = ();
+
+	const KIND: &'static str = "runner";
+
+	async fn page(
+		ctx: &Self::Context,
+		_scope: &Self::Scope,
+		query: &str,
+		page: usize,
+	) -> Result<Page<Self>, AppError> {
+		let response = make_request(
+			ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
+				.path(ListRunnersForWorkspacePath {
+					workspace_id: ctx.workspace_id,
+				})
+				.headers(ListRunnersForWorkspaceRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					search: RunnerSearchParams {
+						name: (!query.is_empty()).then(|| query.to_string()),
+						..Default::default()
+					},
+					sort: Default::default(),
+					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await?;
+
+		Ok(Page {
+			total: response.headers.total_count.0,
+			items: response
+				.body
+				.runners
+				.into_iter()
+				.map(|WithId { id, data }| (id, data))
+				.collect(),
+		})
+	}
+
+	fn name(&self) -> &str {
+		&self.name
 	}
 }

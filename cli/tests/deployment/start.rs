@@ -29,7 +29,7 @@ async fn start(runner_info: ResponseTemplate, starts: u64) -> Result<CommandOutp
 
 	let output = setup::run(
 		setup::state(ids.workspace),
-		&["deployment", "start", "--name", DEPLOYMENT_NAME],
+		&["deployment", "start", DEPLOYMENT_NAME],
 	)
 	.await;
 

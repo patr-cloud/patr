@@ -1,6 +1,7 @@
 use clap::Subcommand;
+use models::api::{user::*, workspace::Workspace};
 
-pub use self::create::CreateWorkspaceArgs;
+pub use self::{create::CreateWorkspaceArgs, switch::SwitchWorkspaceArgs};
 use crate::prelude::*;
 
 /// The command to create a new workspace
@@ -35,7 +36,7 @@ pub enum WorkspaceActionCommand {
 	#[command(alias = "new")]
 	Create(CreateWorkspaceArgs),
 	/// The command to switch between workspace contexts
-	Switch(switch::Args),
+	Switch(SwitchWorkspaceArgs),
 	/// The command to list all workspaces that the user is a part of
 	#[command(alias = "ls")]
 	List,
@@ -48,7 +49,7 @@ pub enum WorkspaceActionCommand {
 #[command(rename_all = "kebab-case")]
 pub enum ContextCommand {
 	/// The command to switch between workspace contexts
-	Switch(switch::Args),
+	Switch(SwitchWorkspaceArgs),
 }
 
 /// The list of all commands that can be executed on a workspace
@@ -65,7 +66,7 @@ pub async fn execute(
 		}
 		WorkspaceCommand::WorkspaceAction(Switch(args)) |
 		WorkspaceCommand::Context(ContextCommand::Switch(args)) => {
-			switch::execute(global_args, args, state).await
+			args.run(global_args, state).await.map(CommandOutput::from)
 		}
 		WorkspaceCommand::WorkspaceAction(List) | WorkspaceCommand::ListWorkspaces => {
 			list::execute(global_args, state).await
@@ -73,5 +74,51 @@ pub async fn execute(
 		WorkspaceCommand::WorkspaceAction(Rename(args)) => {
 			rename::execute(global_args, args, state).await
 		}
+	}
+}
+
+impl Searchable for Workspace {
+	type Context = AuthContext;
+	type Id = Uuid;
+	type Scope = ();
+
+	const KIND: &'static str = "workspace";
+
+	async fn page(
+		ctx: &Self::Context,
+		_scope: &Self::Scope,
+		_query: &str,
+		page: usize,
+	) -> Result<Page<Self>, AppError> {
+		if page > 0 {
+			return Ok(Page {
+				items: Vec::new(),
+				total: 0,
+			});
+		}
+
+		let workspaces = make_request(
+			ApiRequest::<ListUserWorkspacesRequest>::builder()
+				.headers(ListUserWorkspacesRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.build(),
+		)
+		.await?
+		.body
+		.workspaces;
+
+		Ok(Page {
+			total: workspaces.len(),
+			items: workspaces
+				.into_iter()
+				.map(|WithId { id, data }| (id, data))
+				.collect(),
+		})
+	}
+
+	fn name(&self) -> &str {
+		&self.name
 	}
 }

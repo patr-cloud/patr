@@ -32,6 +32,7 @@ pub mod prelude {
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
 		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
 		error::{AppError, MissingFlag},
+		tui::{Page, Searchable},
 		utils::{
 			AppState,
 			AuthState,
