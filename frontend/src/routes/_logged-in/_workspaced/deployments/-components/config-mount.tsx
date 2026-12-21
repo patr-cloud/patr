@@ -178,7 +178,8 @@ const ConfigMount = (props: ConfigMountProps) => {
 							name="deployment-config"
 							onChange={handleDraftFileChange}
 							class="flex-7"
-							placeholder={draftFileLabel() || "Select Config File"}
+							fileName={draftFileLabel()}
+							placeholder="Select Config File"
 						/>
 
 						<Button
@@ -246,7 +247,8 @@ const ConfigMount = (props: ConfigMountProps) => {
 											name="deployment-config"
 											onChange={(e) => replaceRowFile(row().id, e)}
 											class="flex-7"
-											placeholder={row().fileLabel || "Replace file"}
+											fileName={row().fileLabel}
+											placeholder="File uploaded"
 										/>
 									</Show>
 
