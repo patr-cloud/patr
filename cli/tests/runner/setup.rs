@@ -141,7 +141,7 @@ fn config_token(config_path: &Path) -> String {
 /// path.
 fn config_dir() -> (TempDir, String) {
 	let dir = tempfile::tempdir().expect("failed to create a temp dir");
-	let config_path = dir.path().join("runner.docker.json").display().to_string();
+	let config_path = dir.path().join("runner.json").display().to_string();
 	(dir, config_path)
 }
 

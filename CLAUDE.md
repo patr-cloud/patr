@@ -62,7 +62,7 @@ The same codebase builds two flavors. The **cloud** build is the public `patr.cl
 
 ## Config
 
-Copy `config/api.sample.json` → `config/api.json` (and `config/runner.docker.sample.json` → `config/runner.docker.json` for the runner). Any config value is env-overridable with `PATR__SECTION__KEY` (double underscore = nesting).
+Copy `config/api.sample.json` → `config/api.json` (and `config/runner.sample.json` → `config/runner.json` for the runner). Any config value is env-overridable with `PATR__SECTION__KEY` (double underscore = nesting).
 
 ## Git
 

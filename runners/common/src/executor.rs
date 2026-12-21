@@ -70,16 +70,6 @@ pub trait RunnerExecutor: Sized {
 	/// settings needed for the runner.
 	type Settings: Serialize + DeserializeOwned + Clone + Send + Sync + 'static;
 
-	/// The internal name of the runner. This is used to identify the runner in
-	/// tracing and logs.
-	#[must_use]
-	fn runner_internal_name() -> String {
-		std::env::current_exe()
-			.ok()
-			.and_then(|pb| pb.file_name().map(|f| f.to_string_lossy().to_string()))
-			.unwrap_or_else(|| "unknown".to_string())
-	}
-
 	/// The exposure type of the runner. This is used to determine how the
 	/// runner will expose the resources to the outside world.
 	#[must_use]

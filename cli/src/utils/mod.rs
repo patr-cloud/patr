@@ -80,13 +80,13 @@ pub fn config_local_dir() -> std::path::PathBuf {
 		.join("config.json")
 }
 
-/// Returns the path where the docker runner's config file is stored.
+/// Returns the path where the runner's config file is stored.
 pub fn runner_config_path() -> std::path::PathBuf {
 	dirs::data_local_dir()
 		.expect("Failed to get local data directory")
 		.join("patr")
 		.join("cli")
-		.join("runner.docker.json")
+		.join("runner.json")
 }
 
 /// Clears the terminal screen and moves the cursor to the top-left.

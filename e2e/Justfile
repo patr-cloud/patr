@@ -85,7 +85,7 @@ test *args:
     #!/usr/bin/env bash
     set -muo pipefail
     mkdir -p .pids
-    [ -f ../config/runner.docker.json ] || cp ../config/runner.docker.sample.json ../config/runner.docker.json
+    [ -f ../config/runner.json ] || cp ../config/runner.sample.json ../config/runner.json
     cleanup() {
         for f in .pids/api.pid .pids/frontend.pid .pids/cloudflare.pid .pids/observability.pid; do
             [ -f "$f" ] && kill -TERM -$(cat "$f") 2>/dev/null || true

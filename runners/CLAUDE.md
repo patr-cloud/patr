@@ -18,7 +18,7 @@ Runners reconcile Patr resources (deployments + managed URLs) onto a backend. Se
 
 ## Adding a runner
 
-New crate depending on `common`, implement `RunnerExecutor`, `main = Runner::<E>::init().await?.run().await`, add a `config/runner.<name>.sample.json`, register in workspace members. Config filename is derived from the **binary name** at runtime (`runner_internal_name()`), so renaming the binary silently changes which config file is read.
+New crate depending on `common`, implement `RunnerExecutor`, `main = Runner::<E>::init().await?.run().await`, register in workspace members. The config is always `runner.json`: a machine runs one runner, so every executor reads the same file, and its own keys are the `Settings` flattened into it. The log filter (`log_filter`, `common/src/utils/observability.rs`) takes the executor's crate from its type, so logs from other crates of yours need adding there.
 
 Adding a new *resource type* (database, static site) means a new `Key` variant (`common/src/runner/controller.rs`): `reconcile` matches on it, the executor's `list` and `watch` return it, and its `Display`/`FromStr` are what an executor writes as the owner of what it creates (`patr.owner` in Docker).
 

@@ -63,7 +63,7 @@ where
 	/// the runner. It returns an instance of the runner.
 	#[instrument]
 	pub async fn init() -> Result<Self, RunnerError> {
-		let config = RunnerSettings::<E::Settings>::parse(&E::runner_internal_name())?;
+		let config = RunnerSettings::<E::Settings>::parse()?;
 
 		Self::init_with_config(config).await
 	}

@@ -11,7 +11,7 @@ A feature can add a field to a deployment, and the API will happily store it whi
 
 - `runners/common/`: `RunnerExecutor`, the controller, the upstream websocket loop, local SQLite state and resync.
 - `runners/docker/`: the live executor, built on Docker Swarm.
-- `config/runner.docker.sample.json`.
+- `config/runner.sample.json`.
 - The runner side of the runner protocol. The API side belongs to the api agent, and compatibility between the two is both agents' concern.
 
 `runners/kubernetes` is a reference only. It isn't built; don't extend it. The CLI compiles the Docker runner in, but the `patr runner …` commands belong to the cli agent.
