@@ -1,0 +1,106 @@
+use models::api::workspace::rbac::{role::Role, user::*};
+
+use crate::prelude::*;
+
+/// Revoke a role from a member
+///
+/// The role is revoked on the whole workspace or on one resource in it, as it
+/// was granted. The member stays in the workspace.
+#[derive(Command)]
+pub struct RevokeMemberRole {
+	/// The email or user ID of the member to revoke the role from
+	#[tui(text, positional)]
+	pub member: String,
+	/// The role to revoke
+	#[tui(search = Role, short = 'r')]
+	pub role: Uuid,
+	/// What to revoke the role on: `workspace`, or a resource as `TYPE/NAME`
+	///
+	/// `TYPE` is `deployment`, `runner`, `repository`, `secret`, `domain` or
+	/// `managed-url`, and the resource is given by its name or ID, as in
+	/// `deployment/web`. A managed URL is given by its ID. The ID of a
+	/// resource on its own works too.
+	#[tui(text)]
+	pub on: String,
+	/// Skip the confirmation
+	#[tui(flag, short = 'y')]
+	pub yes: Confirmation,
+}
+
+impl Command for RevokeMemberRole {
+	type Context = WorkspaceContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			member: given,
+			role: role_id,
+			on,
+			yes,
+		} = self;
+
+		let binding = RoleBindingGrant {
+			role_id,
+			resource_id: resolve_binding_resource(ctx, &on).await?,
+		};
+
+		let member = super::list_members(ctx)
+			.await?
+			.into_iter()
+			.find(|member| {
+				member.user.email.eq_ignore_ascii_case(&given) ||
+					member.user.id.to_string() == given
+			})
+			.ok_or_else(|| AppError::NotFound {
+				kind: "member".to_string(),
+				name: given,
+			})?;
+		let user_id = member.user.id;
+
+		let roles = role_names(ctx).await?;
+		let resources = resource_names(ctx, [binding.resource_id]).await?;
+		let revoked = binding_text(&binding, &roles, &resources);
+
+		if !member.role_bindings.contains(&binding) {
+			return Err(AppError::InvalidInput(format!(
+				"the member `{}` doesn't hold {revoked}",
+				member.user.email
+			)));
+		}
+
+		ctx.confirm(
+			&format!(
+				"Are you sure you want to revoke {revoked} from the member `{}` in the workspace \
+				 `{}`?",
+				member.user.email, ctx.workspace_id
+			),
+			&yes,
+		)?;
+
+		make_request(
+			ApiRequest::<UpdateUserRolesInWorkspaceRequest>::builder()
+				.path(UpdateUserRolesInWorkspacePath {
+					workspace_id: ctx.workspace_id,
+					user_id,
+				})
+				.headers(UpdateUserRolesInWorkspaceRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.body(UpdateUserRolesInWorkspaceRequest {
+					roles: member
+						.role_bindings
+						.into_iter()
+						.filter(|existing| *existing != binding)
+						.collect(),
+				})
+				.build(),
+		)
+		.await?;
+
+		Ok(Output {
+			text: format!("Revoked {revoked} from the member `{}`", member.user.email),
+			json: ApiSuccessResponseBody::empty(),
+		})
+	}
+}

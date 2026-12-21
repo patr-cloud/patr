@@ -4,7 +4,7 @@ The `patr` CLI — talks to the Patr API and manages on-host runners (systemd-in
 
 ## Layout
 
-- `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner,secret,domain}/`.
+- `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner,secret,domain,role,permission,member,service_account}/`.
 - `command.rs` — the `Command` trait, `Output<J>` and `NoJson`. `context/` — `LocalContext`, `AuthContext`, `WorkspaceContext`. `tui/` — the form, one prompt per input kind, and `Searchable`. The derive is `macros/src/command.rs`.
 - `utils/` — anything reused across ≥2 commands, re-exported through the `prelude` in `lib.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point). Single-use helpers stay co-located with their command.
 
@@ -56,10 +56,12 @@ Every field has exactly one `#[tui(…)]`. Its name is the flag (`min_scale` →
 | `file` | `PathBuf` | completes paths |
 | `search = Type` | `<Type as Searchable>::Id` | given by name or ID, picked from a list on the form; `scope = field` narrows it by an earlier, required field |
 | `map` | `BTreeMap<K, V>` | repeatable `KEY=VALUE`; `separator = ':'` changes the `=`; never required |
+| `list(<kind>)` | `Vec<T>`, `Option<Vec<T>>` | `<kind>` is `text` (`Vec<String>`) or `search = Type` (`Vec<<Type as Searchable>::Id>`); repeatable and comma-separated (`--x a --x b`, `--x a,b`); a `Vec<T>` needs at least one item, an `Option<Vec<T>>` is `None` without any |
 
-Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "…"`, `default = <expr>`, plus `scope`, `validate` and `separator` on the kinds above. A positional takes no `short`, `alias` or `env`, and a `flag` can't be one.
+Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "…"`, `default = <expr>`, plus `scope`, `validate` and `separator` on the kinds above. A positional takes no `short`, `alias` or `env`, and a `flag` can't be one. A `list` takes `short`, `alias` and `env` (comma-separated in the variable) only: it can't be `positional`, and has no `default` or `scope`.
 
-- **Required comes from the type.** A field that isn't `Option<T>`, `bool` or a map is required; `Option<T>` is optional. A `default` fills a required field unless the flag is given, so it never comes up as missing.
+- **Required comes from the type.** A field that isn't `Option<T>`, `bool` or a map is required; `Option<T>` is optional. A `default` fills a required field unless the flag is given, so it never comes up as missing. A list with no items counts as not given: a `Vec<T>` is then missing like any other required input (`role create --permission`), and an `Option<Vec<T>>` is `None`, never `Some(vec![])`.
+- **A list on the form** is one row showing its items with commas between them, with the items nested under it and a `+ Add` row after them, as a map's entries are. An item's row asks whether to remove it, and removing the last one makes a required list missing again; the list's own row and `+ Add` add one, with the text prompt or the `search` picker. When a required list is the only input missing, that add prompt is asked on its own, for one item. In `prepare`, a `list(search = X)` input is an `Input<Vec<(Id, String)>>`: each ID with what it is shown as.
 - **The positional is the thing the command is about, whether it exists yet or not** (`registry create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag. The exception is `rename`, which takes the target and then its new name (`workspace rename old new`). A resource gets a `rename` only when its name is the one thing that can change; anything with more gets an `update` with `--name` (`secret update X --name Y`).
 - **A scope is a flag**, never a second positional: `registry image delete -r repo <digest>`.
 - **Env vars are always declared explicitly, with their full name** (`env = "PATR_DEPLOYMENT_IMAGE"`), and never on a positional. Nothing derives one from the field name.
@@ -87,7 +89,11 @@ So every command works entirely from flags. A prompt a command writes itself mus
 
 ### `Searchable`
 
-Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIND`, `Context`, `Id`, `Scope` (`()` unless something narrows it, like an image's repository), `page(ctx, scope, query, page)` and `name()`; `label()` when the list needs more than the name. Input that parses as the `Id` is used as is; a name has to match exactly one (`NotFound`, or `InvalidInput` when several do). The impls live in the resource's own `mod.rs` under `commands/` (`deployment`, `runner`, `container_registry`, `container_registry/image`, `workspace`, `secret`, `domain`). Outside the derive, call `crate::tui::resolve::<T>(ctx, &scope, given)`.
+Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIND`, `Context`, `Id`, `Scope` (`()` unless something narrows it, like an image's repository), `page(ctx, scope, query, page)` and `name()`; `label()` when the list needs more than the name. Input that parses as the `Id` is used as is; a name has to match exactly one (`NotFound`, or `InvalidInput` when several do). The impls live in the resource's own `mod.rs` under `commands/` (`deployment`, `runner`, `container_registry`, `container_registry/image`, `workspace`, `secret`, `domain`, `role`, `permission`, `service_account`). A member isn't one: the member commands take the full email or the user ID as plain text and find it in the member list, since the API has no username. Permissions aren't paged by the API, so theirs filters the one response. Outside the derive, call `crate::tui::resolve::<T>(ctx, &scope, given)`.
+
+### Role bindings
+
+`member` and `service-account` have `grant <principal> --role <role> --on <resource>` and `revoke` (with `-y`). The API replaces a principal's whole list of bindings, so both read it, change the one binding and write it all back; a service account's name and description are carried over too. `--on` is `workspace`, `TYPE/NAME-OR-ID` (`deployment`, `runner`, `repository`, `secret`, `domain`, `managed-url`, the last by ID only) or a bare resource ID, parsed by `utils::resolve_binding_resource`. Bindings are printed as `Editor on deployment web`, with a space where `--on` has the `/`, using `utils::{role_names, resource_names, binding_text, resource_text}`: one `ListAllRoles` and one `GetResourcesInfo` per command, never a request per binding. A name that can't be looked up prints as ``role ID `…` `` or ``resource ID `…` ``.
 
 ## Output — `Output<J>`, never `json!`
 

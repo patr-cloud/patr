@@ -48,6 +48,16 @@ enum Kind {
 	Search(Path),
 	/// Keys with a value each, given one entry at a time
 	Map,
+	/// Any number of items, given one or several at a time
+	List(Element),
+}
+
+/// The kind of input each item of a list is
+enum Element {
+	/// A line of text
+	Text,
+	/// The ID of a `Searchable`, given by name or ID or picked from a list
+	Search(Path),
 }
 
 /// The code generated for one field
@@ -379,6 +389,98 @@ impl Parse for Input {
 					secret: false,
 				});
 			}
+			Kind::List(Element::Text) => {
+				let required = option_inner(ty).is_none();
+
+				return Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[arg(#arg, value_delimiter = ',')]
+						pub #ident: Vec<String>,
+					},
+					arg_names: vec![ident.clone()],
+					field: quote! {
+						#(#docs)*
+						pub #ident: crate::tui::Input<#inner>,
+					},
+					given: quote! {
+						let #ident = crate::tui::Input::new(crate::tui::parse_items(#ident));
+					},
+					row: Some(quote! {
+						crate::tui::text_list_row(#flag, #description, &inputs.#ident, #required)
+					}),
+					edit: Some(quote! {
+						crate::tui::text_list(#description, &mut inputs.#ident, child)?
+					}),
+					finish: if required {
+						quote!(__inputs.#ident.require(#flag, #description)?)
+					} else {
+						quote!(__inputs.#ident.into_value())
+					},
+					scope: None,
+					secret: false,
+				});
+			}
+			Kind::List(Element::Search(target)) => {
+				let required = option_inner(ty).is_none();
+
+				return Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[arg(#arg, value_delimiter = ',')]
+						pub #ident: Vec<String>,
+					},
+					arg_names: vec![ident.clone()],
+					field: quote! {
+						#(#docs)*
+						pub #ident: crate::tui::Input<
+							::std::vec::Vec<(
+								<#target as crate::tui::Searchable>::Id,
+								::std::string::String,
+							)>,
+						>,
+					},
+					given: quote! {
+						let #ident = crate::tui::Input::new(
+							crate::tui::resolve_items::<#target>(&__ctx, #ident)
+								.await
+								.map_err(|error| error.for_flag(#flag))?,
+						);
+					},
+					row: Some(quote! {
+						crate::tui::search_list_row(#flag, #description, &inputs.#ident, #required)
+					}),
+					edit: Some(quote! {
+						crate::tui::search_list::<#target>(
+							ctx,
+							#description,
+							&mut inputs.#ident,
+							child,
+							back,
+						)
+						.await?
+					}),
+					finish: if required {
+						quote! {
+							__inputs
+								.#ident
+								.require(#flag, #description)?
+								.into_iter()
+								.map(|(id, _)| id)
+								.collect()
+						}
+					} else {
+						quote! {
+							__inputs
+								.#ident
+								.into_value()
+								.map(|items| items.into_iter().map(|(id, _)| id).collect())
+						}
+					},
+					scope: None,
+					secret: false,
+				});
+			}
 			Kind::Flag => {
 				return Err(Error::new(
 					ty.span(),
@@ -546,6 +648,31 @@ impl Parse for Tui {
 
 					kind = Some(Kind::Search(target));
 				}
+				Meta::List(list) if list.path.is_ident("list") => {
+					if kind.is_some() {
+						return Err(Error::new(list.path.span(), "expected a single kind"));
+					}
+
+					kind = Some(Kind::List(match list.parse_args::<Meta>()? {
+						Meta::Path(element) if element.is_ident("text") => Element::Text,
+						Meta::NameValue(MetaNameValue {
+							path: element,
+							value:
+								Expr::Path(ExprPath {
+									qself: None,
+									path: target,
+									..
+								}),
+							..
+						}) if element.is_ident("search") => Element::Search(target),
+						element => {
+							return Err(Error::new(
+								element.span(),
+								"`list` supports `text` and `search` elements",
+							));
+						}
+					}));
+				}
 				Meta::Path(path) if path.is_ident("positional") => {
 					positional = Some(path.span());
 				}
@@ -630,9 +757,24 @@ impl Parse for Tui {
 			return Err(Error::new(
 				span,
 				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `file`, `search = \
-				 <type>` or `map`",
+				 <type>`, `map` or `list(<kind>)`",
 			));
 		};
+
+		if let Kind::List(_) = kind {
+			if let Some(span) = positional {
+				return Err(Error::new(span, "a `list` can't be positional"));
+			}
+			if let Some(scope) = &scope {
+				return Err(Error::new(scope.span(), "a `list` can't have a `scope`"));
+			}
+			if let Some(default) = &default {
+				return Err(Error::new(
+					default.span(),
+					"a `list` can't have a `default`",
+				));
+			}
+		}
 
 		if let Some(scope) = &scope &&
 			!matches!(kind, Kind::Search(_))

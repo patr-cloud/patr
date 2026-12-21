@@ -4,8 +4,12 @@ use self::{
 	container_registry::ContainerRegistryCommand,
 	deployment::DeploymentCommand,
 	domain::DomainCommand,
+	member::MemberCommand,
+	permission::PermissionCommand,
+	role::RoleCommand,
 	runner::RunnerCommand,
 	secret::SecretCommand,
+	service_account::ServiceAccountCommand,
 	workspace::WorkspaceCommand,
 };
 use crate::prelude::*;
@@ -16,10 +20,18 @@ mod container_registry;
 mod deployment;
 /// All domain related commands
 mod domain;
+/// All member related commands
+mod member;
+/// All permission related commands
+mod permission;
+/// All role related commands
+mod role;
 /// All commands to setup / run a runner
 mod runner;
 /// All secret related commands
 mod secret;
+/// All service account related commands
+mod service_account;
 /// All the commands that can be executed on a workspace.
 mod workspace;
 
@@ -45,6 +57,18 @@ pub enum WorkspacedCommand {
 	/// All domain related commands
 	#[command(flatten)]
 	DomainCommand(DomainCommand),
+	/// All member related commands
+	#[command(flatten)]
+	MemberCommand(MemberCommand),
+	/// All role related commands
+	#[command(flatten)]
+	RoleCommand(RoleCommand),
+	/// All permission related commands
+	#[command(flatten)]
+	PermissionCommand(PermissionCommand),
+	/// All service account related commands
+	#[command(flatten)]
+	ServiceAccountCommand(ServiceAccountCommand),
 }
 
 /// All commands that are executed on workspace related stuff
@@ -71,6 +95,16 @@ pub async fn execute(
 		}
 		WorkspacedCommand::DomainCommand(command) => {
 			domain::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::MemberCommand(command) => {
+			member::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::RoleCommand(command) => role::execute(command, global_args, state).await,
+		WorkspacedCommand::PermissionCommand(command) => {
+			permission::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::ServiceAccountCommand(command) => {
+			service_account::execute(command, global_args, state).await
 		}
 	}
 }

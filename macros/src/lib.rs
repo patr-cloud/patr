@@ -212,10 +212,10 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
 /// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
-/// X` or `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
-/// `scope = <field>`, `env = "…"`, `default = <expr>`, `validate = <fn>` and
-/// `separator = 'c'`. A field is required unless its type is an `Option`, a
-/// `bool` or a map.
+/// X`, `map` or `list(<kind>)`, with the modifiers `positional`, `short =
+/// 'c'`, `alias = "…"`, `scope = <field>`, `env = "…"`, `default = <expr>`,
+/// `validate = <fn>` and `separator = 'c'`. A field is required unless its
+/// type is an `Option`, a `bool` or a map.
 ///
 /// An `env` names the environment variable the input is also read from. A
 /// `default` is the value the input starts with, which can still be changed. A
@@ -230,6 +230,14 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
 /// `KEY=VALUE`, or with the `separator` in place of the `=`.
+///
+/// A `list(<kind>)` field is a `Vec` of what `<kind>` holds, which is `text`
+/// or `search = X`. Its flag is given once per item, or once with the items
+/// separated by commas, and so is its `env`. A `Vec` is required, so it
+/// needs at least one item, and an `Option<Vec>` is `None` when it was given
+/// none. It can't be `positional`, and has no `scope` or `default`. On the
+/// form its items are listed under it, where each can be removed and more can
+/// be added.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
 /// It is given by name or ID, or picked from a list on the form. `scope =

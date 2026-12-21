@@ -33,10 +33,15 @@ pub mod prelude {
 			AuthState,
 			Channel,
 			ToJsonValue,
+			binding_text,
 			clear_screen,
 			constants,
 			format_size,
 			make_request,
+			resolve_binding_resource,
+			resource_names,
+			resource_text,
+			role_names,
 		},
 	};
 }
