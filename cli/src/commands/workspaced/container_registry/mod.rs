@@ -12,6 +12,8 @@ mod create;
 mod delete;
 /// Image (manifest) related commands
 mod image;
+/// Print info about a container registry repository
+mod info;
 /// List all container registry repositories
 mod list;
 /// Log the local docker CLI into registry.patr.cloud
@@ -22,16 +24,20 @@ mod push;
 mod tags;
 /// Print the full registry image URL for a repository
 mod url;
+/// Print how much the container registry of the workspace holds
+mod usage;
 
 pub use self::{
 	build::BuildImageArgs,
 	create::CreateRepositoryArgs,
 	delete::DeleteRepositoryArgs,
+	info::RepositoryInfoArgs,
 	list::ListRepositoriesArgs,
 	login::RegistryLoginArgs,
 	push::PushImageArgs,
 	tags::ListRepositoryTagsArgs,
 	url::RepositoryUrlArgs,
+	usage::RegistryUsageArgs,
 };
 
 /// All container registry related commands
@@ -71,6 +77,11 @@ pub enum RegistryActionCommand {
 	List(ListRepositoriesArgs),
 	/// List tags for a container registry repository
 	Tags(ListRepositoryTagsArgs),
+	/// Print info about a container registry repository
+	#[command(alias = "get", alias = "show")]
+	Info(RepositoryInfoArgs),
+	/// Print how much the container registry of the workspace holds
+	Usage(RegistryUsageArgs),
 	/// Delete a container registry repository
 	#[command(alias = "remove", alias = "rm")]
 	Delete(DeleteRepositoryArgs),
@@ -103,6 +114,8 @@ pub async fn execute(
 		ContainerRegistryCommand::RegistryAction(List(args)) |
 		ContainerRegistryCommand::ListRegistries(args) => args.run(global_args, state).await,
 		ContainerRegistryCommand::RegistryAction(Tags(args)) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Info(args)) => args.run(global_args, state).await,
+		ContainerRegistryCommand::RegistryAction(Usage(args)) => args.run(global_args, state).await,
 		ContainerRegistryCommand::RegistryAction(Delete(args)) => {
 			args.run(global_args, state).await
 		}

@@ -28,6 +28,15 @@ pub mod prelude {
 		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
 		error::{AppError, MissingFlag},
 		tui::{Inputs, Page, Searchable},
-		utils::{AppState, AuthState, Channel, ToJsonValue, clear_screen, constants, make_request},
+		utils::{
+			AppState,
+			AuthState,
+			Channel,
+			ToJsonValue,
+			clear_screen,
+			constants,
+			format_size,
+			make_request,
+		},
 	};
 }

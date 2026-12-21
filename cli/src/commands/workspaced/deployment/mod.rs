@@ -4,6 +4,7 @@ use models::api::workspace::deployment::*;
 pub use self::{
 	create::CreateDeploymentArgs,
 	delete::DeleteDeploymentArgs,
+	info::DeploymentInfoArgs,
 	list::ListDeploymentsArgs,
 	start::StartDeploymentArgs,
 	stop::StopDeploymentArgs,
@@ -14,6 +15,8 @@ use crate::prelude::*;
 mod create;
 /// Delete a deployment
 mod delete;
+/// Print info about a deployment
+mod info;
 /// List all deployments in the workspace
 mod list;
 /// Start a deployment
@@ -40,6 +43,9 @@ pub enum DeploymentActionCommand {
 	/// The command to list all deployments in the workspace
 	#[command(name = "list")]
 	List(ListDeploymentsArgs),
+	/// The command to print info about a deployment
+	#[command(name = "info", alias = "get", alias = "show")]
+	Info(DeploymentInfoArgs),
 	/// The command to create a new deployment
 	#[command(name = "new", alias = "create", alias = "add", alias = "init")]
 	Create(CreateDeploymentArgs),
@@ -65,6 +71,7 @@ pub async fn execute(
 	match command {
 		DeploymentCommand::DeploymentAction(List(args)) |
 		DeploymentCommand::ListDeployments(args) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Info(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Create(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Start(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Stop(args)) => args.run(global_args, state).await,

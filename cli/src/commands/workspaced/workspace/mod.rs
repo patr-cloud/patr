@@ -3,6 +3,8 @@ use models::api::{user::*, workspace::Workspace};
 
 pub use self::{
 	create::CreateWorkspaceArgs,
+	delete::DeleteWorkspaceArgs,
+	info::WorkspaceInfoArgs,
 	list::ListWorkspacesArgs,
 	rename::RenameWorkspaceArgs,
 	switch::SwitchWorkspaceArgs,
@@ -11,6 +13,10 @@ use crate::prelude::*;
 
 /// The command to create a new workspace
 mod create;
+/// The command to delete a workspace
+mod delete;
+/// The command to print info about a workspace
+mod info;
 /// The command to list all workspaces that the user is a part of
 mod list;
 /// The command to rename a workspace
@@ -47,6 +53,12 @@ pub enum WorkspaceActionCommand {
 	List(ListWorkspacesArgs),
 	/// The command to rename a workspace
 	Rename(RenameWorkspaceArgs),
+	/// The command to print info about a workspace
+	#[command(alias = "get", alias = "show")]
+	Info(WorkspaceInfoArgs),
+	/// The command to delete a workspace
+	#[command(alias = "remove", alias = "rm")]
+	Delete(DeleteWorkspaceArgs),
 }
 
 /// The utility command to switch between workspace contexts
@@ -73,6 +85,8 @@ pub async fn execute(
 			args.run(global_args, state).await
 		}
 		WorkspaceCommand::WorkspaceAction(Rename(args)) => args.run(global_args, state).await,
+		WorkspaceCommand::WorkspaceAction(Info(args)) => args.run(global_args, state).await,
+		WorkspaceCommand::WorkspaceAction(Delete(args)) => args.run(global_args, state).await,
 	}
 }
 

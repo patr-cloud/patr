@@ -5,10 +5,12 @@ use crate::prelude::*;
 
 /// Delete an image (manifest) from a container registry repository
 mod delete;
+/// Print info about an image (manifest) in a container registry repository
+mod info;
 /// List images (manifests) in a container registry repository
 mod list;
 
-pub use self::{delete::DeleteImageArgs, list::ListImagesArgs};
+pub use self::{delete::DeleteImageArgs, info::ImageInfoArgs, list::ListImagesArgs};
 
 /// Image (manifest) related commands for a container registry repository
 #[derive(Debug, Clone, Subcommand)]
@@ -17,6 +19,9 @@ pub enum ImageCommand {
 	/// List images (manifests) in a repository
 	#[command(alias = "ls")]
 	List(ListImagesArgs),
+	/// Print info about an image (manifest) in a repository
+	#[command(alias = "get", alias = "show")]
+	Info(ImageInfoArgs),
 	/// Delete an image (manifest) from a repository
 	#[command(alias = "remove", alias = "rm")]
 	Delete(DeleteImageArgs),
@@ -30,6 +35,7 @@ pub async fn execute(
 ) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
 		ImageCommand::List(args) => args.run(global_args, state).await,
+		ImageCommand::Info(args) => args.run(global_args, state).await,
 		ImageCommand::Delete(args) => args.run(global_args, state).await,
 	}
 }

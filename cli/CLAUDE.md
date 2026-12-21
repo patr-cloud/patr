@@ -4,7 +4,7 @@ The `patr` CLI — talks to the Patr API and manages on-host runners (systemd-in
 
 ## Layout
 
-- `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner}/`.
+- `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner,secret,domain}/`.
 - `command.rs` — the `Command` trait, `Output<J>` and `NoJson`. `context/` — `LocalContext`, `AuthContext`, `WorkspaceContext`. `tui/` — the form, one prompt per input kind, and `Searchable`. The derive is `macros/src/command.rs`.
 - `utils/` — anything reused across ≥2 commands, re-exported through the `prelude` in `lib.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point). Single-use helpers stay co-located with their command.
 
@@ -60,7 +60,7 @@ Every field has exactly one `#[tui(…)]`. Its name is the flag (`min_scale` →
 Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "…"`, `default = <expr>`, plus `scope`, `validate` and `separator` on the kinds above. A positional takes no `short`, `alias` or `env`, and a `flag` can't be one.
 
 - **Required comes from the type.** A field that isn't `Option<T>`, `bool` or a map is required; `Option<T>` is optional. A `default` fills a required field unless the flag is given, so it never comes up as missing.
-- **The positional is the thing the command is about, whether it exists yet or not** (`registry create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag.
+- **The positional is the thing the command is about, whether it exists yet or not** (`registry create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag. The exception is `rename`, which takes the target and then its new name (`workspace rename old new`). A resource gets a `rename` only when its name is the one thing that can change; anything with more gets an `update` with `--name` (`secret update X --name Y`).
 - **A scope is a flag**, never a second positional: `registry image delete -r repo <digest>`.
 - **Env vars are always declared explicitly, with their full name** (`env = "PATR_DEPLOYMENT_IMAGE"`), and never on a positional. Nothing derives one from the field name.
 - **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`).
@@ -87,7 +87,7 @@ So every command works entirely from flags. A prompt a command writes itself mus
 
 ### `Searchable`
 
-Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIND`, `Context`, `Id`, `Scope` (`()` unless something narrows it, like an image's repository), `page(ctx, scope, query, page)` and `name()`; `label()` when the list needs more than the name. Input that parses as the `Id` is used as is; a name has to match exactly one (`NotFound`, or `InvalidInput` when several do). The impls live in the resource's own `mod.rs` under `commands/` (`deployment`, `runner`, `container_registry`, `container_registry/image`, `workspace`). Outside the derive, call `crate::tui::resolve::<T>(ctx, &scope, given)`.
+Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIND`, `Context`, `Id`, `Scope` (`()` unless something narrows it, like an image's repository), `page(ctx, scope, query, page)` and `name()`; `label()` when the list needs more than the name. Input that parses as the `Id` is used as is; a name has to match exactly one (`NotFound`, or `InvalidInput` when several do). The impls live in the resource's own `mod.rs` under `commands/` (`deployment`, `runner`, `container_registry`, `container_registry/image`, `workspace`, `secret`, `domain`). Outside the derive, call `crate::tui::resolve::<T>(ctx, &scope, given)`.
 
 ## Output — `Output<J>`, never `json!`
 
@@ -112,7 +112,7 @@ Single `AppError` enum (`error.rs`), returned from every `execute`. Network erro
 - Prompts are `inquire`, through the framework wherever it has one (see "When it prompts"). `runner setup` is the exception: it still has hand-written prompts that don't check `ctx.interactable()`, which are the new/reconnect choice, `reconnect`'s workspace, runner and token questions, and the Docker settings (which have no flags). They still ask on a terminal under `-o json` or `CI`, and without a terminal they fail with `AppError::Prompt`.
 - Runner `service {install,uninstall,status}` share `run_systemctl` (strict; `sudo` when non-root) and `sudo_spawn_error`. `uninstall`'s `stop`/`disable` are deliberately lenient (not-running shouldn't fail); `daemon-reload` + unit removal stay strict. Always check `/run/systemd/system` exists first.
 - `upgrade`/`uninstall` are gated off when built `--features package-managed` (Homebrew/distro builds) — the CLI refuses to touch its own install, no path-sniffing.
-- Flags that take a secret also read an env var, and `--help` never prints its value: the `secret` kind and the context's `--token` set `hide_env_values` (`--token`/`PATR_TOKEN`, `--runner-token`/`PATR_RUNNER_TOKEN`). Files holding a token are opened with `.mode(0o600)` and also `set_permissions(0o600)`, since `mode` only applies when the file is created.
+- A flag that takes a secret may also read an env var, and `--help` never prints its value: the `secret` kind and the context's `--token` set `hide_env_values` (`--token`/`PATR_TOKEN`, `--runner-token`/`PATR_RUNNER_TOKEN`). Files holding a token are opened with `.mode(0o600)` and also `set_permissions(0o600)`, since `mode` only applies when the file is created.
 - `runner setup {new,reconnect}` writes `utils::runner_config_path()`, with the runner's SQLite beside it as `.db`. `new` needs a login. `reconnect` uses `--runner-token` if given (asked for when logged out); otherwise it regenerates the token (confirm, or `-y`). Reconnecting the runner already configured only swaps `apiToken`. Replacing another runner's config needs `-f` and a confirmation (or `-y`), because the new runner reconciles the old one's deployments, volumes included, off the host. Both ask every question before the call that creates or regenerates, so an aborted prompt changes nothing.
 - `runner current`, `runner deployments` (without `--runner`) and `reconnect --runner-token` call the API with the runner's own `patr_rn_…` token, which only reaches endpoints whose `client_type` lists `Runner`, within the runner's fixed permissions. A new call from them needs `Runner` added in `models`. `login` refuses a `patr_rn_` token before any request.
 

@@ -3,7 +3,9 @@ use clap::Subcommand;
 use self::{
 	container_registry::ContainerRegistryCommand,
 	deployment::DeploymentCommand,
+	domain::DomainCommand,
 	runner::RunnerCommand,
+	secret::SecretCommand,
 	workspace::WorkspaceCommand,
 };
 use crate::prelude::*;
@@ -12,8 +14,12 @@ use crate::prelude::*;
 mod container_registry;
 /// All deployment related commands (e.g. list, create, etc.)
 mod deployment;
+/// All domain related commands
+mod domain;
 /// All commands to setup / run a runner
 mod runner;
+/// All secret related commands
+mod secret;
 /// All the commands that can be executed on a workspace.
 mod workspace;
 
@@ -33,6 +39,12 @@ pub enum WorkspacedCommand {
 	/// All container registry related commands
 	#[command(flatten)]
 	ContainerRegistryCommand(ContainerRegistryCommand),
+	/// All secret related commands
+	#[command(flatten)]
+	SecretCommand(SecretCommand),
+	/// All domain related commands
+	#[command(flatten)]
+	DomainCommand(DomainCommand),
 }
 
 /// All commands that are executed on workspace related stuff
@@ -53,6 +65,12 @@ pub async fn execute(
 		}
 		WorkspacedCommand::ContainerRegistryCommand(command) => {
 			container_registry::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::SecretCommand(command) => {
+			secret::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::DomainCommand(command) => {
+			domain::execute(command, global_args, state).await
 		}
 	}
 }

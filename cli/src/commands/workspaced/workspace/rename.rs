@@ -1,20 +1,45 @@
+use models::api::workspace::*;
+
 use crate::prelude::*;
 
-/// Rename the workspace
+/// Rename a workspace
 #[derive(Command)]
 pub struct RenameWorkspace {
+	/// The workspace to rename
+	#[tui(search = Workspace, positional)]
+	pub workspace: Uuid,
 	/// New name of the workspace
-	#[tui(text, short = 'n')]
-	pub name: String,
+	#[tui(text, positional)]
+	pub new_name: String,
 }
 
 impl Command for RenameWorkspace {
-	type Context = WorkspaceContext;
+	type Context = AuthContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
-	async fn execute(self, _ctx: &Self::Context) -> Result<Self::Output, AppError> {
-		let Self { name: _name } = self;
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			workspace: workspace_id,
+			new_name,
+		} = self;
 
-		todo!()
+		make_request(
+			ApiRequest::<UpdateWorkspaceInfoRequest>::builder()
+				.path(UpdateWorkspaceInfoPath { workspace_id })
+				.headers(UpdateWorkspaceInfoRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.body(UpdateWorkspaceInfoRequest {
+					name: new_name.clone(),
+				})
+				.build(),
+		)
+		.await?;
+
+		Ok(Output {
+			text: format!("Renamed workspace `{workspace_id}` to `{new_name}`"),
+			json: ApiSuccessResponseBody::empty(),
+		})
 	}
 }
