@@ -96,6 +96,70 @@
 	--flex-10: 0 1 83.333%;
 	--flex-11: 0 1 91.6666%;
 	--flex-12: 0 1 100%;
+
+	/* Motion. The rules for using these are under "Motion" in CLAUDE.md. */
+	--ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+	--default-transition-duration: 150ms;
+	--default-transition-timing-function: ease;
+	--animate-fade-in: motion-fade-in 150ms ease backwards;
+	--animate-rise-in: motion-rise-in 200ms var(--ease-out-quint) backwards;
+}
+
+/*
+ * How far things move. Kept apart from the durations so that reduced motion can
+ * zero the movement and leave the fades alone.
+ */
+:root {
+	--motion-press-scale: 0.97;
+	--motion-pop-scale: 0.96;
+	--motion-dialog-scale: 0.97;
+	--motion-rise: 8px;
+	--motion-toast: 14px;
+	--motion-collapsed: 0fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--motion-press-scale: 1;
+		--motion-pop-scale: 1;
+		--motion-dialog-scale: 1;
+		--motion-rise: 0px;
+		--motion-toast: 0px;
+		--motion-collapsed: 1fr;
+	}
+}
+
+/* Colours change instantly on hover and fade once the pointer leaves. */
+@utility interactive-flat {
+	transition-property: color, background-color, border-color, text-decoration-color, opacity;
+	transition-duration: 150ms;
+	transition-timing-function: ease;
+
+	@media (hover: hover) {
+		&:hover {
+			transition-duration: 0s;
+		}
+	}
+}
+
+/*
+ * `interactive-flat`, plus a press. A press on a link or button inside the
+ * element belongs to that child, so it doesn't scale the parent too.
+ */
+@utility interactive {
+	transition-property: scale, color, background-color, border-color, text-decoration-color, opacity;
+	transition-duration: 100ms, 150ms, 150ms, 150ms, 150ms, 150ms;
+	transition-timing-function: var(--ease-out-quint), ease, ease, ease, ease, ease;
+
+	@media (hover: hover) {
+		&:hover {
+			transition-duration: 100ms, 0s, 0s, 0s, 0s, 0s;
+		}
+	}
+
+	&:active:not(:disabled, :has(:is(a, button):active)) {
+		scale: var(--motion-press-scale);
+	}
 }
 
 html,
@@ -149,7 +213,10 @@ body {
 		background-color: transparent;
 		@apply text-white border border-secondary-medium px-lg py-sm rounded-xs;
 		@apply focus:outline-none focus:border-primary focus:ring-0;
-		transition: all 0.2s ease;
+		transition:
+			color 150ms ease,
+			background-color 150ms ease,
+			border-color 150ms ease;
 	}
 
 	input[type="range"] {
@@ -184,6 +251,7 @@ body {
 	textarea:focus,
 	select:focus {
 		@apply bg-secondary-light;
+		transition-duration: 0s;
 	}
 
 	input::placeholder,
@@ -260,6 +328,168 @@ body {
 	opacity: 0.5;
 }
 
+@keyframes motion-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes motion-fade-out {
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes motion-rise-in {
+	from {
+		opacity: 0;
+		translate: 0 var(--motion-rise);
+	}
+}
+
+@keyframes motion-pop-in {
+	from {
+		opacity: 0;
+		scale: var(--motion-pop-scale);
+	}
+}
+
+@keyframes motion-pop-out {
+	to {
+		opacity: 0;
+		scale: var(--motion-pop-scale);
+	}
+}
+
+@keyframes motion-dialog-in {
+	from {
+		scale: var(--motion-dialog-scale);
+	}
+}
+
+@keyframes motion-dialog-out {
+	to {
+		scale: var(--motion-dialog-scale);
+	}
+}
+
+@keyframes motion-toast-in {
+	from {
+		opacity: 0;
+		translate: 0 calc(var(--motion-toast) * -1);
+	}
+}
+
+@keyframes motion-toast-out {
+	to {
+		opacity: 0;
+		translate: 0 calc(var(--motion-toast) * -1);
+	}
+}
+
+@keyframes motion-collapse-in {
+	from {
+		opacity: 0;
+		grid-template-rows: var(--motion-collapsed);
+	}
+}
+
+@keyframes motion-collapse-out {
+	to {
+		opacity: 0;
+		grid-template-rows: var(--motion-collapsed);
+	}
+}
+
+/*
+ * The classes `Presence`, `Collapse` and `MotionList` put on an element while it
+ * enters or leaves. Entering uses a `backwards` fill, because a scale or
+ * translate held after the animation would trap `position: fixed` children.
+ */
+.motion-fade-enter-active {
+	animation: motion-fade-in 150ms ease backwards;
+}
+
+.motion-fade-exit-active {
+	animation: motion-fade-out 100ms ease forwards;
+}
+
+.motion-pop-enter-active {
+	animation: motion-pop-in 150ms var(--ease-out-quint) backwards;
+}
+
+.motion-pop-exit-active {
+	animation: motion-pop-out 100ms var(--ease-out-quint) forwards;
+}
+
+.motion-dialog-enter-active {
+	animation: motion-fade-in 200ms var(--ease-out-quint) backwards;
+
+	> * {
+		animation: motion-dialog-in 200ms var(--ease-out-quint) backwards;
+	}
+}
+
+.motion-dialog-exit-active {
+	animation: motion-fade-out 150ms var(--ease-out-quint) forwards;
+
+	> * {
+		animation: motion-dialog-out 150ms var(--ease-out-quint) forwards;
+	}
+}
+
+.motion-toast-enter-active {
+	animation: motion-toast-in 200ms var(--ease-out-quint) backwards;
+}
+
+.motion-toast-exit-active {
+	animation: motion-toast-out 150ms var(--ease-out-quint) forwards;
+}
+
+.motion-collapse-enter-active {
+	animation: motion-collapse-in 200ms var(--ease-out-quint) backwards;
+}
+
+.motion-collapse-exit-active {
+	animation: motion-collapse-out 150ms var(--ease-out-quint) forwards;
+}
+
+/* Siblings sliding to where an added or removed item leaves them. */
+.motion-move {
+	transition: transform 200ms var(--ease-out-quint);
+}
+
+/*
+ * Collapses by animating its only row, so its single child must be able to
+ * shrink to nothing. `clip` rather than `hidden`: `hidden` makes a scroll
+ * container, and those all reserve a scrollbar gutter here. Only while moving,
+ * so focus rings aren't cut off at rest.
+ */
+.motion-collapse {
+	display: grid;
+	grid-template-rows: 1fr;
+	grid-template-columns: minmax(0, 1fr);
+
+	> * {
+		min-height: 0;
+	}
+
+	&.motion-collapse-enter-active > *,
+	&.motion-collapse-exit-active > * {
+		overflow: clip;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.motion-move {
+		transition: none;
+	}
+
+	.animate-pulse {
+		animation: none;
+	}
+}
+
 @keyframes pulse-dot {
 	0%,
 	100% {
@@ -308,6 +538,12 @@ body {
 
 .table-row:hover {
 	@apply bg-secondary-medium;
+}
+
+/* Inset, or the neighbouring rows cover it. Safari ignores the colour of its default ring. */
+.table-row:focus-visible {
+	outline: 2px solid var(--color-primary);
+	outline-offset: -2px;
 }
 
 .table-row > td {

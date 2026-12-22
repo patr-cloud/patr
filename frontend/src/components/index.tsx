@@ -56,6 +56,10 @@ import PasswordStrength from "~/components/password-strength";
 import Sidebar from "~/components/sidebar";
 import TopBar from "~/components/top-bar";
 import UnsavedChangesGuard from "~/components/unsaved-changes-guard";
+import Presence from "~/components/motion/presence";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
+import { createIndicator } from "~/components/motion/indicator";
 export {
 	Alert,
 	PageContainer,
@@ -117,4 +121,8 @@ export {
 	Sidebar,
 	TopBar,
 	UnsavedChangesGuard,
+	Presence,
+	Collapse,
+	MotionList,
+	createIndicator,
 };

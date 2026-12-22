@@ -22,7 +22,7 @@ type urlTypeT = "proxyUrl" | "redirect" | "proxyDeployment";
 interface ManageUrlRowProps {
 	managedUrl: WithId<ManagedUrl>;
 	domainInfo: GetDomainInfoInWorkspaceResponse;
-	onUpdate: () => void;
+	onUpdate: () => void | Promise<void>;
 	/** Name of a deployment by id; "…" while loading, undefined if it's gone. */
 	deploymentName: (deploymentId: string) => string | undefined;
 }
@@ -214,7 +214,7 @@ interface ManagedUrlComponentProps {
 	domainInfo: GetDomainInfoInWorkspaceResponse;
 	managedUrl: WithId<ManagedUrl>;
 	close: () => void;
-	onUpdate: () => void;
+	onUpdate: () => void | Promise<void>;
 }
 
 const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
@@ -253,7 +253,8 @@ const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
 			}
 
 			toast("Managed URL updated successfully", "success");
-			props.onUpdate?.();
+			await props.onUpdate?.();
+			props.close();
 		},
 		() => {
 			const urlTypeVal = urlType();

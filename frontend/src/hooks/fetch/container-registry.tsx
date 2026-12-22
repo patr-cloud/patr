@@ -14,6 +14,7 @@ import {
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { containerRegistryKeys, keepPreviousPagesWithin, keepPreviousWithin } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useContainerRegistriesQuery = (
@@ -143,13 +144,16 @@ export const useContainerRegistryInfoQuery = (id: Accessor<string>) => {
 export const useContainerManifestsQuery = (repoId: Accessor<string>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("digest");
 
 	return createQuery<ListContainerRepositoryManifestsResponse>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const id = repoId();
+		const queryKey = containerRegistryKeys.manifests(wsId ?? "", id);
 		return {
-			queryKey: containerRegistryKeys.manifests(wsId ?? "", id),
+			queryKey,
+			reconcile: mergeRows(queryKey),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			meta: { errorMessage: "Failed to fetch manifests" },
 			queryFn: async () => {
