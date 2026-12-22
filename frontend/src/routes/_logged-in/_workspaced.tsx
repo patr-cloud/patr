@@ -1,8 +1,17 @@
 import { createFileRoute, Outlet, useLocation } from "@tanstack/solid-router";
-import { createEffect, ErrorBoundary, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createSignal, ErrorBoundary, Match, on, Switch } from "solid-js";
 import { useWorkspacesQuery, useUserPermissionsQuery } from "~/hooks/fetch";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { Alert, Button, ButtonVariant, ErrorState, NoWorkspace, Presence, Sidebar } from "~/components";
+import {
+	Alert,
+	Button,
+	ButtonVariant,
+	ErrorState,
+	NoWorkspace,
+	Presence,
+	Sidebar,
+	createPageMotion,
+} from "~/components";
 import { useSidebar } from "~/components/sidebar/context";
 
 const WorkspacedLayout = () => {
@@ -11,6 +20,8 @@ const WorkspacedLayout = () => {
 	const location = useLocation();
 	const [workspaceId, setWorkspaceId] = useLastWorkspaceId();
 	const sidebar = useSidebar();
+	const [pageArea, setPageArea] = createSignal<HTMLElement>();
+	createPageMotion(pageArea);
 
 	createEffect(() => {
 		if (!workspacesQuery.isPending) {
@@ -56,7 +67,12 @@ const WorkspacedLayout = () => {
 					aria-hidden="true"
 				/>
 			</Presence>
-			<div class="flex-1 min-w-0 overflow-auto">
+			<div
+				ref={setPageArea}
+				class="flex-1 min-w-0 overflow-x-hidden overflow-y-auto"
+				data-scroll-area
+				data-scroll-restoration-id="page"
+			>
 				<ErrorBoundary
 					fallback={(err) => (
 						<div class="flex items-center justify-center h-full">

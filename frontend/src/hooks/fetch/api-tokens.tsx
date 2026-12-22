@@ -3,7 +3,7 @@ import { GetApiTokenInfoResponse, ListApiTokensResponse, UserApiToken, WithId } 
 
 import { createQuery } from "~/hooks/create-query";
 import { useAuthState } from "~/hooks/state-hooks";
-import { apiTokenKeys } from "~/hooks/query-keys";
+import { apiTokenKeys, keepPreviousWithin } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
@@ -45,6 +45,7 @@ export const useApiTokensQuery = (page: Accessor<string | undefined>, count: Acc
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch API tokens" },
 			queryFn: async () => {

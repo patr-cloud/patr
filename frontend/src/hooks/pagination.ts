@@ -96,6 +96,8 @@ const createPaginationState = (opts: {
 		opts.navigate({
 			search: (prev: Record<string, unknown>) => ({ ...prev, ...update }),
 			replace: true,
+			// The controls sit at the bottom, and should still be there for the next click.
+			resetScroll: false,
 		});
 	};
 

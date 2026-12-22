@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
+import { ContainerRepository, WithId } from "~/bindings";
 import { Title } from "@solidjs/meta";
 import { createSignal, ErrorBoundary, Match, Show, Switch } from "solid-js";
 import {
@@ -10,6 +12,7 @@ import {
 	PageContainerBody,
 	PageContainerHead,
 	useToast,
+	fadeNextPage,
 } from "~/components";
 import { useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
@@ -36,6 +39,14 @@ const ContainerRepositoryInfo = () => {
 
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => params().id);
 	const manifestsQuery = useContainerManifestsQuery(() => params().id);
+
+	// Not read while it's pending, which would suspend the whole page.
+	const repoInfo = () => (repoInfoQuery.isPending ? undefined : repoInfoQuery.data);
+	const cachedRow = useCachedRow<WithId<ContainerRepository>>(
+		(wsId) => [...containerRegistryKeys.all(wsId), "list"],
+		"repositories",
+		() => params().id
+	);
 
 	const refetchManifests = async () => {
 		const wsId = workspaceId();
@@ -72,6 +83,7 @@ const ContainerRepositoryInfo = () => {
 		}
 
 		toast("Repository deleted successfully", "success");
+		fadeNextPage();
 		navigate({ to: "/container-registry" });
 	};
 
@@ -84,7 +96,15 @@ const ContainerRepositoryInfo = () => {
 						<ErrorState message={`Error loading repository: ${err.message}`} onRetry={reset} />
 					)}
 				>
-					<Show when={!repoInfoQuery.isPending} fallback={<LoadingState label="Loading repository..." />}>
+					<Show
+						when={repoInfo() || !repoInfoQuery.isError}
+						fallback={
+							<ErrorState
+								message={`Error loading repository: ${repoInfoQuery.error?.message}`}
+								onRetry={() => repoInfoQuery.refetch()}
+							/>
+						}
+					>
 						<PageContainerHead
 							breadcrumbs={[
 								{
@@ -92,17 +112,18 @@ const ContainerRepositoryInfo = () => {
 									url: "/container-registry",
 								},
 								{
-									label: repoInfoQuery.data?.repository?.name || "Loading...",
+									label: repoInfo()?.repository.name ?? cachedRow()?.name,
+									morphId: params().id,
 								},
 							]}
 							subText="Store and manage container images for your deployments"
 							class="justify-between items-center"
 							actions={() => (
 								<div class="flex items-center justify-end gap-3">
-									<Show when={isAllowedDelete() && repoInfoQuery.data?.repository?.name}>
+									<Show when={isAllowedDelete() && repoInfo()?.repository.name}>
 										<DeleteModal
 											title="Do You Really Want to Delete This Repository?"
-											resourceName={repoInfoQuery.data?.repository?.name || ""}
+											resourceName={repoInfo()?.repository.name ?? ""}
 											onClickDelete={handleDelete}
 											isOpen={isDeleteModalOpen}
 											setIsOpen={setIsDeleteModalOpen}
@@ -139,10 +160,8 @@ const ContainerRepositoryInfo = () => {
 							)}
 						/>
 
-						<PageContainerBody class="flex flex-col justify-between gap-8">
-							<Switch
-								fallback={<General repoId={params().id} repositoryInfo={() => repoInfoQuery.data} />}
-							>
+						<PageContainerBody tab={tab()} class="flex flex-col justify-between gap-8">
+							<Switch fallback={<General repoId={params().id} repositoryInfo={repoInfo} />}>
 								<Match when={tab() === "images"}>
 									<Show
 										when={manifestsQuery.data}
@@ -152,7 +171,7 @@ const ContainerRepositoryInfo = () => {
 											<Versions
 												repoId={params().id}
 												imagePath={`${registryHost()}/${workspaceId() ?? ""}/${
-													repoInfoQuery.data?.repository?.name ?? ""
+													repoInfo()?.repository.name ?? ""
 												}`}
 												manifests={manifestList}
 												refetch={refetchManifests}

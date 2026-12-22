@@ -12,6 +12,7 @@ import {
 	PageContainerBody,
 	Pagination,
 	Table,
+	morphTarget,
 } from "~/components";
 import { createPaginationState, recoverFromOutOfBounds, useIsAllowed, paginationSearch } from "~/hooks";
 import { useServiceAccountsQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
@@ -96,6 +97,7 @@ const ListServiceAccounts = () => {
 								}
 							>
 								<Table
+									stale={serviceAccountsQuery.isPlaceholderData}
 									column_grids={["flex-3", "flex-5"]}
 									headings={["Name", "Description"]}
 									rows={serviceAccountsQuery.data?.serviceAccounts || []}
@@ -107,7 +109,10 @@ const ListServiceAccounts = () => {
 											})}
 										>
 											<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
-												<span class="truncate font-medium text-white">
+												<span
+													data-morph={morphTarget("name", serviceAccount.id)}
+													class="truncate font-medium text-white"
+												>
 													{serviceAccount.name}
 												</span>
 											</td>
@@ -125,7 +130,7 @@ const ListServiceAccounts = () => {
 										</ClickableRow>
 									)}
 								/>
-								<Pagination state={pagination} loading={serviceAccountsQuery.isFetching} />
+								<Pagination state={pagination} loading={serviceAccountsQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

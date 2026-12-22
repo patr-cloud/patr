@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
+import { Deployment, WithId } from "~/bindings";
 import { useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, ErrorBoundary, Match, Show, Switch } from "solid-js";
@@ -16,6 +18,7 @@ import {
 	PageContainerHead,
 	StatusChip,
 	useToast,
+	fadeNextPage,
 } from "~/components";
 import { createAuthenticatedAction } from "~/hooks";
 import useIsAllowed, { useGetPermissions } from "~/hooks/is-allowed";
@@ -42,12 +45,20 @@ const DeploymentInfo = () => {
 	const queryClient = useQueryClient();
 	const [isDeleteModalOpen, setIsDeleteModalOpen] = createSignal(false);
 
-	const isAllowedResource = useIsAllowed("deployment", "view", params().id);
+	const isAllowedResource = useIsAllowed("deployment", "view", () => params().id);
 	const deploymentPermissions = useGetPermissions("deployment", () => params().id || "");
 
 	const deploymentQuery = useDeploymentInfoQuery(() => params().id);
 
-	const deploymentData = () => deploymentQuery.data;
+	// Not read while it's pending, which would suspend the whole page.
+	const deploymentData = () => (deploymentQuery.isPending ? undefined : deploymentQuery.data);
+
+	const cachedRow = useCachedRow<WithId<Deployment>>(
+		(wsId) => [...deploymentKeys.all(wsId), "list"],
+		"deployments",
+		() => params().id
+	);
+	const status = () => deploymentData()?.status ?? cachedRow()?.status;
 
 	// For the start/stop toasts. Only fetched with permission to view the runner,
 	// so members without it don't get an error toast.
@@ -55,10 +66,15 @@ const DeploymentInfo = () => {
 	const runnerQuery = useRunnerInfoQuery(() => (runnerPermissions().view ? (deploymentData()?.runner ?? "") : ""));
 	const runner = () => (runnerQuery.isSuccess ? runnerQuery.data?.runner : undefined);
 
-	const refetchDeployment = () => {
+	const refetchDeployment = async () => {
 		const wsId = workspaceId();
 		if (wsId) {
-			queryClient.invalidateQueries({ queryKey: deploymentKeys.detail(wsId, params().id) });
+			// The list too, though it isn't on screen, or going back shows the old status.
+			queryClient.invalidateQueries({
+				queryKey: [...deploymentKeys.all(wsId), "list"],
+				refetchType: "all",
+			});
+			await queryClient.invalidateQueries({ queryKey: deploymentKeys.detail(wsId, params().id) });
 		}
 	};
 
@@ -97,7 +113,7 @@ const DeploymentInfo = () => {
 					"warn"
 				);
 			}
-			refetchDeployment();
+			await refetchDeployment();
 		}
 	);
 
@@ -139,7 +155,7 @@ const DeploymentInfo = () => {
 					"warn"
 				);
 			}
-			refetchDeployment();
+			await refetchDeployment();
 		}
 	);
 
@@ -167,6 +183,7 @@ const DeploymentInfo = () => {
 			}
 
 			toast("Deployment deleted successfully", "success");
+			fadeNextPage();
 			navigate({ to: "/deployments" });
 		}
 	);
@@ -190,8 +207,13 @@ const DeploymentInfo = () => {
 						)}
 					>
 						<Show
-							when={!deploymentQuery.isPending}
-							fallback={<LoadingState label="Loading deployment..." />}
+							when={deploymentData() || !deploymentQuery.isError}
+							fallback={
+								<ErrorState
+									message={`Error loading deployment: ${deploymentQuery.error?.message}`}
+									onRetry={() => deploymentQuery.refetch()}
+								/>
+							}
 						>
 							<PageContainerHead
 								breadcrumbs={[
@@ -200,19 +222,23 @@ const DeploymentInfo = () => {
 										url: "/deployments",
 									},
 									{
-										label: deploymentData()?.name ?? "Loading...",
+										label: deploymentData()?.name ?? cachedRow()?.name,
+										morphId: params().id,
 									},
 								]}
 								subText="A deployment represents a containerized application running on a runner."
 								class="justify-between items-center"
 								actions={() => (
 									<div class="flex items-center justify-end gap-4">
-										<Show when={deploymentData()?.status}>
-											<StatusChip
-												status={deploymentData()!.status}
-												size="md"
-												resourceType="deployment"
-											/>
+										<Show when={status()}>
+											{(current) => (
+												<StatusChip
+													morphId={params().id}
+													status={current()}
+													size="md"
+													resourceType="deployment"
+												/>
+											)}
 										</Show>
 										<Show when={deploymentData()?.shouldRun && deploymentPermissions().stop}>
 											<Button
@@ -331,12 +357,10 @@ const DeploymentInfo = () => {
 								)}
 							/>
 
-							<PageContainerBody class="flex flex-col justify-between gap-8">
+							<PageContainerBody tab={tab()} class="flex flex-col justify-between gap-8">
 								<Switch fallback={<div class="text-grey text-sm py-8 text-center">No such tab</div>}>
 									<Match when={tab() === "metrics"}>
-										<Show when={deploymentData()?.id}>
-											{(id) => <DeploymentMetrics deploymentId={id()} />}
-										</Show>
+										<DeploymentMetrics deploymentId={params().id} />
 									</Match>
 									<Match when={tab() === "info"}>
 										<DeploymentInfoUpdate deploymentId={params().id} />
@@ -345,7 +369,10 @@ const DeploymentInfo = () => {
 										<DeploymentEnvironment deploymentId={params().id} />
 									</Match>
 									<Match when={tab() === "logs"}>
-										<Show when={deploymentData()?.id}>
+										<Show
+											when={deploymentData()?.id}
+											fallback={<LoadingState label="Loading logs..." />}
+										>
 											{(id) => <DeploymentLogs deploymentId={id()} />}
 										</Show>
 									</Match>

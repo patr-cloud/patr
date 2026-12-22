@@ -1,4 +1,4 @@
-import { LinkOptions, useNavigate } from "@tanstack/solid-router";
+import { LinkOptions, useNavigate, useRouter } from "@tanstack/solid-router";
 import { ParentProps } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -18,6 +18,10 @@ interface ClickableProps {
  */
 const useOpenOnActivate = (link: () => LinkOptions) => {
 	const navigate = useNavigate();
+	const router = useRouter();
+
+	// What links do by themselves.
+	const preload = () => void router.preloadRoute(link()).catch(() => {});
 
 	const open = (e: Event & { currentTarget: Element }) => {
 		// The row or card has a `tabindex` itself, so the search ends there at the latest.
@@ -31,6 +35,8 @@ const useOpenOnActivate = (link: () => LinkOptions) => {
 		onKeyDown: (e: KeyboardEvent & { currentTarget: Element }) => {
 			if (e.key === "Enter" || e.key === " ") open(e);
 		},
+		onPointerEnter: preload,
+		onFocus: preload,
 	};
 };
 
@@ -45,6 +51,8 @@ const ClickableRow = (props: ParentProps<ClickableProps>) => {
 			inert={props.inert}
 			onClick={handlers.onClick}
 			onKeyDown={handlers.onKeyDown}
+			onPointerEnter={handlers.onPointerEnter}
+			onFocus={handlers.onFocus}
 			class={`table-row cursor-pointer ${props.inert ? "opacity-50" : ""} ${get(props.class) ?? ""}`}
 		>
 			{props.children}
@@ -69,6 +77,8 @@ const ClickableCard = (props: ParentProps<ClickableCardProps>) => {
 			inert={props.inert}
 			onClick={handlers.onClick}
 			onKeyDown={handlers.onKeyDown}
+			onPointerEnter={handlers.onPointerEnter}
+			onFocus={handlers.onFocus}
 			class={`interactive-card bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:-outline-offset-2 ${props.inert ? "opacity-50" : ""} ${get(props.class) ?? ""}`}
 		>
 			{props.children}

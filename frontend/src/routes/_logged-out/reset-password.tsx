@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onMount, untrack } from "solid-js";
 import { ResetPasswordRequest } from "~/bindings";
 import {
 	Button,
@@ -19,6 +19,7 @@ import { createAsyncAction } from "~/hooks";
 import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { searchString, validatePassword } from "~/utils/validation";
+import { setTypedEmail, typedEmail } from "./-components/typed-email";
 
 const ResetPassword = () => {
 	const navigate = useNavigate();
@@ -28,7 +29,7 @@ const ResetPassword = () => {
 	const initialEmail = search().email || "";
 	const initialOtp = search().otp || "";
 
-	const [email, setEmail] = createSignal(initialEmail);
+	const [email, setEmail] = createSignal(initialEmail || untrack(typedEmail));
 	const [emailError, setEmailError] = createSignal("");
 	const [otpDigits, setOtpDigits] = createSignal<string[]>(
 		initialOtp
@@ -119,11 +120,14 @@ const ResetPassword = () => {
 				method="post"
 				noValidate
 				onSubmit={onSubmit}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
-					<h1 class="font-bold text-2xl text-white">Reset Password</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Reset Password
+					</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Remembered it?</div>
 						<Link class="text-primary font-thin text-sm hover:underline" to="/login">
@@ -132,29 +136,33 @@ const ResetPassword = () => {
 					</div>
 				</div>
 
-				<Input
-					type={InputType.Text}
-					placeholder="Email"
-					autocomplete="email"
-					required={true}
-					name="email"
-					id="email"
-					value={email}
-					onInput={(e: Event) => {
-						setEmail((e.currentTarget as HTMLInputElement).value);
-						setEmailError("");
-					}}
-					styleVariant="medium"
-				/>
-				<FieldError message={emailError()} for="email" />
+				<div data-morph="email">
+					<Input
+						type={InputType.Text}
+						placeholder="Email"
+						autocomplete="email"
+						required={true}
+						name="email"
+						id="email"
+						value={email}
+						onInput={(e: Event) => {
+							setEmail((e.currentTarget as HTMLInputElement).value);
+							setTypedEmail((e.currentTarget as HTMLInputElement).value);
+							setEmailError("");
+						}}
+						styleVariant="medium"
+					/>
+					<FieldError message={emailError()} for="email" />
+				</div>
 
-				<div class="mt-6">
+				<div data-morph="otp" class="mt-6">
 					<p class="text-grey text-sm mb-3">Enter the 6-digit verification code sent to your email</p>
 					<OtpInput inputVariant="medium" otpDigits={otpDigits} setOtpDigits={setOtpDigits} />
 				</div>
 
 				<div
 					ref={setPasswordAnchor}
+					data-morph="password"
 					class="mt-6"
 					onFocusIn={() => setShowPasswordStrength(true)}
 					onFocusOut={(e) => {
@@ -180,21 +188,23 @@ const ResetPassword = () => {
 				<PasswordStrength password={newPassword} anchor={passwordAnchor} show={showPasswordStrength} />
 				<FieldError message={newPasswordError()} for="new-password" />
 
-				<PasswordInput
-					placeholder="Confirm new password"
-					autocomplete="new-password"
-					required={true}
-					name="confirm-password"
-					id="confirm-password"
-					value={confirmPassword}
-					onInput={(e) => {
-						setConfirmPassword((e.currentTarget as HTMLInputElement).value);
-						setConfirmPasswordError("");
-					}}
-					class="mt-4"
-					styleVariant="medium"
-				/>
-				<FieldError message={confirmPasswordError()} for="confirm-password" />
+				<div data-morph="confirm-password">
+					<PasswordInput
+						placeholder="Confirm new password"
+						autocomplete="new-password"
+						required={true}
+						name="confirm-password"
+						id="confirm-password"
+						value={confirmPassword}
+						onInput={(e) => {
+							setConfirmPassword((e.currentTarget as HTMLInputElement).value);
+							setConfirmPasswordError("");
+						}}
+						class="mt-4"
+						styleVariant="medium"
+					/>
+					<FieldError message={confirmPasswordError()} for="confirm-password" />
+				</div>
 
 				{/* Turnstile Widget */}
 				{IS_CLOUD && (
@@ -214,16 +224,18 @@ const ResetPassword = () => {
 					<Link to="/forgot-password" class="text-primary text-xs hover:underline font-light">
 						Request a new code
 					</Link>
-					<Button
-						loading={isLoading}
-						loadingContent={() => <span>Resetting...</span>}
-						variant={ButtonVariant.Contained}
-						class="py-4 text-base font-semibold px-8"
-						type="submit"
-						disabled={(IS_CLOUD && !turnstileToken()) || otpDigits().some((d) => d === "")}
-					>
-						Reset Password
-					</Button>
+					<div data-morph="submit">
+						<Button
+							loading={isLoading}
+							loadingContent={() => <span>Resetting...</span>}
+							variant={ButtonVariant.Contained}
+							class="py-4 text-base font-semibold px-8"
+							type="submit"
+							disabled={(IS_CLOUD && !turnstileToken()) || otpDigits().some((d) => d === "")}
+						>
+							Reset Password
+						</Button>
+					</div>
 				</div>
 			</form>
 

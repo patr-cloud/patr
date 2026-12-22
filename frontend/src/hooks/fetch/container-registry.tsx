@@ -34,6 +34,7 @@ export const useContainerRegistriesQuery = (
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch container registries" },
 			queryFn: async () => {

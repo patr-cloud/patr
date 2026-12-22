@@ -20,6 +20,7 @@ import {
 	Pagination,
 	Table,
 	StatusChip,
+	morphTarget,
 } from "~/components";
 import { lt } from "semver";
 import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
@@ -40,8 +41,11 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 			})}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
+				<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0">
+					{props.item.name}
+				</h3>
 				<StatusChip
+					morphId={props.item.id}
 					status={props.item.connected ? "connected" : props.item.lastSeen ? "unreachable" : "not set up"}
 				/>
 			</div>
@@ -146,13 +150,14 @@ const ListRunnersPage = () => {
 									/>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div class="md:hidden flex flex-col gap-2" data-stale={runnersQuery.isPlaceholderData}>
 									<For each={runnersQuery.data?.runners || []}>
 										{(item) => <RunnerCard item={item} />}
 									</For>
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={runnersQuery.isPlaceholderData}
 										column_grids={["flex-3", "flex-2", "flex-2", "flex-2", "flex-3"]}
 										rows={runnersQuery.data?.runners || []}
 										headings={["Name", "Status", "Version", "Last Seen", "ID"]}
@@ -180,13 +185,19 @@ const ListRunnersPage = () => {
 														role="cell"
 														class="flex-3 flex items-center justify-start min-w-0"
 													>
-														<span class="truncate font-medium text-white">{item.name}</span>
+														<span
+															data-morph={morphTarget("name", item.id)}
+															class="truncate font-medium text-white"
+														>
+															{item.name}
+														</span>
 													</td>
 													<td
 														role="cell"
 														class="flex-2 flex items-center justify-center min-w-0"
 													>
 														<StatusChip
+															morphId={item.id}
 															status={
 																item.connected
 																	? "connected"
@@ -250,7 +261,7 @@ const ListRunnersPage = () => {
 										}}
 									/>
 								</div>
-								<Pagination state={pagination} loading={runnersQuery.isFetching} />
+								<Pagination state={pagination} loading={runnersQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

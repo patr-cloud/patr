@@ -3,7 +3,7 @@ import { Deployment, GetDeploymentInfoResponse, ListDeploymentResponse, WithId }
 
 import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { deploymentKeys } from "~/hooks/query-keys";
+import { deploymentKeys, keepPreviousWithin } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
@@ -23,6 +23,7 @@ export const useDeploymentsQuery = (page: Accessor<string | undefined>, count: A
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch deployments" },
 			refetchInterval: (query: { state: { data?: { deployments: { status: string }[] } } }) =>

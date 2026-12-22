@@ -23,6 +23,7 @@ import {
 	ErrorState,
 	IconButton,
 	LoadingState,
+	morphTarget,
 } from "~/components";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { httpRequest } from "~/utils/http-request";
@@ -169,7 +170,9 @@ const DomainCard = (props: { item: WorkspaceDomain }) => {
 			link={linkOptions({ to: "/domains/$id", params: { id: props.item.id } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
+				<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0">
+					{props.item.name}
+				</h3>
 				<div class="flex items-center gap-2 shrink-0">
 					<StatusChip status={props.item.isVerified ? "verified" : "not verified"} />
 					<Show when={!props.item.isVerified}>
@@ -265,13 +268,14 @@ const ListDomainsPage = () => {
 									/>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div class="md:hidden flex flex-col gap-2" data-stale={domainsQuery.isPlaceholderData}>
 									<For each={domainsQuery.data?.domains || []}>
 										{(item) => <DomainCard item={item} />}
 									</For>
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={domainsQuery.isPlaceholderData}
 										column_grids={["flex-5", "flex-4"]}
 										rows={domainsQuery.data?.domains || []}
 										headings={["Domain", "Status"]}
@@ -280,7 +284,12 @@ const ListDomainsPage = () => {
 												link={linkOptions({ to: "/domains/$id", params: { id: item.id } })}
 											>
 												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
-													<span class="truncate font-medium text-white">{item.name}</span>
+													<span
+														data-morph={morphTarget("name", item.id)}
+														class="truncate font-medium text-white"
+													>
+														{item.name}
+													</span>
 												</td>
 												<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
 													<div class="flex items-center gap-2">
@@ -296,7 +305,7 @@ const ListDomainsPage = () => {
 										)}
 									/>
 								</div>
-								<Pagination state={pagination} loading={domainsQuery.isFetching} />
+								<Pagination state={pagination} loading={domainsQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

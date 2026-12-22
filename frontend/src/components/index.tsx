@@ -61,6 +61,7 @@ import Collapse from "~/components/motion/collapse";
 import MotionList from "~/components/motion/motion-list";
 import { createIndicator } from "~/components/motion/indicator";
 import IconSwap from "~/components/motion/icon-swap";
+import { createPageMotion, fadeNextPage, morphCard, morphTarget } from "~/components/motion/navigation";
 import IconButton from "~/components/icon-button";
 import FieldError from "~/components/field-error";
 import LoadingState from "~/components/loading-state";
@@ -131,6 +132,10 @@ export {
 	Collapse,
 	MotionList,
 	createIndicator,
+	createPageMotion,
+	fadeNextPage,
+	morphCard,
+	morphTarget,
 	IconSwap,
 	IconButton,
 	FieldError,

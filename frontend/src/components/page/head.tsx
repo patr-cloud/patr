@@ -1,9 +1,10 @@
 import { Link as RouterLink, LinkOptions } from "@tanstack/solid-router";
-import { createSignal, For, JSX, mergeProps, Show } from "solid-js";
+import { createSignal, For, Index, JSX, mergeProps, Show, untrack } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
 import Link from "~/components/link";
 import { createIndicator } from "~/components/motion/indicator";
+import { morphTarget } from "~/components/motion/navigation";
 
 export interface HeadTabProps {
 	/** Additional CSS classes for the tab container */
@@ -104,8 +105,11 @@ const HeadTab = (rawProps: HeadTabProps) => {
 };
 
 type Breadcrumb = {
-	label: string;
+	/** Undefined while it's loading: a grey bar stands in for it, and the name fades in. */
+	label: string | undefined;
 	url?: string;
+	/** The ID of the resource it names. The name then travels between here and the resource's list. */
+	morphId?: string;
 };
 
 interface PageContainerHeadProps {
@@ -139,23 +143,53 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 				<div class="mx-auto w-full max-w-300 flex flex-col items-start gap-3 md:flex-row md:justify-between md:items-center md:gap-2">
 					<div class="flex flex-col gap-2 justify-start min-w-0 w-full md:w-auto">
 						<div class="flex gap-4 items-center select-none flex-wrap">
-							<For each={props.breadcrumbs}>
+							<Index each={props.breadcrumbs}>
 								{(crumb, index) => {
+									const wasLoading = untrack(() => !crumb().label);
+
 									return (
 										<>
-											<Show when={index() !== 0}>
+											<Show when={index !== 0}>
 												<span class="text-xl text-white">&gt;</span>
 											</Show>
 
 											<h1
-												class={`text-xl ${crumb.url ? "text-primary cursor-pointer" : "text-white"}`}
+												class={`text-xl ${crumb().url ? "text-primary cursor-pointer" : "text-white"}`}
 											>
-												{crumb.url ? <Link href={crumb.url}>{crumb.label}</Link> : crumb.label}
+												<Show
+													when={crumb().label}
+													fallback={
+														<span
+															role="status"
+															aria-label="Loading..."
+															class="block h-6 w-40 rounded-xs bg-white/10 animate-fade-in-late"
+														/>
+													}
+												>
+													{(label) => (
+														<Show
+															when={crumb().url}
+															fallback={
+																<span
+																	data-morph={
+																		crumb().morphId &&
+																		morphTarget("name", crumb().morphId!)
+																	}
+																	class={`inline-block ${wasLoading ? "animate-fade-in" : ""}`}
+																>
+																	{label()}
+																</span>
+															}
+														>
+															{(url) => <Link href={url()}>{label()}</Link>}
+														</Show>
+													)}
+												</Show>
 											</h1>
 										</>
 									);
 								}}
-							</For>
+							</Index>
 						</div>
 
 						<p class="text-grey text-xs">{props.subText}</p>

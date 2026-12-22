@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
 import type { SocialLoginSetupRequest, SocialLoginSetupResponse } from "~/bindings";
-import { Button, FieldError, Input, InputType, useToast } from "~/components";
+import { Button, FieldError, Input, InputType, morphCard, useToast } from "~/components";
 import { ButtonVariant } from "~/utils/color";
 import { createAsyncAction } from "~/hooks";
 import { useFinishLogin } from "~/hooks/use-finish-login";
@@ -83,7 +83,7 @@ const CompleteGithubSignup = () => {
 		} else {
 			switch (resp.data?.error) {
 				case "inviteRequired":
-					setIsInviteRequired(true);
+					morphCard(() => setIsInviteRequired(true));
 					break;
 				case "socialLoginFailed":
 					toast("Your GitHub session has expired. Please sign in with GitHub again.", "error");
@@ -101,7 +101,7 @@ const CompleteGithubSignup = () => {
 			<Title>Complete Profile | Patr</Title>
 
 			<Show when={isInviteRequired()}>
-				<GithubInviteRequired onRetry={() => setIsInviteRequired(false)} />
+				<GithubInviteRequired onRetry={() => morphCard(() => setIsInviteRequired(false))} />
 			</Show>
 
 			<form
@@ -113,11 +113,14 @@ const CompleteGithubSignup = () => {
 						toast("An unexpected error occurred. Please try again.", "error");
 					});
 				}}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-6">
-					<h1 class="font-bold text-2xl text-white mb-2">Complete your profile</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white mb-2">
+						Complete your profile
+					</h1>
 					<p class="text-gray-400 text-sm">
 						Your details have been pre-filled from GitHub — feel free to edit them.
 					</p>
@@ -175,15 +178,17 @@ const CompleteGithubSignup = () => {
 
 					{/* Submit */}
 					<div class="pt-8 w-full flex justify-end">
-						<Button
-							variant={ButtonVariant.Contained}
-							class="py-4 text-base font-semibold px-8"
-							type="submit"
-							loading={isLoading}
-							loadingContent={() => <span>Creating account...</span>}
-						>
-							Create Account
-						</Button>
+						<div data-morph="submit">
+							<Button
+								variant={ButtonVariant.Contained}
+								class="py-4 text-base font-semibold px-8"
+								type="submit"
+								loading={isLoading}
+								loadingContent={() => <span>Creating account...</span>}
+							>
+								Create Account
+							</Button>
+						</div>
 					</div>
 				</div>
 			</form>

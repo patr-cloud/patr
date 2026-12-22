@@ -2,7 +2,7 @@ import { Accessor } from "solid-js";
 import type { MetricDataPoint } from "~/bindings";
 import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { deploymentKeys, runnerKeys } from "~/hooks/query-keys";
+import { deploymentKeys, keepPreviousWithin, runnerKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 const fetchMetrics = async (baseUrl: string, metricNames: string[], interval: string) => {
@@ -40,8 +40,10 @@ export const useRunnerMetricsQuery = (
 		const wsId = workspaceId();
 		const id = runnerId();
 		const intervalVal = interval();
+		const queryKey = runnerKeys.metrics(wsId ?? "", id, intervalVal);
 		return {
-			queryKey: runnerKeys.metrics(wsId ?? "", id, intervalVal),
+			queryKey,
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -1)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			queryFn: () =>
 				fetchMetrics(
@@ -66,8 +68,10 @@ export const useDeploymentMetricsQuery = (
 		const wsId = workspaceId();
 		const id = deploymentId();
 		const intervalVal = interval();
+		const queryKey = deploymentKeys.metrics(wsId ?? "", id, intervalVal);
 		return {
-			queryKey: deploymentKeys.metrics(wsId ?? "", id, intervalVal),
+			queryKey,
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -1)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			queryFn: () =>
 				fetchMetrics(
