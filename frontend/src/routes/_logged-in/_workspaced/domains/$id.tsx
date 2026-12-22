@@ -122,10 +122,10 @@ const DomainInfo = () => {
 		}
 	};
 
-	const refetchManagedUrls = () => {
+	const refetchManagedUrls = async () => {
 		const wsId = workspaceId();
 		if (wsId) {
-			queryClient.invalidateQueries({ queryKey: managedUrlKeys.list(wsId, params().id) });
+			return queryClient.invalidateQueries({ queryKey: managedUrlKeys.list(wsId, params().id) });
 		}
 	};
 
