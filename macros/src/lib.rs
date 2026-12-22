@@ -19,6 +19,8 @@ mod declare_stream_endpoint;
 /// A macro to generate email templates. This is used to generate the email
 /// templates to send in the background worker.
 mod email_template;
+/// A derive macro that turns an enum into a group of inputs of the CLI.
+mod group;
 /// A derive macro for the `HasHeaders` trait.
 mod has_headers;
 /// A derive macro to generate an enum of all fields and a search struct
@@ -212,7 +214,7 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
 /// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
-/// X`, `map` or `list(<kind>)`, with the modifiers `positional`, `short =
+/// X`, `map`, `list(<kind>)` or `group`, with the modifiers `positional`, `short =
 /// 'c'`, `alias = "…"`, `scope = <field>`, `env = "…"`, `default = <expr>`,
 /// `validate = <fn>` and `separator = 'c'`. A field is required unless its
 /// type is an `Option`, a `bool` or a map.
@@ -238,6 +240,11 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// none. It can't be `positional`, and has no `scope` or `default`. On the
 /// form its items are listed under it, where each can be removed and more can
 /// be added.
+///
+/// A `group` field is an enum with `#[derive(TuiGroup)]`, or an `Option` of one.
+/// Its flag takes the variant, and every field of the variants is a flag of
+/// the command as well. It can't be `positional`, and has no `default`. On the
+/// form the inputs of the variant that is picked are listed under it.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
 /// It is given by name or ID, or picked from a list on the form. `scope =
@@ -272,6 +279,67 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
 	command::parse(input)
+}
+
+/// A derive macro that turns an enum into a group of inputs of the CLI: a
+/// value that is one of several variants, each with its own inputs. A command
+/// takes one with a `#[tui(group)]` field.
+///
+/// The flag of that field takes the variant, written in kebab-case, and the
+/// variant's doc comment is what `--help` says of it. Each field of a variant
+/// is a flag of the command, named after it without a prefix, with a
+/// `#[tui(<kind>, …)]` as on a command. A field that several variants declare
+/// is one flag, so it has to have the same type and the same `tui` in each of
+/// them. `--help` lists the flags under the enum's doc comment, each with the
+/// variants it goes with.
+///
+/// A field of a variant can't be a `map`, a `list` or a `group`, and can't be
+/// `positional` or have a `scope` or an `env`. A `secret` in one is kept out
+/// of the `Debug` of the generated args, as it is on a command. Every `search`
+/// in a group is looked up with the context of the first one, which the
+/// context of the command has to be or deref to.
+///
+/// A flag that only belongs to other variants than the one that was given is
+/// an error. The variant is never worked out from the flags that were given:
+/// without it they are kept, and the variant is asked for or missing. The
+/// required fields of the variant that is picked are required inputs of the
+/// command.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// What a managed URL does with a request
+/// #[derive(TuiGroup)]
+/// pub enum UrlType {
+///     /// Send requests to a deployment
+///     ProxyDeployment {
+///         /// The deployment to send requests to
+///         #[tui(search = Deployment)]
+///         deployment: Uuid,
+///         /// The port of the deployment to send requests to
+///         #[tui(number)]
+///         port: u16,
+///     },
+///     /// Redirect requests to another URL
+///     Redirect {
+///         /// The URL to redirect requests to
+///         #[tui(text)]
+///         url: String,
+///     },
+/// }
+/// ```
+///
+/// This will generate an enum `UrlTypeVariant` of the variants without their
+/// fields, a struct `UrlTypeArgs` for clap to parse the fields with, and a
+/// struct `UrlTypeInputs` that holds the variant that is picked as `variant`
+/// and an input per field while they are filled in, which is what a command's
+/// `prepare` sees. `UrlTypeInputs::new` builds those from what clap parsed, and
+/// the enum's `Group` impl is its row on the form, the prompts of that row and
+/// the ones under it, and how the inputs become the enum. The derive of the
+/// command names the three by adding to the name of the field's type, so they
+/// have to be in scope wherever the enum is.
+#[proc_macro_derive(TuiGroup, attributes(tui))]
+pub fn group(input: TokenStream) -> TokenStream {
+	group::parse(input)
 }
 
 /// A derive macro that makes it easy to implement `HasHeader` for every single

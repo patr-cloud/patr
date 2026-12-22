@@ -31,7 +31,7 @@ use syn::{
 };
 
 /// The kind of input a field is
-enum Kind {
+pub(super) enum Kind {
 	/// A line of text
 	Text,
 	/// A number
@@ -50,10 +50,12 @@ enum Kind {
 	Map,
 	/// Any number of items, given one or several at a time
 	List(Element),
+	/// One of the variants of a `Group`, with the inputs of that variant
+	Group,
 }
 
 /// The kind of input each item of a list is
-enum Element {
+pub(super) enum Element {
 	/// A line of text
 	Text,
 	/// The ID of a `Searchable`, given by name or ID or picked from a list
@@ -61,25 +63,25 @@ enum Element {
 }
 
 /// The code generated for one field
-struct Input {
+pub(super) struct Input {
 	/// The fields it adds to the args struct
-	args: TokenStream2,
+	pub(super) args: TokenStream2,
 	/// The names of those fields
-	arg_names: Vec<Ident>,
+	pub(super) arg_names: Vec<Ident>,
 	/// The field it adds to the inputs struct
-	field: TokenStream2,
+	pub(super) field: TokenStream2,
 	/// Turns what was parsed into the input of the field
-	given: TokenStream2,
+	pub(super) given: TokenStream2,
 	/// Its row on the form, if it has one
-	row: Option<TokenStream2>,
+	pub(super) row: Option<TokenStream2>,
 	/// Opens the prompt of its row, and says whether it was answered
-	edit: Option<TokenStream2>,
+	pub(super) edit: Option<TokenStream2>,
 	/// Takes the value of the field out of its input
-	finish: TokenStream2,
+	pub(super) finish: TokenStream2,
 	/// The field whose value scopes the lookup of this one
 	scope: Option<Ident>,
 	/// Whether its value is never shown
-	secret: bool,
+	pub(super) secret: bool,
 }
 
 impl Parse for Input {
@@ -481,6 +483,71 @@ impl Parse for Input {
 					secret: false,
 				});
 			}
+			Kind::Group => {
+				let required = option_inner(ty).is_none();
+				let group_variant = group_type(inner, "Variant")?;
+				let group_args = group_type(inner, "Args")?;
+				let group_inputs = group_type(inner, "Inputs")?;
+				let flags = format_ident!("{name}_flags");
+				let flags_doc = format!(" The flags of what `--{long}` picks");
+
+				return Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[arg(#arg, value_enum, help_heading = #group_args::HEADING)]
+						pub #ident: Option<#group_variant>,
+						#[doc = #flags_doc]
+						#[command(flatten)]
+						pub #flags: #group_args,
+					},
+					arg_names: vec![ident.clone(), flags.clone()],
+					field: quote! {
+						#(#docs)*
+						pub #ident: #group_inputs,
+					},
+					given: quote! {
+						let #ident = #group_inputs::new(&__ctx, #flag, #ident, #flags).await?;
+					},
+					row: Some(quote! {
+						<#inner as crate::tui::Group>::row(
+							&inputs.#ident,
+							#flag,
+							#description,
+							#required,
+						)
+					}),
+					edit: Some(quote! {
+						<#inner as crate::tui::Group>::edit(
+							&mut inputs.#ident,
+							ctx,
+							#description,
+							child,
+							back,
+						)
+						.await?
+					}),
+					finish: if required {
+						quote! {
+							crate::tui::Input::new(<#inner as crate::tui::Group>::finish(
+								__inputs.#ident,
+								#flag,
+								#description,
+							)?)
+							.require(#flag, #description)?
+						}
+					} else {
+						quote! {
+							<#inner as crate::tui::Group>::finish(
+								__inputs.#ident,
+								#flag,
+								#description,
+							)?
+						}
+					},
+					scope: None,
+					secret: false,
+				});
+			}
 			Kind::Flag => {
 				return Err(Error::new(
 					ty.span(),
@@ -567,19 +634,19 @@ impl Parse for Input {
 }
 
 /// What `#[tui(…)]` says about a field
-struct Tui {
+pub(super) struct Tui {
 	/// The kind of input the field is
-	kind: Kind,
+	pub(super) kind: Kind,
 	/// Whether the input is given by position instead of by flag
-	positional: bool,
+	pub(super) positional: bool,
 	/// The short version of the flag
 	short: Option<LitChar>,
 	/// Other names the flag goes by
 	aliases: Vec<LitStr>,
 	/// The field whose value scopes the lookup of a `search`
-	scope: Option<Ident>,
+	pub(super) scope: Option<Ident>,
 	/// The environment variable the input is also read from
-	env: Option<LitStr>,
+	pub(super) env: Option<LitStr>,
 	/// The value the input starts with
 	default: Option<Expr>,
 	/// The function that refuses values of a `number`
@@ -606,9 +673,11 @@ impl Parse for Tui {
 		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
 			match meta {
 				Meta::Path(path)
-					if ["text", "number", "secret", "flag", "select", "file", "map"]
-						.iter()
-						.any(|name| path.is_ident(name)) =>
+					if [
+						"text", "number", "secret", "flag", "select", "file", "map", "group",
+					]
+					.iter()
+					.any(|name| path.is_ident(name)) =>
 				{
 					if kind.is_some() {
 						return Err(Error::new(path.span(), "expected a single kind"));
@@ -627,8 +696,10 @@ impl Parse for Tui {
 							Kind::Select
 						} else if path.is_ident("file") {
 							Kind::File
-						} else {
+						} else if path.is_ident("map") {
 							Kind::Map
+						} else {
+							Kind::Group
 						},
 					);
 				}
@@ -757,7 +828,7 @@ impl Parse for Tui {
 			return Err(Error::new(
 				span,
 				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `file`, `search = \
-				 <type>`, `map` or `list(<kind>)`",
+				 <type>`, `map`, `list(<kind>)` or `group`",
 			));
 		};
 
@@ -772,6 +843,18 @@ impl Parse for Tui {
 				return Err(Error::new(
 					default.span(),
 					"a `list` can't have a `default`",
+				));
+			}
+		}
+
+		if let Kind::Group = kind {
+			if let Some(span) = positional {
+				return Err(Error::new(span, "a `group` can't be positional"));
+			}
+			if let Some(default) = &default {
+				return Err(Error::new(
+					default.span(),
+					"a `group` can't have a `default`",
 				));
 			}
 		}
@@ -957,7 +1040,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		.collect::<Vec<_>>();
 
 	let args_ident = format_ident!("{ident}Args");
-	let args_name = args_ident.to_string();
 	let args_doc = format!(" The flags of [`{ident}`]");
 	let inputs_ident = format_ident!("{ident}Inputs");
 	let inputs_doc = format!(" The inputs of [`{ident}`] while they are being filled in");
@@ -994,37 +1076,17 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		)
 	};
 
-	let (derives, debug) = if inputs.iter().any(|input| input.secret) {
-		let debug_fields = inputs.iter().flat_map(|input| {
-			input.arg_names.iter().map(move |name| {
-				let label = name.to_string();
-
-				if input.secret {
-					quote!(.field(#label, &self.#name.as_ref().map(|_| "***")))
-				} else {
-					quote!(.field(#label, &self.#name))
-				}
-			})
-		});
-		let debug_interactive = form.then(|| quote!(.field("interactive", &self.interactive)));
-
-		(
-			quote!(Clone, ::clap::Args),
-			Some(quote! {
-				impl ::core::fmt::Debug for #args_ident {
-					fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-						f.debug_struct(#args_name)
-							#(#debug_fields)*
-							#debug_interactive
-							.field("context_flags", &self.context_flags)
-							.finish()
-					}
-				}
-			}),
-		)
-	} else {
-		(quote!(Debug, Clone, ::clap::Args), None)
-	};
+	let debug_interactive = form.then(|| quote!(.field("interactive", &self.interactive)));
+	let (derives, debug) = args_debug(
+		&args_ident,
+		inputs
+			.iter()
+			.flat_map(|input| input.arg_names.iter().map(move |name| (name, input.secret))),
+		quote! {
+			#debug_interactive
+			.field("context_flags", &self.context_flags)
+		},
+	);
 
 	Ok(quote! {
 		#[doc = #args_doc]
@@ -1120,8 +1182,49 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	})
 }
 
+/// What an args struct derives, and the `Debug` it is given in place of the
+/// derived one when any of its fields holds a secret, which shows those as
+/// `***`. `fields` are the fields the inputs add to it, each with whether it
+/// holds a secret, and `rest` adds the fields that never do.
+pub(super) fn args_debug<'a>(
+	args_ident: &Ident,
+	fields: impl Iterator<Item = (&'a Ident, bool)>,
+	rest: TokenStream2,
+) -> (TokenStream2, Option<TokenStream2>) {
+	let fields = fields.collect::<Vec<_>>();
+
+	if !fields.iter().any(|(_, secret)| *secret) {
+		return (quote!(Debug, Clone, ::clap::Args), None);
+	}
+
+	let args_name = args_ident.to_string();
+	let debug_fields = fields.into_iter().map(|(name, secret)| {
+		let label = name.to_string();
+
+		if secret {
+			quote!(.field(#label, &self.#name.as_ref().map(|_| "***")))
+		} else {
+			quote!(.field(#label, &self.#name))
+		}
+	});
+
+	(
+		quote!(Clone, ::clap::Args),
+		Some(quote! {
+			impl ::core::fmt::Debug for #args_ident {
+				fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+					f.debug_struct(#args_name)
+						#(#debug_fields)*
+						#rest
+						.finish()
+				}
+			}
+		}),
+	)
+}
+
 /// The first paragraph of a doc comment, on one line
-fn description(attrs: &[Attribute]) -> String {
+pub(super) fn description(attrs: &[Attribute]) -> String {
 	attrs
 		.iter()
 		.filter(|attr| attr.path().is_ident("doc"))
@@ -1142,6 +1245,28 @@ fn description(attrs: &[Attribute]) -> String {
 		.take_while(|line| !line.is_empty())
 		.collect::<Vec<_>>()
 		.join(" ")
+}
+
+/// A type `#[derive(TuiGroup)]` generates beside a group, which is named
+/// after the group with `suffix` after it, at the path the group is at
+fn group_type(ty: &Type, suffix: &str) -> Result<Path, Error> {
+	let Type::Path(type_path) = ty else {
+		return Err(Error::new(ty.span(), "a `group` is named by its path"));
+	};
+
+	let mut path = type_path.path.clone();
+
+	let Some(segment) = path
+		.segments
+		.last_mut()
+		.filter(|segment| type_path.qself.is_none() && segment.arguments.is_none())
+	else {
+		return Err(Error::new(ty.span(), "a `group` is named by its path"));
+	};
+
+	segment.ident = format_ident!("{}{suffix}", segment.ident);
+
+	Ok(path)
 }
 
 /// The `T` of an `Option<T>`

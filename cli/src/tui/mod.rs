@@ -4,6 +4,8 @@ mod file;
 mod flag;
 /// The form a command's inputs are filled in on
 mod form;
+/// A value that is one of several variants, each with its own inputs
+mod group;
 /// Any number of items
 mod list;
 /// Keys with a value each
@@ -25,6 +27,7 @@ pub use self::{
 	file::*,
 	flag::*,
 	form::*,
+	group::*,
 	list::*,
 	map::*,
 	number::*,

@@ -172,6 +172,15 @@ fn listed(rows: Vec<Row>) -> Vec<(usize, Option<usize>, Row)> {
 		.collect()
 }
 
+/// The rows of a form that are required and have no value, as [`listed`]
+/// lists them
+fn missing(rows: Vec<Row>) -> Vec<(usize, Option<usize>, Row)> {
+	listed(rows)
+		.into_iter()
+		.filter(|(_, _, row)| row.is_missing())
+		.collect()
+}
+
 /// The terminal's alternate screen, which a form is drawn on so that it leaves
 /// nothing behind. Dropping it goes back to the main screen.
 struct AlternateScreen;
@@ -195,7 +204,7 @@ impl Drop for AlternateScreen {
 /// command. The form only opens when a required input is missing or
 /// `--interactive` was given, and missing inputs are an error when the command
 /// can't prompt. A single missing input is asked for on its own, without the
-/// form.
+/// form, which still opens if answering it leaves others missing.
 pub async fn form<C>(
 	mut inputs: C::Inputs,
 	ctx: &C::Context,
@@ -205,11 +214,7 @@ where
 	C: Form,
 {
 	if !local.interactive {
-		let missing = C::rows(&inputs)
-			.into_iter()
-			.enumerate()
-			.filter(|(_, row)| row.is_missing())
-			.collect::<Vec<_>>();
+		let missing = missing(C::rows(&inputs));
 
 		if missing.is_empty() {
 			return C::finish(inputs);
@@ -219,7 +224,7 @@ where
 			return Err(AppError::MissingInput {
 				flags: missing
 					.into_iter()
-					.map(|(_, row)| MissingFlag {
+					.map(|(_, _, row)| MissingFlag {
 						flag: row.flag.to_string(),
 						description: row.description.to_string(),
 					})
@@ -227,14 +232,21 @@ where
 			});
 		}
 
-		if let [(index, _)] = missing[..] {
-			C::edit(&mut inputs, ctx, index, None, false).await?;
+		if let [(index, child, _)] = missing[..] {
+			C::edit(&mut inputs, ctx, index, child, false).await?;
 
-			if C::rows(&inputs)[index].is_missing() {
+			let missing = self::missing(C::rows(&inputs));
+
+			if missing
+				.iter()
+				.any(|(at, under, _)| (*at, *under) == (index, child))
+			{
 				return Err(AppError::Aborted);
 			}
 
-			return C::finish(inputs);
+			if missing.is_empty() {
+				return C::finish(inputs);
+			}
 		}
 	}
 

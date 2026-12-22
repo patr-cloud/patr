@@ -18,7 +18,7 @@ pub mod utils;
 
 /// A prelude that re-exports commonly used items.
 pub mod prelude {
-	pub use macros::Command;
+	pub use macros::{Command, TuiGroup};
 	pub use models::prelude::*;
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 
@@ -33,15 +33,10 @@ pub mod prelude {
 			AuthState,
 			Channel,
 			ToJsonValue,
-			binding_text,
 			clear_screen,
 			constants,
 			format_size,
 			make_request,
-			resolve_binding_resource,
-			resource_names,
-			resource_text,
-			role_names,
 		},
 	};
 }

@@ -4,6 +4,7 @@ use self::{
 	container_registry::ContainerRegistryCommand,
 	deployment::DeploymentCommand,
 	domain::DomainCommand,
+	managed_url::ManagedUrlCommand,
 	member::MemberCommand,
 	permission::PermissionCommand,
 	role::RoleCommand,
@@ -20,12 +21,16 @@ mod container_registry;
 mod deployment;
 /// All domain related commands
 mod domain;
+/// All managed URL related commands
+mod managed_url;
 /// All member related commands
 mod member;
 /// All permission related commands
 mod permission;
 /// All role related commands
 mod role;
+/// The resource of a role binding, and what a binding is printed as
+mod role_binding;
 /// All commands to setup / run a runner
 mod runner;
 /// All secret related commands
@@ -57,6 +62,9 @@ pub enum WorkspacedCommand {
 	/// All domain related commands
 	#[command(flatten)]
 	DomainCommand(DomainCommand),
+	/// All managed URL related commands
+	#[command(flatten)]
+	ManagedUrlCommand(ManagedUrlCommand),
 	/// All member related commands
 	#[command(flatten)]
 	MemberCommand(MemberCommand),
@@ -95,6 +103,9 @@ pub async fn execute(
 		}
 		WorkspacedCommand::DomainCommand(command) => {
 			domain::execute(command, global_args, state).await
+		}
+		WorkspacedCommand::ManagedUrlCommand(command) => {
+			managed_url::execute(command, global_args, state).await
 		}
 		WorkspacedCommand::MemberCommand(command) => {
 			member::execute(command, global_args, state).await

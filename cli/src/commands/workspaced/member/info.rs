@@ -1,6 +1,7 @@
 use comfy_table::Table;
 use models::api::workspace::rbac::user::*;
 
+use super::super::role_binding::{binding_text, resource_names, role_names};
 use crate::prelude::*;
 
 /// Print info about a member of the workspace

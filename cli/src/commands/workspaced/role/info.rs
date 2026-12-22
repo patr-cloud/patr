@@ -9,6 +9,7 @@ use models::api::workspace::rbac::{
 };
 use serde::Serialize;
 
+use super::super::role_binding::{resource_names, resource_text};
 use crate::prelude::*;
 
 /// Print info about a role

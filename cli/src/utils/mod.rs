@@ -1,12 +1,10 @@
 /// The client used to make requests to the Patr API
 mod client;
-/// The resource of a role binding, and what a binding is printed as
-mod role_binding;
 /// The storage module, used to store data between CLI sessions such as the
 /// user's API token or access token + refresh token
 mod storage;
 
-pub use self::{client::*, role_binding::*, storage::*};
+pub use self::{client::*, storage::*};
 
 /// Constants used in the CLI
 pub mod constants {

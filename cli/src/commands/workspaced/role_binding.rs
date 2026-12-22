@@ -13,6 +13,7 @@ use models::api::workspace::{
 	secret::Secret,
 };
 
+use super::managed_url::NamedManagedUrl;
 use crate::prelude::*;
 
 /// The types of resource `--on` takes by name or ID, as an error lists them
@@ -39,7 +40,10 @@ fn resource_type_name(resource_type: ResourceType) -> &'static str {
 /// Finds the resource a role is granted on or revoked from, which is what
 /// `--on` was given. It is `workspace` for the whole workspace, a resource
 /// written as its type and its name or ID with a `/` between them, such as
-/// `deployment/web`, or the ID of a resource on its own.
+/// `deployment/web`, or the ID of a resource on its own. A managed URL has no
+/// name, so it is written with the URL it serves, as in
+/// `managed-url/app.example.com/path`: only the first `/` comes before the
+/// name.
 pub async fn resolve_binding_resource(
 	ctx: &WorkspaceContext,
 	given: &str,
@@ -64,11 +68,7 @@ pub async fn resolve_binding_resource(
 		"repository" => crate::tui::resolve::<ContainerRepository>(ctx, &(), name).await,
 		"secret" => crate::tui::resolve::<Secret>(ctx, &(), name).await,
 		"domain" => crate::tui::resolve::<WorkspaceDomain>(ctx, &(), name).await,
-		"managed-url" => name.parse::<Uuid>().map_err(|_| {
-			AppError::InvalidInput(format!(
-				"a managed URL is given by its ID, which `{name}` isn't"
-			))
-		}),
+		"managed-url" => crate::tui::resolve::<NamedManagedUrl>(ctx, &(), name).await,
 		_ => Err(AppError::InvalidInput(format!(
 			"`{resource_type}` isn't a type of resource. Use one of {RESOURCE_TYPES}"
 		))),
@@ -131,24 +131,17 @@ pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>
 	Ok(roles)
 }
 
-/// Gets what each of the resources is printed as in a binding, by its ID:
-/// `workspace` for the workspace itself, and its type and name for any other,
-/// such as `deployment web`. A resource without a name is printed with its
-/// ID in place of one. A resource that isn't in the workspace any more is
-/// left out, and a binding on it is printed with the ID alone.
-pub async fn resource_names(
+/// Gets the name and the type of each of the resources, by its ID, in one
+/// request. The name of a managed URL is the URL it serves. A resource that
+/// isn't in the workspace any more is left out.
+pub async fn resources_info(
 	ctx: &WorkspaceContext,
 	resource_ids: impl IntoIterator<Item = Uuid>,
-) -> Result<BTreeMap<Uuid, String>, AppError> {
-	let mut resources = BTreeMap::from([(ctx.workspace_id, "workspace".to_string())]);
-
-	let resource_ids = resource_ids
-		.into_iter()
-		.filter(|resource_id| *resource_id != ctx.workspace_id)
-		.collect::<BTreeSet<_>>();
+) -> Result<BTreeMap<Uuid, ResourceInfo>, AppError> {
+	let resource_ids = resource_ids.into_iter().collect::<BTreeSet<_>>();
 
 	if resource_ids.is_empty() {
-		return Ok(resources);
+		return Ok(BTreeMap::new());
 	}
 
 	let response = make_request(
@@ -166,21 +159,40 @@ pub async fn resource_names(
 	.await?
 	.body;
 
-	for WithId { id, data } in response.resources.into_iter().flatten() {
+	Ok(response
+		.resources
+		.into_iter()
+		.flatten()
+		.map(|WithId { id, data }| (id, data))
+		.collect())
+}
+
+/// Gets what each of the resources is printed as in a binding, by its ID:
+/// `workspace` for the workspace itself, and its type and name for any other,
+/// such as `deployment web` or `managed-url app.example.com/path`. A resource
+/// that isn't in the workspace any more is left out, and a binding on it is
+/// printed with the ID alone.
+pub async fn resource_names(
+	ctx: &WorkspaceContext,
+	resource_ids: impl IntoIterator<Item = Uuid>,
+) -> Result<BTreeMap<Uuid, String>, AppError> {
+	let mut resources = BTreeMap::from([(ctx.workspace_id, "workspace".to_string())]);
+
+	let resource_ids = resource_ids
+		.into_iter()
+		.filter(|resource_id| *resource_id != ctx.workspace_id);
+
+	for (id, info) in resources_info(ctx, resource_ids).await? {
 		let ResourceInfo {
 			name,
 			resource_type,
-		} = data;
+		} = info;
 
 		resources.insert(
 			id,
 			match resource_type {
 				ResourceType::Workspace => "workspace".to_string(),
-				resource_type => format!(
-					"{} {}",
-					resource_type_name(resource_type),
-					name.unwrap_or_else(|| id.to_string())
-				),
+				resource_type => format!("{} {name}", resource_type_name(resource_type)),
 			},
 		);
 	}

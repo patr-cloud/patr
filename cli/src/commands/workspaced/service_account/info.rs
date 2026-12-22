@@ -1,6 +1,7 @@
 use comfy_table::Table;
 use models::api::workspace::service_account::*;
 
+use super::super::role_binding::{binding_text, resource_names, role_names};
 use crate::prelude::*;
 
 /// Print info about a service account

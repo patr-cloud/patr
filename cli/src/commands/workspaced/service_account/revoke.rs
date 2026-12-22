@@ -3,6 +3,12 @@ use models::api::workspace::{
 	service_account::*,
 };
 
+use super::super::role_binding::{
+	binding_text,
+	resolve_binding_resource,
+	resource_names,
+	role_names,
+};
 use crate::prelude::*;
 
 /// Revoke a role from a service account
@@ -21,8 +27,9 @@ pub struct RevokeServiceAccountRole {
 	///
 	/// `TYPE` is `deployment`, `runner`, `repository`, `secret`, `domain` or
 	/// `managed-url`, and the resource is given by its name or ID, as in
-	/// `deployment/web`. A managed URL is given by its ID. The ID of a
-	/// resource on its own works too.
+	/// `deployment/web`. A managed URL is given by its URL or ID, as in
+	/// `managed-url/app.example.com/path`. The ID of a resource on its own
+	/// works too.
 	#[tui(text)]
 	pub on: String,
 	/// Skip the confirmation
