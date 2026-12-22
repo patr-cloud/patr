@@ -1,10 +1,10 @@
 # frontend/CLAUDE.md
 
-The Patr dashboard. **SolidJS + SolidStart (vinxi)** — _not Leptos_ (README/ARCHITECTURE historically said Leptos; that's fixed, but ignore any Leptos references you find). The accurate deep reference is `.github/copilot-instructions.md` at repo root. See root `CLAUDE.md` for workspace-wide rules.
+The Patr dashboard. **SolidJS + SolidStart (vinxi)** — _not Leptos_ (README/ARCHITECTURE historically said Leptos; that's fixed, but ignore any Leptos references you find). See root `CLAUDE.md` for workspace-wide rules.
 
 ## Stack
 
-SolidJS 1.9, SolidStart/vinxi (Vite), TanStack Solid Router (file-based routing) + Solid Query (server state), TailwindCSS v4, chart.js. pnpm (pinned `11.1.1`), Node ≥22. SSR is on by default — keep it. It doesn't render pages yet, though: nothing loads the router on the server, so every route is sent as an empty `#app`, and its guards and queries run in the browser. What does run there is `src/middleware.ts` (renews an expired login) and the providers in `app.tsx`.
+SolidJS 1.9, SolidStart/vinxi (Vite), TanStack Solid Router (file-based routing) + Solid Query (server state), TailwindCSS v4, chart.js. pnpm (pinned `11.1.1`), Node ≥22. SSR is on by default — keep it. It doesn't render pages yet, though: nothing loads the router on the server, so every route is sent as an empty `#app`, and its guards and queries run in the browser. What does run there is `src/middleware.ts` (renews an expired login) and the providers in `app.tsx`. Rendering pages there is still the goal, so keep code safe for it: modules already load on the server, so `window`, `document` and `CSS` need an `isServer` check outside effects and handlers. Once pages do render there they'll hold workspace data, and need `Cache-Control: private, no-store`.
 
 ## secretlint is pinned — never bump it without a source audit
 
@@ -34,19 +34,21 @@ Every value a user types into the deployment environment-variable editor runs th
 - **Prettier: tabs**, tabWidth 4, printWidth 120, double quotes, semicolons, `trailingComma "es5"`. Lint via **`pnpm lint:check`** / `pnpm lint` (fix) — never invoke eslint directly.
 - Props typed `MaybeAccessor<T>`; **never destructure props** (breaks reactivity — eslint `solid/no-destructure`); defaults via `mergeProps()`.
 - **Styling is encapsulated in components** — callers pass semantic props (`color`, `variant`), not Tailwind classes. If you're copying Tailwind classes between call sites, make a component. Design tokens live in the `@theme {}` block in `src/app.css` (Tailwind v4, no config file).
-- Reuse existing primitives before making new ones: `Button`, `Input`, `Table<T>`, `Modal`/`DeleteModal`, `PageContainer`, `Toast`, `Tooltip`, `StatusBadge`, etc.
-- Data: cookie auth (`credentials: "include"` — don't attach bearer tokens manually). `httpRequest<T>` (`utils/http-request.ts`) returns a discriminated `FetchResult<T>` and handles 401 refresh + SSR cookie forwarding. Queries use `createQuery` + a key from `query-keys.ts`; mutations use the wrappers in `hooks/actions.tsx`. List filters go in the query string as `search[<field>]=` with literal brackets, named after the field in the endpoint's request query in `models`. A wrong param name doesn't error, it just stops filtering.
+- Reuse existing primitives before making new ones: `Button`, `IconButton`, `Input`, `FieldError`, `Table<T>`, `ClickableRow`/`ClickableCard`, `Modal`/`DeleteModal`, `PageContainer`, `LoadingState`, `ErrorState`, `Toast`, `Tooltip`, `StatusChip`, etc.
+- Data: cookie auth (`credentials: "include"` — don't attach bearer tokens manually). `httpRequest<T>` (`utils/http-request.ts`) returns a discriminated `FetchResult<T>` and handles 401 refresh + SSR cookie forwarding. Queries use `createQuery` and `createInfiniteQuery` from **`~/hooks/create-query`**, not Solid Query's, + a key from `query-keys.ts`. Theirs suspends on every refetch after mounting with cached data, so `Suspense` takes the page out of the DOM and puts it back, which drops the focus and replays animations. Mutations use the wrappers in `hooks/actions.tsx`. List filters go in the query string as `search[<field>]=` with literal brackets, named after the field in the endpoint's request query in `models`. A wrong param name doesn't error, it just stops filtering.
 - **A form that edits something saved uses `createDraft`** (`hooks/draft.ts`), never an effect that copies the query's data into signals: queries return new objects on every refetch, so that wipes the edit when the tab regains focus. Its `key` says what the edit belongs to and must include the workspace, because switching workspaces doesn't navigate or warn.
-- **A new resource type** needs entries in `ResourceTypes` (`utils/types.ts`), in `resourceActionMap`, `workspaceScopedActions`, `resourceTypes` and `RESOURCE_LIST_ENDPOINTS` (`utils/func.ts`), and in `extractItems` (`hooks/fetch/resources.tsx`). The build only checks the two `Record`-keyed maps. If the type is missing from `resourceTypes`, `useUserPermissionsQuery` drops it, which hides its UI from everyone but the owner, with no error.
+- **A new resource type** needs entries in `ResourceTypes` (`utils/types.ts`), in `resourceActionMap`, `workspaceScopedActions`, `resourceTypes` and `RESOURCE_LIST_ENDPOINTS` (`utils/func.ts`), in `extractItems` (`hooks/fetch/resources.tsx`), and in `RESOURCE_PAGE` (see Motion). The build only checks the two `Record`-keyed maps. If the type is missing from `resourceTypes`, `useUserPermissionsQuery` drops it, which hides its UI from everyone but the owner, with no error.
 - **Hide an action from someone who can't use it** with `useIsAllowed` or `useGetPermissions`, passing the resource's ID; without one, `useIsAllowed` only asks whether they can do it to anything at all. The action names in `resourceActionMap` have to match `Permission` in `models`: a name that doesn't match hides the action from everyone but the owner, with no error. `e2e/specs/rbac/gating.spec.ts` checks each permission against what it unlocks.
 - **Keep old results while new ones load with `keepPreviousWithin`** (`hooks/query-keys.ts`), or `keepPreviousPagesWithin` for a picker's paged list, never TanStack's `keepPreviousData`: a workspace switch re-keys the query without leaving the page, so that would show the previous workspace's items.
 - **A managed URL is named by the URL it serves**, the way `GetResourcesInfo` names it: `@` is the bare domain, and a `/` path is left out. Build it with `managedUrlName` (`utils/func.ts`), never by joining `subDomain` and the domain inline. The managed URL list returns no `name`, so the resource picker (`useWorkspaceResourcesQuery`) takes it from `GetResourcesInfo`; a new list without a `name` needs the same.
 - **Routes that put a path param into an API URL validate it in `beforeLoad`** and `throw notFound()` when it doesn't match: `requireUuidParam` (`utils/validation.ts`) for IDs. TanStack decodes `%2F`, so an unchecked param can send the request to another API path. Add new ones to `e2e/specs/navigation/route-params.spec.ts`.
-- **Paginated lists use `validateSearch: paginationSearch`** (`hooks/pagination.ts`). Keep search values that look like numbers as numbers: TanStack JSON-quotes number-like strings, so `"2"` lands in the URL as `?page=%222%22`.
+- **Paginated lists use `validateSearch: paginationSearch`** (`hooks/pagination.ts`), `placeholderData: keepPreviousWithin(queryKey.slice(0, -2))`, which leaves out the page and count, and `reconcile: mergeRows(queryKey)` (`hooks/row-merger.ts`). They keep the old rows while the next page loads and update rows in place, only within one workspace and parent. Create `mergeRows` with `createRowMerger("id")` outside the query's options, or it forgets which page it was on. Dim the old rows by passing `isPlaceholderData` to `Table`'s `stale` or to `data-stale`. Never use any of these on `useUserPermissionsQuery`. Keep search values that look like numbers as numbers: TanStack JSON-quotes number-like strings, so `"2"` lands in the URL as `?page=%222%22`.
 - **Read any other search value with `searchString`** (`utils/validation.ts`) in `validateSearch`, never `as string`. TanStack parses values as JSON, so a crafted link can turn one into an object, and Solid's server renderer prints an object's `t` as raw HTML.
+- **Read `query.data` inside `PageContainerBody`, or behind `isPending`.** A pending read suspends everything up to the nearest boundary. The body has one. The head and a `createMemo` in the page's component don't, so a read there blanks the whole page. A failed query doesn't throw, so check `isError` before showing an empty state.
 - **Every way to log in ends in `useFinishLogin`** (`hooks/use-finish-login.ts`), which also takes the user back to an invite they arrived with (`utils/pending-invite.ts`). Logging out goes through `useLogout` (`hooks/use-logout.ts`): going to `/login` doesn't end the session.
 - **The password from the sign-up form stays in memory** (`utils/pending-sign-up.ts`) until `/auth/join` takes it along with the code. Never put it in web storage, the URL or the router's history state. Both forms are laid out for password managers: a real `<form>`, the email in a visible `autocomplete="username"` field, and the values still in place when it submits.
 - **Read dates from the API with `parseDate`** (`utils/func.ts`). `new Date()` can't parse their offset, and comparing an invalid date is always false.
+- **`beforeLoad` has no side effects.** Hovering a link or row preloads the page, which runs it.
 - `console.log` is fine — the production build strips it (`esbuild.pure`). Don't flag it as cleanup.
 - **JSX whitespace: use `&nbsp;`, not `{" "}`.** Prefix unused variables with `_`.
 
@@ -61,10 +63,40 @@ Build-time gating via `VITE_CLOUD_MODE` (default off; cloud CI sets `VITE_CLOUD_
 
 **Tree-shaking rules** (this is the part that bites):
 
-- `{IS_CLOUD && <Foo />}` **drops** `<Foo />` from the self-hosted bundle. `<Show when={IS_CLOUD}>` does **not** — don't use it for cloud gating.
+- `{IS_CLOUD && <Foo />}` **drops** `<Foo />` from the self-hosted bundle. `<Show when={IS_CLOUD}>` does **not** — don't use it for cloud gating. The same goes for `Presence` and `Collapse`: `{IS_CLOUD && <Presence when={…}>}`, never `<Presence when={IS_CLOUD && …}>`.
 - For orphan components, gate a `lazy()` import on `IS_CLOUD` so the chunk never enters the main bundle. For event handlers, use a ternary at the definition site (`const handle = IS_CLOUD ? async () => {…} : undefined`).
 
 Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/login/github` `/sign-up/github` `/profile/github/callback` routes, creating workspaces (`/workspace/new`, the form on the no-workspace screen) and the workspace switcher, Profile → Connected Accounts, the "Patr Registry" deploy option + registry image-name prefix, domain hints, and the add-runner form + CLI steps on `runners/new` (self-hosted shows a note instead). **Gotcha:** the `cfTurnstileToken` request field is `String` (not `Option`) with a `min-length` preprocess, so send `"self-hosted"` as a placeholder — the server's validation is `cfg`-gated and ignores it. Signing up, confirming it and resetting a password work in both flavours, so their submit buttons can only wait for a Turnstile token when `IS_CLOUD`.
+
+## Motion
+
+> Motion responds to the user; it never makes them wait. Fast in, faster out, and nothing moves that they didn't cause.
+
+| What | In | Out | Use |
+|---|---|---|---|
+| Hover, input focus | 0ms | 150ms | `interactive`, `interactive-flat` (no press), `interactive-card`, plus a `hover:` class |
+| Press | scale 0.97 (cards 0.985), 100ms | 100ms | same |
+| Button while its action runs | label rolls away for a spinner, 240ms | a tick if it worked, then the label | `Button` with `loading`, `loadingContent` and `done={isDone()}`. The handler returns `true` when it worked |
+| Menu, dropdown, tooltip | fade + scale from its trigger, 150ms | 100ms | `<Presence kind="pop">` and a `transform-origin` |
+| Dialog, toast, collapsible, inline error | 200ms | 150ms | `Modal`, `useToast`, `Collapse`, `FieldError` |
+| Icon that changes | 150ms | 150ms | `IconSwap` |
+| Marker that slides (tabs, sidebar), status colour | 200ms | same | `HeadTab`, `createIndicator`, `StatusChip` |
+| Content that swaps (read ↔ edit) | fades in, 150ms, or rises in, 200ms | leaves at once | `animate-fade-in`, `animate-rise-in` |
+| Loading → loaded | fades in, 150ms | leaves at once | `LoadingState`, which fades in its replacement by itself |
+| List the user edits | row opens, the rest slide, 200ms | 150ms | `MotionList` around a `<For>` over IDs |
+| Page change | 150–260ms | old page leaves at once | nothing to do, see below |
+
+- **Never animated:** typing, keyboard highlight, log lines, slider dragging, and rows changed by polling or a refetch.
+- **Only transform, opacity and colour,** plus height through `Collapse`, `MotionList` and the logged out card. Movement uses `ease-out-quint`, colour uses `ease`. No hand-written `transition-*` classes where one of the above fits.
+- **Reduced motion** keeps fades and stops movement. The tokens and primitives handle it. Movement you write by hand needs `motion-reduce:transition-none`, and an endless animation the class `motion-loop`.
+- **`Presence`** takes one child element, `Collapse` any number. Their content is disposed as it starts to leave, keeps showing what it last rendered, and is `inert`. Spacing goes inside a `Collapse`: a parent's `gap` appears all at once.
+- **`MotionList`** items are an element with the `motion-collapse` class around one child, with their spacing inside it. Iterate over IDs and look the row up inside: an `<Index>`, or a `<For>` over rebuilt objects, animates the wrong row and loses the input's focus.
+- **Page changes** are picked in `components/motion/navigation.ts` from the old and new path: by sidebar order between list pages, a morph between a list and a resource, sideways when going deeper, a cascade for tabs (`tab` on `PageContainerBody`). The logged out pages share a card that resizes. Pages are matched by the lists at the top of that file, and one that's missing gets the wrong motion with no error.
+  - **A new sidebar page** goes in `SIDEBAR`, in the sidebar's order. A new workspace settings tab goes in `WORKSPACE_TABS`.
+  - **A new resource type** goes in `RESOURCE_PAGE`. For its name to travel, set `data-morph={morphTarget("name", id)}` in the list and `morphId` on the heading's breadcrumb; `morphId` on both `StatusChip`s does the same for a status.
+  - **Its page** shows the name from the list with `useCachedRow` while the details load. Buttons wait for the details, or a delete confirmation would have no name to check. Call `fadeNextPage()` before navigating away from something just deleted.
+  - **A new logged out page** goes in `AUTH_PAGES`, and marks its card `data-card`, and the parts it shares with the others with the same `data-morph` names. `morphCard` does the same for a change within a page.
+- **`solid-transition-group` is pinned to `0.3.0`** and only used inside `components/motion/`, because it supports Solid 1 only. The Solid 2 migration has to replace just those wrappers.
 
 ## Commands (from `frontend/`)
 

@@ -4,7 +4,14 @@ import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
-import { openDomainDetail } from '@/helpers/ui/domain';
+import {
+	openDomainDetail,
+	managedUrlRow,
+	editManagedUrl,
+	editManagedUrlForm,
+	deleteManagedUrl,
+} from '@/helpers/ui/domain';
+import { holdRequests } from '@/helpers/ui/requests';
 import { expectToast } from '@/helpers/ui/workspace';
 import {
 	createVerifiedDomain,
@@ -119,22 +126,54 @@ test.describe('managed-url > detail [UI]', () => {
 		const page = await context.newPage();
 		try {
 			await openDomainDetail(page, domain.id);
-			const link = page.getByText(`${sub}.${domain.domain}`, { exact: false });
-			await expect(link).toBeVisible({ timeout: 15_000 });
-			// The row's trash icon is the red icon button; clicking it reveals the
-			// Delete/Cancel confirm pair.
-			await page.locator('button.text-red-500').first().click();
-			// The row's confirm "Delete" (text-red-500) — distinct from the domain's
-			// own header Delete button.
-			await page.locator('button.text-red-500', { hasText: /^Delete$/ }).click();
+			const url = `${sub}.${domain.domain}`;
+			await deleteManagedUrl(page, url);
 			await expectToast(page, /Managed URL deleted successfully/i);
-			await expect(link).toHaveCount(0, { timeout: 10_000 });
+			await expect(managedUrlRow(page, url)).toHaveCount(0, { timeout: 10_000 });
 		} finally {
 			await context.close();
 		}
 	});
 
-	test('edit a managed URL path via the domain detail row', async ({ browser, api }) => {
+	test('a managed URL the server refuses to delete stays usable', async ({ browser, api }) => {
+		const { user, domain, dep } = await setup(api);
+		const sub = randomSubdomain();
+		await createManagedUrlAPI(
+			api,
+			user,
+			user.workspaceId,
+			proxyDeploymentBody({
+				domainId: domain.id,
+				deploymentId: dep.id,
+				port: 80,
+				subDomain: sub,
+			}),
+		);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDomainDetail(page, domain.id);
+			const url = `${sub}.${domain.domain}`;
+			const row = managedUrlRow(page, url);
+			const deletes = await holdRequests(page, 'DELETE', /\/managed-url\//);
+
+			// Nothing in the row can be used while it's being deleted.
+			await deleteManagedUrl(page, url);
+			await expect(row).toHaveAttribute('inert');
+
+			deletes.fail();
+			await expectToast(page, /Failed to delete managed URL/i);
+			await expect(row).not.toHaveAttribute('inert');
+			await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+			await editManagedUrl(page, url);
+			await expect(editManagedUrlForm(page)).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('saving a new path closes the form and shows it in the row', async ({ browser, api }) => {
 		const { user, domain, dep } = await setup(api);
 		const sub = randomSubdomain();
 		const { id } = await createManagedUrlAPI(
@@ -153,17 +192,14 @@ test.describe('managed-url > detail [UI]', () => {
 		const page = await context.newPage();
 		try {
 			await openDomainDetail(page, domain.id);
-			await expect(page.getByText(`${sub}.${domain.domain}`, { exact: false })).toBeVisible({
-				timeout: 15_000,
-			});
-			// The row's pencil icon is the grey icon button next to the trash icon.
-			await page.locator('button.text-gray-400').first().click();
-			// The page also has the create form's Path input, so stay inside the
-			// edit form.
-			const form = page.locator('form', { hasText: 'Update Managed URL' });
+			const url = `${sub}.${domain.domain}`;
+			await editManagedUrl(page, url);
+			const form = editManagedUrlForm(page);
 			await form.getByPlaceholder('Path').fill('/edited');
 			await form.getByRole('button', { name: /^Update$/ }).click();
 			await expectToast(page, /Managed URL updated successfully/i);
+			await expect(form).toHaveCount(0);
+			await expect(managedUrlRow(page, `${url}/edited`)).toBeVisible();
 			const { urls } = await listManagedUrlsAPI(api, user, user.workspaceId);
 			expect(urls.find((url) => url.id === id)?.path).toBe('/edited');
 		} finally {

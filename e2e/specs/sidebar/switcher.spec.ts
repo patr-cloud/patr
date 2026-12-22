@@ -9,6 +9,7 @@ import {
 } from '@/prelude';
 import {
 	openWorkspaceSettings,
+	workspaceSwitcher,
 	openWorkspaceSwitcher,
 	closeWorkspaceSwitcher,
 	clickSwitcherWorkspace,
@@ -126,6 +127,18 @@ test.describe('sidebar > workspace switcher', () => {
 			await openWorkspaceSwitcher(page);
 			await closeWorkspaceSwitcher(page);
 			await expect(page.getByText('Workspaces', { exact: true })).toBeHidden();
+		});
+	});
+
+	test('closes the switcher panel on Escape and puts the focus back on its button', async ({
+		browser,
+		api,
+	}) => {
+		await withThreeWorkspaces(browser, api, async (page) => {
+			await openWorkspaceSwitcher(page);
+			await page.keyboard.press('Escape');
+			await expect(page.getByText('Workspaces', { exact: true })).toHaveCount(0);
+			await expect(workspaceSwitcher(page)).toBeFocused();
 		});
 	});
 

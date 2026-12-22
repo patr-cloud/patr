@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { HYDRATION_TIMEOUT } from '@/helpers/config';
+import { pickFromDropdown } from '@/helpers/ui/dropdown';
 
 // Frontend reference:
 //   frontend/src/routes/_logged-in/_workspaced/container-registry/index.tsx (list)
@@ -145,9 +146,7 @@ export function pullTagDropdown(page: Page) {
 
 // Opens the tag dropdown, searches for the tag and picks it.
 export async function selectPullTag(page: Page, tag: string): Promise<void> {
-	await pullTagDropdown(page).click();
-	await pullTagDropdown(page).fill(tag);
-	await page.getByText(tag, { exact: true }).last().click();
+	await pickFromDropdown(page, pullTagDropdown(page), tag);
 }
 
 // Deletes an Images-tab row through its inline two-step confirmation.
