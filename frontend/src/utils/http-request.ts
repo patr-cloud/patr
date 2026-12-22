@@ -33,19 +33,23 @@ async function refreshAccessToken(): Promise<RenewAccessTokenResponse | null> {
 
 		const refreshData = (await refreshResp.json()) as RenewAccessTokenResponse;
 
-		cookieStorage.setItem(
-			"authState",
-			JSON.stringify({
-				...authState,
-				accessToken: refreshData.accessToken,
-				refreshToken: refreshData.refreshToken,
-			}),
-			{
-				expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
-				path: "/",
-				sameSite: "Strict",
-			}
-		);
+		// Only over the tokens this renewed. If they've changed since, someone logged
+		// out (maybe in another tab), and writing these would log them back in.
+		if (cookieStorage.getItem("authState") === currentAuthState) {
+			cookieStorage.setItem(
+				"authState",
+				JSON.stringify({
+					...authState,
+					accessToken: refreshData.accessToken,
+					refreshToken: refreshData.refreshToken,
+				}),
+				{
+					expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
+					path: "/",
+					sameSite: "Strict",
+				}
+			);
+		}
 
 		if (!isServer) {
 			sessionStorage.clear();
