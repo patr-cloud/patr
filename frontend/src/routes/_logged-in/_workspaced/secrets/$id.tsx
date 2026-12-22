@@ -34,6 +34,7 @@ const SecretDetailPage = () => {
 
 	const secretInfoQuery = useSecretInfoQuery(() => params().id);
 	const isDeleteAllowed = useIsAllowed("secret", "delete", () => params().id);
+	const isEditAllowed = useIsAllowed("secret", "edit", () => params().id);
 
 	const [name, setName] = createSignal<string>();
 	const [value, setValue] = createSignal("");
@@ -177,6 +178,7 @@ const SecretDetailPage = () => {
 															placeholder="OPENAI_API_KEY"
 															type={InputType.Text}
 															value={name() ?? ""}
+															disabled={!isEditAllowed()}
 															onInput={(e) => {
 																setName(e.currentTarget.value);
 																setError("");
@@ -212,16 +214,21 @@ const SecretDetailPage = () => {
 																<div class="flex items-center gap-4 pt-2.5">
 																	<p class="text-grey text-sm">
 																		The current value is hidden and can't be viewed.
-																		It stays unchanged unless you update it.
+																		<Show when={isEditAllowed()}>
+																			&nbsp;It stays unchanged unless you update
+																			it.
+																		</Show>
 																	</p>
-																	<Button
-																		type="button"
-																		variant={ButtonVariant.Plain}
-																		onClick={() => setEditingValue(true)}
-																		class="text-sm whitespace-nowrap cursor-pointer"
-																	>
-																		Update value
-																	</Button>
+																	<Show when={isEditAllowed()}>
+																		<Button
+																			type="button"
+																			variant={ButtonVariant.Plain}
+																			onClick={() => setEditingValue(true)}
+																			class="text-sm whitespace-nowrap cursor-pointer"
+																		>
+																			Update value
+																		</Button>
+																	</Show>
 																</div>
 															}
 														>
@@ -263,16 +270,18 @@ const SecretDetailPage = () => {
 												</div>
 											</div>
 
-											<div class="w-full flex justify-end">
-												<Button
-													variant={ButtonVariant.Contained}
-													type="submit"
-													loading={isLoading}
-													loadingContent={() => <span>Saving...</span>}
-												>
-													Save Changes
-												</Button>
-											</div>
+											<Show when={isEditAllowed()}>
+												<div class="w-full flex justify-end">
+													<Button
+														variant={ButtonVariant.Contained}
+														type="submit"
+														loading={isLoading}
+														loadingContent={() => <span>Saving...</span>}
+													>
+														Save Changes
+													</Button>
+												</div>
+											</Show>
 										</form>
 										<UsedBy secretId={secret().id} secretName={secret().name} />
 									</div>

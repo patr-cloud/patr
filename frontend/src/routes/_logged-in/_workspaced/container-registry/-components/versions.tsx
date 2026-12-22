@@ -12,6 +12,7 @@ import {
 } from "~/components";
 import { formatRelativeTime, formatSize, get } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
+import { useIsAllowed } from "~/hooks";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useContainerManifestDetailsQuery } from "~/hooks/fetch";
 import { ContainerRepositoryManifestInfo, ListContainerRepositoryManifestsResponse } from "~/bindings";
@@ -40,6 +41,7 @@ const Versions = (props: VersionsProps) => {
 	const tagged = () => all().filter((manifest) => manifest.tags.length > 0);
 	const untagged = () => all().filter((manifest) => manifest.tags.length === 0);
 	const [showUntagged, setShowUntagged] = createSignal(false);
+	const canDelete = useIsAllowed("containerRegistryRepository", "deleteManifest", () => props.repoId);
 
 	return (
 		<div class="w-full flex flex-col gap-6">
@@ -66,6 +68,7 @@ const Versions = (props: VersionsProps) => {
 							manifest={manifest}
 							repoId={props.repoId}
 							imagePath={props.imagePath}
+							canDelete={canDelete()}
 							refetch={props.refetch}
 						/>
 					)}
@@ -98,6 +101,7 @@ const Versions = (props: VersionsProps) => {
 										manifest={manifest}
 										repoId={props.repoId}
 										imagePath={props.imagePath}
+										canDelete={canDelete()}
 										refetch={props.refetch}
 									/>
 								)}
@@ -117,6 +121,7 @@ const VersionRow = (props: {
 	manifest: ContainerRepositoryManifestInfo;
 	repoId: string;
 	imagePath: string;
+	canDelete: boolean;
 	refetch?: () => void;
 }) => {
 	const navigate = useNavigate();
@@ -167,13 +172,19 @@ const VersionRow = (props: {
 						}
 					}}
 				>
-					<RowCells manifest={props.manifest} onDelete={handleDelete} />
+					<RowCells manifest={props.manifest} canDelete={props.canDelete} onDelete={handleDelete} />
 				</tr>
 			}
 		>
 			<ExpandableRow
 				summary={(open) => (
-					<RowCells manifest={props.manifest} open={open} showChevron onDelete={handleDelete} />
+					<RowCells
+						manifest={props.manifest}
+						open={open}
+						showChevron
+						canDelete={props.canDelete}
+						onDelete={handleDelete}
+					/>
 				)}
 			>
 				<IndexPanel repoId={props.repoId} manifest={props.manifest} />
@@ -187,6 +198,7 @@ const RowCells = (props: {
 	manifest: ContainerRepositoryManifestInfo;
 	showChevron?: boolean;
 	open?: boolean;
+	canDelete: boolean;
 	onDelete: () => void;
 }) => {
 	return (
@@ -235,7 +247,9 @@ const RowCells = (props: {
 				{formatRelativeTime(props.manifest.created)}
 			</td>
 			<td role="cell" class="flex-2 flex items-center justify-center">
-				<DeleteButton onDelete={props.onDelete} />
+				<Show when={props.canDelete}>
+					<DeleteButton onDelete={props.onDelete} />
+				</Show>
 			</td>
 		</>
 	);

@@ -25,11 +25,11 @@ import { requireUuidParam } from "~/utils/validation";
 const ContainerRepositoryInfo = () => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
-	const isAllowedDelete = useIsAllowed("containerRegistryRepository", "delete", undefined);
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const params = Route.useParams();
+	const isAllowedDelete = useIsAllowed("containerRegistryRepository", "delete", () => params().id);
 	const search = Route.useSearch();
 	const [isDeleteModalOpen, setIsDeleteModalOpen] = createSignal(false);
 	const tab = () => search().tab;

@@ -1,4 +1,4 @@
-import { createInfiniteQuery, createQuery, keepPreviousData } from "@tanstack/solid-query";
+import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import {
 	Deployment,
@@ -10,7 +10,7 @@ import {
 } from "~/bindings";
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { runnerKeys } from "~/hooks/query-keys";
+import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRunnersQuery = () => {
@@ -68,7 +68,7 @@ export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 			queryKey: runnerKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the
 			// new ones land, rather than blanking the open picker.
-			placeholderData: keepPreviousData,
+			placeholderData: keepPreviousPagesWithin<RunnerPage>(runnerKeys.all(wsId ?? "")),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			initialPageParam: 0,

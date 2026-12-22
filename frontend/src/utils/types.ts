@@ -65,7 +65,7 @@ export type ActionTypes =
 	| "delete"
 	| "push"
 	| "pull"
-	| "deleteImage"
+	| "deleteManifest"
 	| "backup"
 	| "restore"
 	| "start"

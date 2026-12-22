@@ -5,7 +5,7 @@ import { createMemo, createSignal, Show, Suspense } from "solid-js";
 import { useParams } from "@tanstack/solid-router";
 import { httpRequest } from "~/utils/http-request";
 import { UpdateRoleRequest } from "~/bindings/UpdateRoleRequest";
-import { createDraft, createLoggedInAction } from "~/hooks";
+import { createDraft, createLoggedInAction, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useRoleInfoQuery } from "~/hooks/fetch";
 import { roleKeys } from "~/hooks/query-keys";
@@ -33,6 +33,8 @@ const EditPermissions = () => {
 
 	const roleInfoQuery = useRoleInfoQuery(() => params().roleId);
 	const isImmutable = () => roleInfoQuery.data?.isImmutable ?? false;
+	const canModifyRoles = useIsAllowed("modifyRoles", "edit");
+	const isReadOnly = () => isImmutable() || !canModifyRoles();
 
 	const form = createDraft<RoleForm>({
 		saved: () => {
@@ -97,9 +99,9 @@ const EditPermissions = () => {
 		<Suspense fallback={<div class="text-gray-400 text-center py-8">Loading role information...</div>}>
 			<div class="flex flex-col gap-4">
 				<div class="flex justify-between items-center">
-					<h3 class="text-lg text-white">{isImmutable() ? "View Role" : "Edit Role"}</h3>
+					<h3 class="text-lg text-white">{isReadOnly() ? "View Role" : "Edit Role"}</h3>
 
-					<Show when={!isImmutable()}>
+					<Show when={!isReadOnly()}>
 						<div class="flex justify-end gap-4">
 							<Button
 								variant={ButtonVariant.Contained}
@@ -122,7 +124,7 @@ const EditPermissions = () => {
 						type="text"
 						placeholder="Enter Name"
 						value={form.draft().name}
-						disabled={isImmutable()}
+						disabled={isReadOnly()}
 						onInput={(e) => {
 							const name = e.currentTarget.value;
 							form.setDraft((draft) => ({ ...draft, name }));
@@ -140,7 +142,7 @@ const EditPermissions = () => {
 						type="text"
 						placeholder="Enter Description (optional)"
 						value={form.draft().description}
-						disabled={isImmutable()}
+						disabled={isReadOnly()}
 						onInput={(e) => {
 							const description = e.currentTarget.value;
 							form.setDraft((draft) => ({ ...draft, description }));
@@ -155,9 +157,9 @@ const EditPermissions = () => {
 				<div class="flex flex-col gap-2">
 					<div class="flex justify-between items-center">
 						<label class="text-white text-sm">
-							{isImmutable() ? "Permissions in role" : "Edit Permissions in role"}
+							{isReadOnly() ? "Permissions in role" : "Edit Permissions in role"}
 						</label>
-						<Show when={!isImmutable()}>
+						<Show when={!isReadOnly()}>
 							<Button
 								variant={ButtonVariant.Plain}
 								color={Color.Error}
@@ -171,7 +173,7 @@ const EditPermissions = () => {
 						workspaceId={workspaceId()!}
 						selected={permissions()}
 						onChange={setPermissions}
-						disabled={isImmutable()}
+						disabled={isReadOnly()}
 						// Ticks on load and on the refetch after a save, which is when the
 						// picker re-ranks its columns. Local edits leave it untouched, so
 						// the cards don't move while you work.

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execa } from 'execa';
 import type { ApiClient } from '@/helpers/api';
 import { API_DIRECT_URL, DASHBOARD_URL, REGISTRY_HOST } from '@/helpers/urls';
@@ -142,6 +143,71 @@ export async function listTagsAPI(
 		{ token: user.accessToken, clientIp: user.clientIp },
 	);
 	return resp.tags;
+}
+
+// Push a tiny single-platform image over plain HTTP, for specs that need an image
+// in a repository but don't run it. No Docker involved, unlike the pushes below.
+export async function pushTinyImage(opts: {
+	apiToken: string;
+	workspaceId: string;
+	repoName: string;
+	tag: string;
+}): Promise<{ digest: string }> {
+	// The registry listens two ports above the API (see HOST_REGISTRY_PORT).
+	const registry = new URL(API_DIRECT_URL);
+	registry.port = String(Number(registry.port) + 2);
+	const base = new URL(`/v2/${opts.workspaceId}/${opts.repoName}/`, registry);
+	const digestOf = (bytes: Buffer) =>
+		`sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+	const send = async (method: string, url: URL, body?: Buffer, contentType?: string) => {
+		const res = await fetch(url, {
+			method,
+			headers: {
+				Authorization: `Bearer ${opts.apiToken}`,
+				'User-Agent': USER_AGENT,
+				'Content-Type': contentType ?? 'application/octet-stream',
+			},
+			body: body && new Uint8Array(body),
+		});
+		if (!res.ok) throw new Error(`${method} ${url} → ${res.status}: ${await res.text()}`);
+		return res;
+	};
+	const pushBlob = async (bytes: Buffer) => {
+		const started = await send('POST', new URL('blobs/uploads/', base));
+		const upload = new URL(started.headers.get('location')!, registry);
+		upload.searchParams.set('digest', digestOf(bytes));
+		await send('PUT', upload, bytes);
+		return { digest: digestOf(bytes), size: bytes.length };
+	};
+
+	// Unique content, since manifests are shared by the whole registry.
+	const layer = Buffer.from(crypto.randomUUID());
+	const config = Buffer.from(
+		JSON.stringify({
+			architecture: 'amd64',
+			os: 'linux',
+			rootfs: { type: 'layers', diff_ids: [digestOf(layer)] },
+		}),
+	);
+	const mediaType = 'application/vnd.oci.image.manifest.v1+json';
+	const manifest = Buffer.from(
+		JSON.stringify({
+			schemaVersion: 2,
+			mediaType,
+			config: {
+				mediaType: 'application/vnd.oci.image.config.v1+json',
+				...(await pushBlob(config)),
+			},
+			layers: [
+				{
+					mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip',
+					...(await pushBlob(layer)),
+				},
+			],
+		}),
+	);
+	await send('PUT', new URL(`manifests/${opts.tag}`, base), manifest, mediaType);
+	return { digest: digestOf(manifest) };
 }
 
 // Delete a manifest by digest OR tag name. A tag deletes the manifest it points

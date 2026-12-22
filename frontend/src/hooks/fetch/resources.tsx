@@ -1,4 +1,4 @@
-import { createInfiniteQuery, createQuery, keepPreviousData } from "@tanstack/solid-query";
+import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { GetResourcesInfoRequest } from "~/bindings/GetResourcesInfoRequest";
 import { GetResourcesInfoResponse } from "~/bindings/GetResourcesInfoResponse";
@@ -6,7 +6,7 @@ import { ResourceInfo } from "~/bindings/ResourceInfo";
 
 import { useAuthState } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { resourceKeys } from "~/hooks/query-keys";
+import { keepPreviousPagesWithin, resourceKeys } from "~/hooks/query-keys";
 import { getResourceEndpoint } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
 
@@ -73,7 +73,7 @@ export const useWorkspaceResourcesQuery = (
 			queryKey: resourceKeys.list(wsId ?? "", type ?? ""),
 			// Picking a different resource type re-keys this. Keep the old page
 			// visible rather than suspending the picker away under the caller.
-			placeholderData: keepPreviousData,
+			placeholderData: keepPreviousPagesWithin<ResourcePage>(resourceKeys.all(wsId ?? "")),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!type && !!endpoint,
 			meta: { errorMessage: `Failed to fetch ${type}` },
 			initialPageParam: 0,

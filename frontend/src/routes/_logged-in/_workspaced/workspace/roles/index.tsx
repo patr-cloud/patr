@@ -27,7 +27,7 @@ import { useRolesQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
 import { useQueryClient } from "@tanstack/solid-query";
 import { roleKeys } from "~/hooks/query-keys";
 
-const RoleRow = (props: { role: WithId<Role>; onDeleted: () => void }) => {
+const RoleRow = (props: { role: WithId<Role>; canDelete: boolean; onDeleted: () => void }) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 	const toast = useToast();
@@ -98,29 +98,31 @@ const RoleRow = (props: { role: WithId<Role>; onDeleted: () => void }) => {
 				<div class="flex-1 flex items-center justify-center min-w-0">
 					{/* Built-in roles ship with the workspace and can't be deleted. */}
 					<Show when={!props.role.isImmutable} fallback={<span class="text-grey text-xs">Built-in</span>}>
-						<DeleteModal
-							title={`Delete Role "${props.role.name}"`}
-							resourceName={props.role.name}
-							onClickDelete={onClickDelete}
-							isOpen={deleteOpen}
-							setIsOpen={setDeleteOpen}
-							renderTrigger={(open) => {
-								return (
-									<Button
-										variant={ButtonVariant.Plain}
-										color={Color.Error}
-										aria-label="Delete role"
-										onClick={(e) => {
-											e.stopPropagation();
-											open?.(true);
-										}}
-										class="p-1"
-									>
-										<FiTrash2 size={16} />
-									</Button>
-								);
-							}}
-						/>
+						<Show when={props.canDelete}>
+							<DeleteModal
+								title={`Delete Role "${props.role.name}"`}
+								resourceName={props.role.name}
+								onClickDelete={onClickDelete}
+								isOpen={deleteOpen}
+								setIsOpen={setDeleteOpen}
+								renderTrigger={(open) => {
+									return (
+										<Button
+											variant={ButtonVariant.Plain}
+											color={Color.Error}
+											aria-label="Delete role"
+											onClick={(e) => {
+												e.stopPropagation();
+												open?.(true);
+											}}
+											class="p-1"
+										>
+											<FiTrash2 size={16} />
+										</Button>
+									);
+								}}
+							/>
+						</Show>
 					</Show>
 				</div>
 			</td>
@@ -130,7 +132,7 @@ const RoleRow = (props: { role: WithId<Role>; onDeleted: () => void }) => {
 
 const ManageRoles = () => {
 	const navigate = useNavigate();
-	const isAllowedCreate = useIsAllowed("modifyRoles", "edit");
+	const canModifyRoles = useIsAllowed("modifyRoles", "edit");
 	const search = Route.useSearch();
 	const pagination = createPaginationState({
 		search: () => search(),
@@ -185,10 +187,10 @@ const ManageRoles = () => {
 								<EmptyState
 									title="No Roles Created"
 									description={
-										isAllowedCreate() ? "Create roles to manage team permissions." : undefined
+										canModifyRoles() ? "Create roles to manage team permissions." : undefined
 									}
 									action={
-										isAllowedCreate() ? (
+										canModifyRoles() ? (
 											<Link
 												href="/workspace/roles/new"
 												buttonVariant={ButtonVariant.Outlined}
@@ -205,7 +207,9 @@ const ManageRoles = () => {
 								column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
 								headings={["Role Name", "Description", "Actions", "", ""]}
 								rows={rolesQuery.data?.roles || []}
-								renderRow={(role) => <RoleRow role={role} onDeleted={refetchRoles} />}
+								renderRow={(role) => (
+									<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />
+								)}
 							/>
 							<Pagination
 								state={pagination}

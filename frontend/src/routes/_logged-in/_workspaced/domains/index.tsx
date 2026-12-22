@@ -135,8 +135,10 @@ const DNSRecords = (props: { domainId: string; domainName: string; closeFn: (pre
 };
 
 const VerificationIcon = (props: { domain: WorkspaceDomain }) => {
+	const canVerify = useIsAllowed("domain", "verify", () => props.domain.id);
+
 	return (
-		<Show when={!props.domain.isVerified} fallback={null}>
+		<Show when={!props.domain.isVerified && canVerify()} fallback={null}>
 			<Modal
 				renderTrigger={(setOpen) => (
 					<Button

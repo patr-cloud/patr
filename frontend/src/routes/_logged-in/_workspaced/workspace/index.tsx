@@ -12,7 +12,7 @@ import {
 	useToast,
 } from "~/components";
 import WorkspaceHeader from "./-components/workspace-header";
-import { createDraft, useAuthState } from "~/hooks";
+import { createDraft, useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useWorkspaceInfoQuery, useUserInfoQuery } from "~/hooks/fetch";
 import { workspaceKeys, workspacesKeys } from "~/hooks/query-keys";
@@ -31,6 +31,7 @@ const General = () => {
 	const queryClient = useQueryClient();
 
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
+	const canEditWorkspace = useIsAllowed("editWorkspace", "edit");
 	const userInfoQuery = useUserInfoQuery();
 	const navigate = useNavigate();
 
@@ -143,6 +144,7 @@ const General = () => {
 								<Label parentClass="flex-2" for="workspace-name" label="Workspace Name" />
 								<Input
 									value={name.draft()}
+									disabled={!canEditWorkspace()}
 									onInput={(e) => name.setDraft(e.currentTarget.value)}
 									class="flex-10"
 									id="workspace-name"
@@ -153,15 +155,17 @@ const General = () => {
 							</div>
 						</div>
 
-						<div class="w-full flex justify-end items-center">
-							<Button
-								type="submit"
-								variant="contained"
-								disabled={isUpdating() || !name.isDirty() || name.draft().trim() === ""}
-							>
-								Update
-							</Button>
-						</div>
+						<Show when={canEditWorkspace()}>
+							<div class="w-full flex justify-end items-center">
+								<Button
+									type="submit"
+									variant="contained"
+									disabled={isUpdating() || !name.isDirty() || name.draft().trim() === ""}
+								>
+									Update
+								</Button>
+							</div>
+						</Show>
 					</form>
 
 					<Show when={canLeave()}>

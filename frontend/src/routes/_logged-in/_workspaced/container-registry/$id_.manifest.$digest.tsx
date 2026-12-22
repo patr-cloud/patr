@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, ErrorBoundary } from "solid-js";
+import { createSignal, ErrorBoundary, Show } from "solid-js";
 import {
 	Button,
 	ButtonVariant,
@@ -11,6 +11,7 @@ import {
 	PageContainerHead,
 	useToast,
 } from "~/components";
+import { useIsAllowed } from "~/hooks";
 import { useContainerRegistryInfoQuery } from "~/hooks/fetch";
 import { containerRegistryKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
@@ -30,6 +31,7 @@ const ContainerManifestDetail = () => {
 	const params = Route.useParams();
 
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => params().id);
+	const canDelete = useIsAllowed("containerRegistryRepository", "deleteManifest", () => params().id);
 
 	const repoName = () => repoInfoQuery.data?.repository?.name;
 	const imagePath = () => `registry.patr.cloud/${workspaceId() ?? ""}/${repoName() ?? ""}`;
@@ -82,40 +84,42 @@ const ContainerManifestDetail = () => {
 					subText="Details for this exact image"
 					class="justify-between items-center"
 					actions={() => (
-						<Modal
-							renderTrigger={(setOpen) => (
-								<Button
-									color={Color.Error}
-									variant={ButtonVariant.Outlined}
-									onClick={() => setOpen(true)}
-								>
-									Delete
-								</Button>
-							)}
-							renderModalContent={(setClose) => (
-								<ModalContainer closeFn={setClose} width="28rem">
-									<h3 class="text-white text-lg font-medium mb-2">Delete this image?</h3>
-									<p class="text-gray-400 text-sm mb-6">
-										This permanently removes{" "}
-										<span class="font-mono text-gray-300">{shortDigest(params().digest)}</span> from{" "}
-										{repoName() || "this repository"}. This can't be undone.
-									</p>
-									<div class="flex items-center justify-end gap-3">
-										<Button variant={ButtonVariant.Plain} onClick={() => setClose(false)}>
-											Cancel
-										</Button>
-										<Button
-											color={Color.Error}
-											variant={ButtonVariant.Contained}
-											loading={deleting()}
-											onClick={() => handleDelete(setClose)}
-										>
-											Delete
-										</Button>
-									</div>
-								</ModalContainer>
-							)}
-						/>
+						<Show when={canDelete()}>
+							<Modal
+								renderTrigger={(setOpen) => (
+									<Button
+										color={Color.Error}
+										variant={ButtonVariant.Outlined}
+										onClick={() => setOpen(true)}
+									>
+										Delete
+									</Button>
+								)}
+								renderModalContent={(setClose) => (
+									<ModalContainer closeFn={setClose} width="28rem">
+										<h3 class="text-white text-lg font-medium mb-2">Delete this image?</h3>
+										<p class="text-gray-400 text-sm mb-6">
+											This permanently removes{" "}
+											<span class="font-mono text-gray-300">{shortDigest(params().digest)}</span>{" "}
+											from {repoName() || "this repository"}. This can't be undone.
+										</p>
+										<div class="flex items-center justify-end gap-3">
+											<Button variant={ButtonVariant.Plain} onClick={() => setClose(false)}>
+												Cancel
+											</Button>
+											<Button
+												color={Color.Error}
+												variant={ButtonVariant.Contained}
+												loading={deleting()}
+												onClick={() => handleDelete(setClose)}
+											>
+												Delete
+											</Button>
+										</div>
+									</ModalContainer>
+								)}
+							/>
+						</Show>
 					)}
 				/>
 

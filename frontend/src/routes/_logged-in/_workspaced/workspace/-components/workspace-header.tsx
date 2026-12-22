@@ -1,6 +1,7 @@
 import { Link as RouterLink, useLocation } from "@tanstack/solid-router";
 import { JSX } from "solid-js";
 import { ButtonVariant, Link, PageContainerHead } from "~/components";
+import { useIsAllowed } from "~/hooks";
 
 interface WorkspaceHeaderProps {
 	workspaceName?: string;
@@ -11,6 +12,7 @@ interface WorkspaceHeaderProps {
 
 const WorkspaceHeader = (props: WorkspaceHeaderProps) => {
 	const location = useLocation();
+	const canModifyRoles = useIsAllowed("modifyRoles", "edit");
 
 	return (
 		<PageContainerHead
@@ -43,7 +45,7 @@ const WorkspaceHeader = (props: WorkspaceHeaderProps) => {
 			actions={() => (
 				<>
 					{props.actions?.()}
-					{props.activeTab === "roles" && !location().pathname.includes("/new") && (
+					{props.activeTab === "roles" && canModifyRoles() && !location().pathname.includes("/new") && (
 						<Link href="/workspace/roles/new" buttonVariant={ButtonVariant.Plain} external={false}>
 							Create New Role
 						</Link>
