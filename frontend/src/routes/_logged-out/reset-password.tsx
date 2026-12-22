@@ -1,11 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onMount } from "solid-js";
 import { ResetPasswordRequest } from "~/bindings";
 import {
-	Alert,
 	Button,
 	ButtonVariant,
+	FieldError,
 	Input,
 	InputType,
 	OtpInput,
@@ -146,11 +146,7 @@ const ResetPassword = () => {
 					}}
 					styleVariant="medium"
 				/>
-				<Show when={emailError()}>
-					<div class="mt-1">
-						<Alert message={emailError()} type="error" />
-					</div>
-				</Show>
+				<FieldError message={emailError()} for="email" />
 
 				<div class="mt-6">
 					<p class="text-grey text-sm mb-3">Enter the 6-digit verification code sent to your email</p>
@@ -182,11 +178,7 @@ const ResetPassword = () => {
 					/>
 				</div>
 				<PasswordStrength password={newPassword} anchor={passwordAnchor} show={showPasswordStrength} />
-				<Show when={newPasswordError()}>
-					<div class="mt-1">
-						<Alert message={newPasswordError()} type="error" />
-					</div>
-				</Show>
+				<FieldError message={newPasswordError()} for="new-password" />
 
 				<PasswordInput
 					placeholder="Confirm new password"
@@ -202,11 +194,7 @@ const ResetPassword = () => {
 					class="mt-4"
 					styleVariant="medium"
 				/>
-				<Show when={confirmPasswordError()}>
-					<div class="mt-1">
-						<Alert message={confirmPasswordError()} type="error" />
-					</div>
-				</Show>
+				<FieldError message={confirmPasswordError()} for="confirm-password" />
 
 				{/* Turnstile Widget */}
 				{IS_CLOUD && (

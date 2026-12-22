@@ -2,15 +2,14 @@ import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, ErrorBoundary, Match, Show, Switch } from "solid-js";
 import {
-	Button,
-	ButtonVariant,
 	DeleteModal,
+	ErrorState,
 	HeadTab,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	useToast,
-	LoadingSpinner,
 } from "~/components";
 import { useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
@@ -38,13 +37,13 @@ const ContainerRepositoryInfo = () => {
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => params().id);
 	const manifestsQuery = useContainerManifestsQuery(() => params().id);
 
-	const refetchManifests = () => {
+	const refetchManifests = async () => {
 		const wsId = workspaceId();
 		if (wsId) {
-			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.manifests(wsId, params().id) });
 			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.allTags(wsId, params().id) });
 			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.detail(wsId, params().id) });
 			queryClient.invalidateQueries({ queryKey: containerRegistryKeys.usage(wsId) });
+			return queryClient.invalidateQueries({ queryKey: containerRegistryKeys.manifests(wsId, params().id) });
 		}
 	};
 
@@ -82,23 +81,10 @@ const ContainerRepositoryInfo = () => {
 			<PageContainer>
 				<ErrorBoundary
 					fallback={(err, reset) => (
-						<div class="flex flex-col items-center justify-center gap-4 py-16">
-							<p class="text-error text-sm">Error loading repository: {err.message}</p>
-							<Button variant={ButtonVariant.Outlined} onClick={reset}>
-								Retry
-							</Button>
-						</div>
+						<ErrorState message={`Error loading repository: ${err.message}`} onRetry={reset} />
 					)}
 				>
-					<Show
-						when={!repoInfoQuery.isPending}
-						fallback={
-							<div class="flex items-center justify-center gap-2 py-16 text-grey">
-								<LoadingSpinner size={20} />
-								<span class="text-sm">Loading repository...</span>
-							</div>
-						}
-					>
+					<Show when={!repoInfoQuery.isPending} fallback={<LoadingState label="Loading repository..." />}>
 						<PageContainerHead
 							breadcrumbs={[
 								{
@@ -160,12 +146,7 @@ const ContainerRepositoryInfo = () => {
 								<Match when={tab() === "images"}>
 									<Show
 										when={manifestsQuery.data}
-										fallback={
-											<div class="flex items-center justify-center gap-2 py-16 text-grey">
-												<LoadingSpinner size={20} />
-												<span class="text-sm">Loading images...</span>
-											</div>
-										}
+										fallback={<LoadingState label="Loading images..." />}
 									>
 										{(manifestList) => (
 											<Versions

@@ -9,6 +9,7 @@ import {
 	ButtonVariant,
 	CopyableField,
 	CopyableFieldVariant,
+	FieldError,
 	Input,
 	InputType,
 	Label,
@@ -111,11 +112,7 @@ const CreateRunnerPage = () => {
 													setNameError("");
 												}}
 											/>
-											<Show when={nameError()}>
-												<div class="mt-1">
-													<Alert message={nameError()} type="error" />
-												</div>
-											</Show>
+											<FieldError message={nameError()} for="runner-name" />
 										</div>
 									</div>
 
@@ -148,7 +145,7 @@ const CreateRunnerPage = () => {
 						}
 					>
 						{(runner) => (
-							<div class="flex flex-col gap-6 w-full">
+							<div class="flex flex-col gap-6 w-full animate-rise-in">
 								<Alert type="warning" message="Copy the runner's token now. It won't be shown again." />
 								<p class="text-grey text-sm">
 									<span class="text-white">{runner().name}</span>&nbsp;is added. To connect it, run

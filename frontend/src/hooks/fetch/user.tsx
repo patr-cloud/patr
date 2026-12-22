@@ -1,7 +1,7 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { GetMfaSecretResponse, GetUserInfoResponse } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState } from "~/hooks/state-hooks";
 import { mfaKeys, userInfoKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";

@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { onMount } from "solid-js";
 import { ConnectSocialLoginCallbackRequest } from "~/bindings";
-import { LoadingSpinner, useToast } from "~/components";
+import { LoadingState, useToast } from "~/components";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 
@@ -46,9 +46,8 @@ const GithubConnectCallback = () => {
 	return (
 		<>
 			<Title>Connecting GitHub | Patr</Title>
-			<div class="flex h-screen w-full items-center justify-center gap-3 text-grey">
-				<LoadingSpinner size={20} />
-				<span class="text-sm">Connecting your GitHub account...</span>
+			<div class="flex h-screen w-full items-center justify-center">
+				<LoadingState label="Connecting your GitHub account..." />
 			</div>
 		</>
 	);

@@ -1,7 +1,18 @@
 import { FiTrash2 } from "solid-icons/fi";
-import { createEffect, createMemo, createSignal, createUniqueId, Index, JSX, Show } from "solid-js";
+import {
+	Accessor,
+	createEffect,
+	createMemo,
+	createSignal,
+	createUniqueId,
+	For,
+	JSX,
+	on,
+	Show,
+	untrack,
+} from "solid-js";
 import { EnvironmentVariableValue } from "~/bindings";
-import { Button, ButtonVariant, Input, InputDropdown, InputType, Label } from "~/components";
+import { Collapse, IconButton, Input, InputDropdown, InputType, Label, MotionList } from "~/components";
 import { Color } from "~/utils/color";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -27,9 +38,9 @@ interface EnvInputProps {
 	/**
 	 * Rendered at the end of each row, under the inputs and any validation
 	 * error. Lets a parent annotate a row without this component knowing what
-	 * the annotation means.
+	 * the annotation means. Called once per row, so read the row where it's used.
 	 */
-	rowHint?: (row: { key: string; value: EnvironmentVariableValue }) => JSX.Element;
+	rowHint?: (row: Accessor<{ key: string; value: EnvironmentVariableValue }>) => JSX.Element;
 	/** Secrets a row can point at. Passed in so this stays query-free. */
 	secrets?: MaybeAccessor<Array<{ id: string; name: string }>>;
 }
@@ -64,32 +75,41 @@ const valueKey = (value: EnvironmentVariableValue): string =>
 
 const makeDraftRow = (): Row => ({ id: createUniqueId(), key: "", value: "", mode: "string" });
 
-const EnvInput = (props: EnvInputProps) => {
-	const [rows, setRows] = createSignal<Row[]>([makeDraftRow()]);
+/**
+ * The rows for `incoming`, with the blank draft row at the end. A variable that
+ * is already in `shown` keeps its row's ID, and so does the draft row, so only
+ * rows that really come or go animate and a focused field keeps its focus.
+ */
+const seedRows = (incoming: Record<string, EnvironmentVariableValue>, shown: Row[]): Row[] => {
+	const draft = shown[shown.length - 1];
+	const seeded: Row[] = Object.entries(incoming).map(([key, value]) => ({
+		id: shown.find((row) => row !== draft && row.key === key)?.id ?? createUniqueId(),
+		key,
+		value,
+		mode: modeOf(value),
+	}));
+	seeded.push(draft ? { ...makeDraftRow(), id: draft.id } : makeDraftRow());
+	return seeded;
+};
 
-	// Seed from props.value on mount and whenever the incoming map *itself*
-	// changes (e.g. the parent refetches after a save). This effect must not
-	// read our own committed state — doing so would make it re-run on every
-	// keystroke and clobber the user's edits.
-	let lastSeeded: Record<string, EnvironmentVariableValue> | null = null;
+const EnvInput = (props: EnvInputProps) => {
+	const initial = untrack(() => ({ ...get(props.value) }));
+	const [rows, setRows] = createSignal<Row[]>(seedRows(initial, []));
+
+	// Re-seed from props.value whenever the incoming map *itself* changes (e.g.
+	// the parent refetches after a save). This effect must not read our own
+	// committed state — doing so would make it re-run on every keystroke and
+	// clobber the user's edits.
+	let lastSeeded: Record<string, EnvironmentVariableValue> = initial;
 	createEffect(() => {
 		const incoming = get(props.value) ?? {};
-		if (lastSeeded !== null) {
-			const incomingKeys = Object.keys(incoming);
-			const same =
-				incomingKeys.length === Object.keys(lastSeeded).length &&
-				incomingKeys.every((k) => valueKey(incoming[k]) === valueKey(lastSeeded![k]));
-			if (same) return;
-		}
+		const incomingKeys = Object.keys(incoming);
+		const same =
+			incomingKeys.length === Object.keys(lastSeeded).length &&
+			incomingKeys.every((k) => k in lastSeeded && valueKey(incoming[k]) === valueKey(lastSeeded[k]));
+		if (same) return;
 		lastSeeded = { ...incoming };
-		const seeded: Row[] = Object.entries(incoming).map(([key, value]) => ({
-			id: createUniqueId(),
-			key,
-			value,
-			mode: modeOf(value),
-		}));
-		seeded.push(makeDraftRow());
-		setRows(seeded);
+		setRows((prev) => seedRows(incoming, prev));
 	});
 
 	const keyCounts = createMemo(() => {
@@ -182,141 +202,136 @@ const EnvInput = (props: EnvInputProps) => {
 	return (
 		<div class={`flex gap-8 items-start w-full ${get(props.class) ?? ""}`}>
 			<Show when={get(props.label)}>{(label) => <Label parentClass="flex-2 mt-6" label={label()} />}</Show>
-			<div class="flex flex-col flex-10 gap-1 w-full">
+			<div class="flex flex-col flex-10 w-full">
 				{/* Column headings, mirroring the row's columns below. */}
 				<Show when={visibleRows().length > 0}>
-					<div class="flex items-center gap-4 w-full text-sm text-grey">
+					<div class="flex items-center gap-4 w-full min-h-9 text-sm text-grey">
 						<span class="flex-5 ml-0.75">Key</span>
 						<span class="flex-7 ml-0.75">Value</span>
 						<div class="invisible flex" aria-hidden="true">
 							<ValueTypeToggle value={() => "string"} onChange={() => {}} />
 						</div>
-						<Button
-							type="button"
-							variant={ButtonVariant.Outlined}
-							class="flex-1 flex items-center gap-2 invisible"
-							color={Color.Error}
-						>
-							<FiTrash2 size={16} />
-						</Button>
+						<div class="flex-1 min-w-7" />
 					</div>
 				</Show>
 
-				<Index each={visibleRows()}>
-					{(row) => {
-						const errs = () => rowError(row());
-						const keyErr = () => errs().key;
-						const valueErr = () => errs().value;
-						const displayValue = () => (typeof row().value === "string" ? (row().value as string) : "");
-						const isDraftTrailing = () =>
-							row().key === "" && valueIsEmpty(row().value) && rows()[rows().length - 1]?.id === row().id;
+				{/* Keyed, so becoming editable starts a new list. The draft row would
+				    otherwise open in on every load, as permissions arrive after the rows. */}
+				<Show when={get(props.disabled) ? "readonly" : "editable"} keyed>
+					<MotionList>
+						<For each={visibleRows().map((r) => r.id)}>
+							{(id) => {
+								// A removed row keeps its last contents while it closes.
+								const row = createMemo<Row>((last) => rows().find((r) => r.id === id) ?? last!);
+								const mode = createMemo(() => row().mode);
+								// Not on the first editor, or every field would fade in with the list.
+								const editorFade = createMemo(on(mode, () => "animate-fade-in", { defer: true }));
+								const errs = () => rowError(row());
+								const keyErr = () => errs().key;
+								const valueErr = () => errs().value;
+								const displayValue = () =>
+									typeof row().value === "string" ? (row().value as string) : "";
+								const isDraftTrailing = () =>
+									row().key === "" &&
+									valueIsEmpty(row().value) &&
+									rows()[rows().length - 1]?.id === id;
 
-						return (
-							<div class="flex flex-col gap-1 w-full">
-								<div class="flex items-center flex-10 gap-4">
-									<Input
-										class={`flex-5 ${keyErr() ? "border-error!" : ""}`}
-										disabled={get(props.disabled)}
-										placeholder="Enter Env Name"
-										type={InputType.Text}
-										value={row().key}
-										onInput={(e) => updateRow(row().id, { key: e.currentTarget.value })}
-										onBlur={() => handleBlur(row().id)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter") e.preventDefault();
+								return (
+									<div
+										class="motion-collapse"
+										// Moving between a blank row's own fields isn't leaving it.
+										onFocusOut={(e) => {
+											if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+												handleBlur(id);
+											}
 										}}
-									/>
-									<Show
-										when={row().mode === "secret"}
-										fallback={
-											<Input
-												class={`flex-7 ${valueErr() ? "border-error!" : ""}`}
-												disabled={get(props.disabled)}
-												placeholder="Enter Env Value"
-												type={InputType.Text}
-												value={displayValue()}
-												onInput={(e) => updateRow(row().id, { value: e.currentTarget.value })}
-												onBlur={() => handleBlur(row().id)}
-												onKeyDown={(e) => {
-													if (e.key === "Enter") e.preventDefault();
-												}}
-											/>
-										}
 									>
-										<InputDropdown
-											class={`flex-7 ${valueErr() ? "border-error!" : ""}`}
-											disabled={get(props.disabled)}
-											placeholder="Select a secret"
-											value={() => secretId(row().value) || undefined}
-											options={(get(props.secrets) ?? []).map((secret) => ({
-												value: secret.id,
-												label: secret.name,
-											}))}
-											onSelect={(value) => updateRow(row().id, { value: { fromSecret: value } })}
-										/>
-									</Show>
+										<div>
+											<div class="flex items-center gap-4 pt-1">
+												<Input
+													class={`flex-5 ${keyErr() ? "border-error!" : ""}`}
+													disabled={get(props.disabled)}
+													placeholder="Enter Env Name"
+													type={InputType.Text}
+													value={row().key}
+													onInput={(e) => updateRow(id, { key: e.currentTarget.value })}
+													onKeyDown={(e) => {
+														if (e.key === "Enter") e.preventDefault();
+													}}
+												/>
+												<Show
+													when={mode() === "secret"}
+													fallback={
+														<Input
+															class={`flex-7 ${editorFade() ?? ""} ${valueErr() ? "border-error!" : ""}`}
+															disabled={get(props.disabled)}
+															placeholder="Enter Env Value"
+															type={InputType.Text}
+															value={displayValue()}
+															onInput={(e) =>
+																updateRow(id, { value: e.currentTarget.value })
+															}
+															onKeyDown={(e) => {
+																if (e.key === "Enter") e.preventDefault();
+															}}
+														/>
+													}
+												>
+													<InputDropdown
+														class={`flex-7 ${editorFade() ?? ""} ${valueErr() ? "border-error!" : ""}`}
+														disabled={get(props.disabled)}
+														placeholder="Select a secret"
+														value={() => secretId(row().value) || undefined}
+														options={(get(props.secrets) ?? []).map((secret) => ({
+															value: secret.id,
+															label: secret.name,
+														}))}
+														onSelect={(value) =>
+															updateRow(id, { value: { fromSecret: value } })
+														}
+													/>
+												</Show>
 
-									<ValueTypeToggle
-										value={() => row().mode}
-										disabled={get(props.disabled)}
-										onChange={(mode) => updateRow(row().id, { mode })}
-									/>
+												<ValueTypeToggle
+													value={mode}
+													disabled={get(props.disabled)}
+													onChange={(next) => updateRow(id, { mode: next })}
+												/>
 
-									<Show
-										when={!get(props.disabled) && !isDraftTrailing()}
-										fallback={
-											<Button
-												type="button"
-												variant={ButtonVariant.Outlined}
-												class="flex-1 h-full flex items-center gap-2 invisible"
-												color={Color.Error}
-											>
-												<FiTrash2 size={16} />
-											</Button>
-										}
-									>
-										<Button
-											type="button"
-											onClick={() => removeRow(row().id)}
-											variant={ButtonVariant.Outlined}
-											class="flex-1 h-full flex items-center gap-2"
-											color={Color.Error}
-										>
-											<FiTrash2 size={16} />
-										</Button>
-									</Show>
-								</div>
+												<div class="flex-1 min-w-7 flex justify-center">
+													<Show when={!get(props.disabled) && !isDraftTrailing()}>
+														<IconButton
+															label="Remove variable"
+															color={Color.Error}
+															onClick={() => removeRow(id)}
+														>
+															<FiTrash2 size={16} />
+														</IconButton>
+													</Show>
+												</div>
+											</div>
 
-								<Show when={keyErr() || valueErr()}>
-									<div class="flex gap-4 pl-0 text-error text-sm">
-										<Show when={keyErr()}>
-											<span class="flex-5">{keyErr()}</span>
-										</Show>
-										<Show when={!keyErr()}>
-											<span class="flex-5" />
-										</Show>
-										<Show when={valueErr()}>
-											<span class="flex-7">{valueErr()}</span>
-										</Show>
-										<div class="invisible flex" aria-hidden="true">
-											<ValueTypeToggle value={() => "string"} onChange={() => {}} />
+											<Collapse when={!!(keyErr() || valueErr())}>
+												<div class="flex gap-4 pt-1 text-error text-sm">
+													<span class="flex-5">{keyErr()}</span>
+													<Show when={valueErr()}>
+														<span class="flex-7">{valueErr()}</span>
+													</Show>
+													<div class="invisible flex" aria-hidden="true">
+														<ValueTypeToggle value={() => "string"} onChange={() => {}} />
+													</div>
+													<div class="flex-1 min-w-7" />
+												</div>
+											</Collapse>
+
+											{props.rowHint?.(row)}
 										</div>
-										<Button
-											type="button"
-											variant={ButtonVariant.Outlined}
-											class="flex-1 flex items-center gap-2 invisible"
-											color={Color.Error}
-										>
-											<FiTrash2 size={16} />
-										</Button>
 									</div>
-								</Show>
-
-								{props.rowHint?.({ key: row().key, value: row().value })}
-							</div>
-						);
-					}}
-				</Index>
+								);
+							}}
+						</For>
+					</MotionList>
+				</Show>
 			</div>
 		</div>
 	);

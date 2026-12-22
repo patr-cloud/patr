@@ -1,7 +1,7 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { GetDomainInfoInWorkspaceResponse } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { domainKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";

@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
-import { Button, ButtonVariant, ModalContainer, OtpInput, useToast } from "~/components";
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { Button, ButtonVariant, LoadingState, ModalContainer, OtpInput, useToast } from "~/components";
 import { useAuthState } from "~/hooks";
 import { useMfaSecretQuery } from "~/hooks/fetch";
 import { mfaKeys } from "~/hooks/query-keys";
@@ -22,7 +22,11 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 	const [timeRemaining, setTimeRemaining] = createSignal(5 * 60); // 5 minutes in seconds
 	const [isExpired, setIsExpired] = createSignal(false);
 
-	const mfaQuery = useMfaSecretQuery(() => !props.isMfaEnabled);
+	// Settled when the dialog opens. Verifying flips the prop, and the dialog
+	// must not turn into the opposite one while it closes.
+	const isMfaEnabled = untrack(() => props.isMfaEnabled);
+
+	const mfaQuery = useMfaSecretQuery(() => !isMfaEnabled);
 
 	// Timer countdown
 	createEffect(() => {
@@ -64,7 +68,7 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 		}
 
 		const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user/mfa`, {
-			method: props.isMfaEnabled ? "DELETE" : "POST",
+			method: isMfaEnabled ? "DELETE" : "POST",
 			body: JSON.stringify({ otp: otp() }),
 		});
 
@@ -74,7 +78,7 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 			return;
 		}
 
-		toast(`Two-Factor Authentication ${props.isMfaEnabled ? "disabled" : "enabled"} successfully!`, "success");
+		toast(`Two-Factor Authentication ${isMfaEnabled ? "disabled" : "enabled"} successfully!`, "success");
 		// Wait for the user-info query to refetch so the modal's parent
 		// re-renders with the fresh `isMfaEnabled` value when it closes.
 		await props.refetchUserInfo();
@@ -85,13 +89,13 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 		<ModalContainer width="600px" closeFn={props.closeFn} class="flex flex-col gap-3 items-center">
 			{
 				/* Modal Title */
-				props.isMfaEnabled ? (
+				isMfaEnabled ? (
 					<h2 class="text-2xl font-semibold mb-4 text-primary">To Disable 2FA, Verify OTP</h2>
 				) : (
 					<h2 class="text-2xl font-semibold mb-4 text-primary">Secure Your Account</h2>
 				)
 			}
-			{!props.isMfaEnabled && (
+			{!isMfaEnabled && (
 				<>
 					<p class="text-center text-white">
 						Scan the QR code below with your preferred authenticator app and then enter the provided one
@@ -108,25 +112,30 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 					</div>
 
 					<div class="border border-border-color p-4 rounded-xs min-h-66 min-w-66 flex justify-center items-center relative">
-						<Show when={mfaQuery.data} fallback={<div class="text-white">Loading QR Code...</div>}>
+						{/* Checked through status first so a cold fetch doesn't suspend the page behind. */}
+						<Show
+							when={mfaQuery.isSuccess && mfaQuery.data}
+							fallback={<LoadingState label="Loading QR Code..." size="inline" />}
+						>
 							<img
+								class="animate-fade-in transition-[filter]"
 								style={{
 									height: "230px",
 									filter: isExpired() ? "blur(8px)" : "none",
-									transition: "filter 0.3s ease",
 								}}
 								width="auto"
 								src={`data:image/png;base64,${mfaQuery.data?.qr || ""}`}
 							/>
 						</Show>
 						{isExpired() && (
-							<div class="absolute inset-0 flex items-center justify-center">
+							<div class="absolute inset-0 flex items-center justify-center animate-fade-in">
 								<Button
 									variant={ButtonVariant.Contained}
 									onClick={handleReload}
-									class="z-10 hover:text-primary"
+									class="z-10"
+									aria-label="Reload QR code"
 								>
-									<VsRefresh class="text-secondary hover:text-primary" size={48} />
+									<VsRefresh size={48} />
 								</Button>
 							</div>
 						)}

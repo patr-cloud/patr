@@ -1,9 +1,11 @@
-import { Accessor, createMemo, createSignal, For, JSX, Show } from "solid-js";
+import { Accessor, createMemo, createSignal, For, JSX, Show, Suspense } from "solid-js";
 import Button from "./button";
 import Input from "./input";
 import InputDropdown, { InputDropdownOption } from "./input-dropdown";
 import ScopePicker from "./scope-picker";
 import BindingRow, { BINDING_GRID } from "./binding-row";
+import Collapse from "./motion/collapse";
+import MotionList from "./motion/motion-list";
 import { createDraft } from "~/hooks";
 import { useResourcesInfoQuery } from "~/hooks/fetch";
 import { ButtonVariant } from "~/utils/color";
@@ -77,8 +79,6 @@ interface BindingRowsProps {
  * set of resources.
  */
 const BindingRows = (props: BindingRowsProps) => {
-	// By subject, which is unique in the list: a refetch can move a row.
-	const [editingSubjectId, setEditingSubjectId] = createSignal<string>();
 	const [newSubjectId, setNewSubjectId] = createSignal<string>();
 	const [newScope, setNewScope] = createSignal<Scope>({ scopeType: "workspace" });
 
@@ -86,12 +86,13 @@ const BindingRows = (props: BindingRowsProps) => {
 	const subjectLabel = (subjectId: string) =>
 		props.subjectLabel?.(subjectId) ?? subjectLabels().get(subjectId) ?? subjectId;
 
-	/** The subjects not bound by any row other than `exceptIndex`. */
-	const freeSubjects = (exceptIndex?: number) => {
-		const taken = new Set(props.bindings.filter((_, i) => i !== exceptIndex).map((binding) => binding.subjectId));
+	const subjectIds = createMemo(() => props.bindings.map((binding) => binding.subjectId));
+
+	/** The subjects not bound by any row other than the one for `own`. */
+	const freeSubjects = (own?: string) => {
+		const taken = new Set(subjectIds().filter((subjectId) => subjectId !== own));
 		const free = props.subjectOptions.filter((option) => !taken.has(option.value));
 		// A paged list may not hold the row's own subject yet; its editor still has to show it.
-		const own = exceptIndex === undefined ? undefined : props.bindings[exceptIndex]?.subjectId;
 		if (own === undefined || free.some((option) => option.value === own)) return free;
 		return [{ label: subjectLabel(own), value: own }, ...free];
 	};
@@ -125,23 +126,33 @@ const BindingRows = (props: BindingRowsProps) => {
 		return !!newSubjectId() && (scope.scopeType === "workspace" || scope.resources.length > 0);
 	};
 
+	/** The list the last edit made here produced. */
+	let edited: Binding[] | undefined;
+
+	const change = (next: Binding[]) => {
+		edited = next;
+		props.onChange(next);
+	};
+
+	/**
+	 * Goes up whenever the bindings are replaced from outside, such as by loading
+	 * another person's. The table then starts over, so that only edits made here
+	 * animate their rows.
+	 */
+	const loads = createMemo<number>((count) => (props.bindings === edited ? count : count + 1), 0);
+
 	const add = () => {
 		const subjectId = newSubjectId();
 		if (!subjectId) return;
-		props.onChange([...props.bindings, { subjectId, scope: newScope() }]);
+		change([...props.bindings, { subjectId, scope: newScope() }]);
 		setNewSubjectId();
 		setNewScope({ scopeType: "workspace" });
 	};
 
-	const replaceAt = (index: number, next: Binding) => {
-		props.onChange(props.bindings.map((binding, i) => (i === index ? next : binding)));
-		setEditingSubjectId();
-	};
+	const replace = (subjectId: string, next: Binding) =>
+		change(props.bindings.map((binding) => (binding.subjectId === subjectId ? next : binding)));
 
-	const removeAt = (index: number) => {
-		props.onChange(props.bindings.filter((_, i) => i !== index));
-		setEditingSubjectId();
-	};
+	const remove = (subjectId: string) => change(props.bindings.filter((binding) => binding.subjectId !== subjectId));
 
 	return (
 		<div class="flex flex-col gap-2 w-full">
@@ -166,14 +177,16 @@ const BindingRows = (props: BindingRowsProps) => {
 								fallback={<Input styleVariant="medium" value="Entire workspace" disabled />}
 							>
 								{(subjectId) => (
-									<ScopePicker
-										orientation="inline"
-										styleVariant="medium"
-										workspaceId={props.workspaceId}
-										roleId={props.scopeRoleId(subjectId())}
-										scope={newScope()}
-										onChange={setNewScope}
-									/>
+									<div class="animate-fade-in">
+										<ScopePicker
+											orientation="inline"
+											styleVariant="medium"
+											workspaceId={props.workspaceId}
+											roleId={props.scopeRoleId(subjectId())}
+											scope={newScope()}
+											onChange={setNewScope}
+										/>
+									</div>
 								)}
 							</Show>
 						</div>
@@ -183,35 +196,60 @@ const BindingRows = (props: BindingRowsProps) => {
 					</div>
 				</Show>
 
-				<Show
-					when={props.bindings.length > 0}
-					fallback={<p class="text-grey text-sm italic">{props.emptyText ?? "Nothing assigned."}</p>}
-				>
-					<ul class="flex flex-col">
-						<For each={props.bindings}>
-							{(binding, index) => (
-								<BindingRow
-									workspaceId={props.workspaceId}
-									binding={binding}
-									subjectLabel={subjectLabel}
-									subjectOptions={freeSubjects(index())}
-									subjectPlaceholder={props.subjectPlaceholder}
-									onLoadMoreSubjects={props.onLoadMoreSubjects}
-									isLoadingMoreSubjects={props.isLoadingMoreSubjects}
-									onSearchSubjects={props.onSearchSubjects}
-									scopeRoleId={props.scopeRoleId}
-									resourceName={resourceName}
-									editing={editingSubjectId() === binding.subjectId}
-									readOnly={!!props.readOnly}
-									onEdit={() => setEditingSubjectId(binding.subjectId)}
-									onDone={(next) => replaceAt(index(), next)}
-									onCancel={() => setEditingSubjectId()}
-									onRemove={() => removeAt(index())}
-								/>
-							)}
-						</For>
-					</ul>
-				</Show>
+				{/* Own boundary: the names of scoped resources suspend for a moment when
+				  they're already cached, which would take the whole page with them. */}
+				<Suspense>
+					<Show when={loads()} keyed>
+						{(_load) => {
+							const [editingId, setEditingId] = createSignal<string>();
+
+							return (
+								<div>
+									<Collapse when={props.bindings.length === 0}>
+										<p class="text-grey text-sm italic">{props.emptyText ?? "Nothing assigned."}</p>
+									</Collapse>
+									<ul class="flex flex-col">
+										<MotionList>
+											<For each={subjectIds()}>
+												{(subjectId) => {
+													const binding = createMemo<Binding>(
+														(last) =>
+															props.bindings.find((b) => b.subjectId === subjectId) ??
+															last!
+													);
+
+													return (
+														<BindingRow
+															workspaceId={props.workspaceId}
+															binding={binding()}
+															subjectLabel={subjectLabel}
+															subjectOptions={freeSubjects(subjectId)}
+															subjectPlaceholder={props.subjectPlaceholder}
+															onLoadMoreSubjects={props.onLoadMoreSubjects}
+															isLoadingMoreSubjects={props.isLoadingMoreSubjects}
+															onSearchSubjects={props.onSearchSubjects}
+															scopeRoleId={props.scopeRoleId}
+															resourceName={resourceName}
+															editing={editingId() === subjectId}
+															readOnly={!!props.readOnly}
+															onEdit={() => setEditingId(subjectId)}
+															onDone={(next) => {
+																replace(subjectId, next);
+																setEditingId();
+															}}
+															onCancel={() => setEditingId()}
+															onRemove={() => remove(subjectId)}
+														/>
+													);
+												}}
+											</For>
+										</MotionList>
+									</ul>
+								</div>
+							);
+						}}
+					</Show>
+				</Suspense>
 			</div>
 
 			<Show when={!props.readOnly && props.footer}>{(footer) => footer()()}</Show>

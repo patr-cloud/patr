@@ -1,5 +1,6 @@
-import { createSignal, Show, untrack } from "solid-js";
+import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { FiX } from "solid-icons/fi";
+import IconButton from "./icon-button";
 import Input from "./input";
 import InputDropdown, { InputDropdownOption } from "./input-dropdown";
 import ListResources from "./list-resources";
@@ -12,6 +13,10 @@ export const scopeOptions = (resourceType: string | undefined): InputDropdownOpt
 	...(resourceType ? [{ label: "Specific resources", value: "resources" }] : []),
 ];
 
+/** Columns shared by the add row and every table row, so they line up. */
+export const PERMISSION_GRID =
+	"grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_auto] items-center gap-2 sm:gap-3";
+
 interface TokenPermissionRowProps {
 	workspaceId: string;
 	permissionId: string;
@@ -21,6 +26,8 @@ interface TokenPermissionRowProps {
 	options: InputDropdownOption[];
 	/** Resolves a scoped resource id to a display name. */
 	resourceName: (resourceId: string) => string;
+	/** Whether the table's filter leaves this row out. */
+	hidden: boolean;
 	editing: boolean;
 	onEdit: () => void;
 	/** Commits the edit, with the row's permission and the resource ids it now covers. */
@@ -42,44 +49,46 @@ const TokenPermissionRow = (props: TokenPermissionRowProps) => {
 			? "All resources"
 			: props.scope.resources.map(props.resourceName).join(", ") || "None";
 
+	// Going back to read-only fades in, but a row that was never edited is just there.
+	const wasEdited = createMemo<boolean>((edited) => edited || props.editing, false);
+
 	return (
-		<li class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_auto] items-center gap-2 sm:gap-3 py-xs min-h-12 border-b border-border-color last:border-0">
-			<Show
-				when={props.editing}
-				fallback={
-					<>
-						<span class="text-sm truncate">
-							<span class="text-white">{label()}</span>
-							<span class="text-grey">&nbsp;·&nbsp;{permission()?.typeLabel}</span>
-						</span>
-						<span class="text-grey text-sm truncate">
-							{props.scope.scopeType === "workspace" ? "Entire workspace" : "Specific resources"}
-						</span>
-						<span class="text-grey text-sm truncate" title={scopeText()}>
-							{scopeText()}
-						</span>
-						<div class="flex items-center justify-end gap-3">
-							<button
-								type="button"
-								onClick={() => props.onEdit()}
-								class="text-grey hover:text-white text-sm transition-colors cursor-pointer"
-							>
-								Edit
-							</button>
-							<button
-								type="button"
-								aria-label={`Remove ${label()}`}
-								onClick={() => props.onRemove()}
-								class="text-grey hover:text-error transition-colors cursor-pointer"
-							>
-								<FiX size={14} />
-							</button>
-						</div>
-					</>
-				}
-			>
-				<RowEditor {...props} />
-			</Show>
+		<li class="group motion-collapse" hidden={props.hidden}>
+			<div>
+				<div class="border-b border-border-color group-last:border-0">
+					<Show
+						when={props.editing}
+						fallback={
+							<div class={`${PERMISSION_GRID} py-xs min-h-12 ${wasEdited() ? "animate-fade-in" : ""}`}>
+								<span class="text-sm truncate">
+									<span class="text-white">{label()}</span>
+									<span class="text-grey">&nbsp;·&nbsp;{permission()?.typeLabel}</span>
+								</span>
+								<span class="text-grey text-sm truncate">
+									{props.scope.scopeType === "workspace" ? "Entire workspace" : "Specific resources"}
+								</span>
+								<span class="text-grey text-sm truncate" title={scopeText()}>
+									{scopeText()}
+								</span>
+								<div class="flex items-center justify-end gap-3">
+									<button
+										type="button"
+										onClick={() => props.onEdit()}
+										class="interactive text-grey hover:text-white text-sm cursor-pointer"
+									>
+										Edit
+									</button>
+									<IconButton label={`Remove ${label()}`} onClick={() => props.onRemove()}>
+										<FiX size={14} />
+									</IconButton>
+								</div>
+							</div>
+						}
+					>
+						<RowEditor {...props} />
+					</Show>
+				</div>
+			</div>
 		</li>
 	);
 };
@@ -129,7 +138,7 @@ const RowEditor = (props: TokenPermissionRowProps) => {
 	};
 
 	return (
-		<>
+		<div class={`${PERMISSION_GRID} py-xs min-h-12 animate-fade-in`}>
 			<InputDropdown
 				styleVariant="medium"
 				options={props.options}
@@ -144,17 +153,19 @@ const RowEditor = (props: TokenPermissionRowProps) => {
 			/>
 			<Show
 				when={scopeType() === "resources" && resourceType()}
-				fallback={<Input styleVariant="medium" value="All resources" disabled />}
+				fallback={<Input class="animate-fade-in" styleVariant="medium" value="All resources" disabled />}
 			>
 				{(type) => (
-					<ListResources
-						styleVariant="medium"
-						workspaceId={props.workspaceId}
-						resourceType={type()}
-						selectedResources={new Set(resources())}
-						toggleResource={toggleResource}
-						placeholder={resources().length > 0 ? `${resources().length} selected` : undefined}
-					/>
+					<div class="min-w-0 animate-fade-in">
+						<ListResources
+							styleVariant="medium"
+							workspaceId={props.workspaceId}
+							resourceType={type()}
+							selectedResources={new Set(resources())}
+							toggleResource={toggleResource}
+							placeholder={resources().length > 0 ? `${resources().length} selected` : undefined}
+						/>
+					</div>
 				)}
 			</Show>
 			<div class="flex items-center justify-end gap-3">
@@ -162,20 +173,15 @@ const RowEditor = (props: TokenPermissionRowProps) => {
 					type="button"
 					onClick={done}
 					disabled={scopeType() === "resources" && resources().length === 0}
-					class="text-primary text-sm transition-colors cursor-pointer disabled:text-disabled disabled:cursor-not-allowed"
+					class="interactive text-primary text-sm not-disabled:cursor-pointer not-disabled:hover:opacity-75 disabled:text-disabled disabled:cursor-not-allowed"
 				>
 					Done
 				</button>
-				<button
-					type="button"
-					aria-label="Cancel editing"
-					onClick={() => props.onCancel()}
-					class="text-grey hover:text-white transition-colors cursor-pointer"
-				>
+				<IconButton label="Cancel editing" onClick={() => props.onCancel()}>
 					<FiX size={14} />
-				</button>
+				</IconButton>
 			</div>
-		</>
+		</div>
 	);
 };
 

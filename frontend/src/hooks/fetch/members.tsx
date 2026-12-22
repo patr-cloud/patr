@@ -1,8 +1,8 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { RoleBindingGrant } from "~/bindings/RoleBindingGrant";
 import { ListUsersInWorkspaceResponse } from "~/bindings/ListUsersInWorkspaceResponse";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { memberKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";

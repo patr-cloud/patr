@@ -102,6 +102,7 @@
 	--default-transition-duration: 150ms;
 	--default-transition-timing-function: ease;
 	--animate-fade-in: motion-fade-in 150ms ease backwards;
+	--animate-fade-in-late: motion-fade-in 150ms ease 150ms backwards;
 	--animate-rise-in: motion-rise-in 200ms var(--ease-out-quint) backwards;
 }
 
@@ -570,8 +571,9 @@ body {
 		transition: none;
 	}
 
-	.animate-pulse {
-		animation: none;
+	.animate-pulse,
+	.motion-loop {
+		animation: none !important;
 	}
 }
 
@@ -618,11 +620,13 @@ body {
     bg-secondary-light last-of-type:rounded-b-xs hover:bg-secondary-medium;
 	transition:
 		background-color 150ms ease,
-		border-color 150ms ease;
+		border-color 150ms ease,
+		opacity 150ms ease;
 }
 
 .table-row:hover {
 	@apply bg-secondary-medium;
+	transition-duration: 0s, 0s, 150ms;
 }
 
 /* Inset, or the neighbouring rows cover it. */

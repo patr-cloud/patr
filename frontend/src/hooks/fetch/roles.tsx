@@ -1,25 +1,30 @@
-import { createInfiniteQuery, createQueries, createQuery } from "@tanstack/solid-query";
+import { createQueries } from "@tanstack/solid-query";
 import { Accessor, createMemo, createSignal } from "solid-js";
 import { Role, WithId } from "~/bindings";
 import { GetRoleInfoResponse } from "~/bindings/GetRoleInfoResponse";
 import { ListAllRolesResponse } from "~/bindings/ListAllRolesResponse";
 import { ListRoleBindingsResponse } from "~/bindings/ListRoleBindingsResponse";
 
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, keepPreviousWithin, roleKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRolesQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ roles: WithId<Role>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = roleKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: roleKeys.list(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			queryFn: async () => {

@@ -1,6 +1,8 @@
 import { createMemo, For, Show, Suspense } from "solid-js";
 import InputDropdown from "./input-dropdown";
 import ListResources from "./list-resources";
+import LoadingState from "./loading-state";
+import Collapse from "./motion/collapse";
 import { Scope } from "~/utils/scope";
 import { useResourcesInfoQuery, useRoleInfoQuery, usePermissionsQuery } from "~/hooks/fetch";
 import { getResourceEndpoint, parsePermissionName } from "~/utils/func";
@@ -31,13 +33,8 @@ interface ScopePickerProps {
 	styleVariant?: "light" | "medium" | "dark";
 }
 
-/**
- * Edits where one grant applies: the entire workspace, or an explicit set of
- * resources. The resource picker only offers the types the granted permissions
- * actually touch — scoping to resources they have no permission on would grant
- * nothing.
- */
-const ScopePicker = (props: ScopePickerProps) => {
+/** The dropdowns of a [ScopePicker]. */
+const ScopeFields = (props: ScopePickerProps) => {
 	// Disabled when there is no role: the query gates on a truthy id.
 	const roleInfoQuery = useRoleInfoQuery(
 		() => props.roleId ?? "",
@@ -98,64 +95,76 @@ const ScopePicker = (props: ScopePickerProps) => {
 	const isInline = () => props.orientation === "inline";
 
 	return (
+		<div>
+			<div class={isInline() ? "flex flex-col sm:flex-row gap-2 items-start" : "flex flex-col gap-2"}>
+				<div class="flex-1 min-w-0 w-full">
+					<InputDropdown
+						styleVariant={props.styleVariant}
+						onSelect={(mode) =>
+							props.onChange(
+								mode === "workspace"
+									? { scopeType: "workspace" }
+									: { scopeType: "resources", resources: selectedResources() }
+							)
+						}
+						placeholder="Select scope"
+						value={() => props.scope.scopeType}
+						options={[
+							{ label: "Entire workspace", value: "workspace" },
+							{ label: "Specific resources...", value: "resources" },
+						]}
+					/>
+				</div>
+				{/* One picker per resource type the grant touches. The scope is one
+					  flat id list, so each picker just toggles its own type's ids in it. */}
+				<Show when={props.scope.scopeType === "resources"}>
+					<For each={applicableResourceTypes()}>
+						{(resourceType) => (
+							<div class="flex-1 min-w-0 w-full animate-fade-in">
+								<ListResources
+									styleVariant={props.styleVariant}
+									workspaceId={props.workspaceId}
+									resourceType={resourceType}
+									selectedResources={new Set(selectedResources())}
+									toggleResource={toggleResource}
+									placeholder={
+										selectedCount(resourceType) > 0
+											? `${selectedCount(resourceType)} selected`
+											: undefined
+									}
+								/>
+							</div>
+						)}
+					</For>
+				</Show>
+			</div>
+			<Collapse when={props.scope.scopeType === "resources" && selectedResources().length === 0}>
+				<p class="pt-2 text-warning text-xs">No resources selected — this grant applies to nothing.</p>
+			</Collapse>
+		</div>
+	);
+};
+
+/**
+ * Edits where one grant applies: the entire workspace, or an explicit set of
+ * resources. The resource picker only offers the types the granted permissions
+ * actually touch — scoping to resources they have no permission on would grant
+ * nothing.
+ */
+const ScopePicker = (props: ScopePickerProps) => {
+	return (
 		// Own boundary. Every dropdown in here reads a query that re-keys as the
 		// user edits (role info, resource lists, resource names); without this the
 		// suspension escapes to whatever boundary the page happens to have and
 		// blanks the entire screen on each click.
 		<Suspense
 			fallback={
-				<div class="h-9 flex items-center text-grey text-xs">
-					<span>Loading scope...</span>
+				<div class="h-9 flex items-center">
+					<LoadingState label="Loading scope..." size="inline" />
 				</div>
 			}
 		>
-			<div class="flex flex-col gap-2">
-				<div class={isInline() ? "flex flex-col sm:flex-row gap-2 items-start" : "flex flex-col gap-2"}>
-					<div class="flex-1 min-w-0 w-full">
-						<InputDropdown
-							styleVariant={props.styleVariant}
-							onSelect={(mode) =>
-								props.onChange(
-									mode === "workspace"
-										? { scopeType: "workspace" }
-										: { scopeType: "resources", resources: selectedResources() }
-								)
-							}
-							placeholder="Select scope"
-							value={() => props.scope.scopeType}
-							options={[
-								{ label: "Entire workspace", value: "workspace" },
-								{ label: "Specific resources...", value: "resources" },
-							]}
-						/>
-					</div>
-					{/* One picker per resource type the grant touches. The scope is one
-					  flat id list, so each picker just toggles its own type's ids in it. */}
-					<Show when={props.scope.scopeType === "resources"}>
-						<For each={applicableResourceTypes()}>
-							{(resourceType) => (
-								<div class="flex-1 min-w-0 w-full">
-									<ListResources
-										styleVariant={props.styleVariant}
-										workspaceId={props.workspaceId}
-										resourceType={resourceType}
-										selectedResources={new Set(selectedResources())}
-										toggleResource={toggleResource}
-										placeholder={
-											selectedCount(resourceType) > 0
-												? `${selectedCount(resourceType)} selected`
-												: undefined
-										}
-									/>
-								</div>
-							)}
-						</For>
-					</Show>
-				</div>
-				<Show when={props.scope.scopeType === "resources" && selectedResources().length === 0}>
-					<p class="text-warning text-xs">No resources selected — this grant applies to nothing.</p>
-				</Show>
-			</div>
+			<ScopeFields {...props} />
 		</Suspense>
 	);
 };

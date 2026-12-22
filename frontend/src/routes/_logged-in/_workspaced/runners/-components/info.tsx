@@ -7,6 +7,7 @@ import {
 	Alert,
 	Button,
 	ButtonVariant,
+	Collapse,
 	CopyableField,
 	CopyableFieldVariant,
 	Input,
@@ -83,7 +84,7 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 		return outdated() ? `${version} (update available)` : version;
 	};
 
-	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
+	const { onSubmit, isLoading, isDone } = createFormAction(async ({ workspaceId: wsId }) => {
 		const runnerName = (name() ?? "").trim();
 
 		if (!runnerName) {
@@ -115,91 +116,97 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 		setName(runnerName);
 		await queryClient.invalidateQueries({ queryKey: runnerKeys.all(wsId) });
 		toast("Runner updated successfully", "success");
+		return true;
 	});
 
 	return (
 		<form noValidate onSubmit={onSubmit} class="flex flex-col gap-6 w-full">
-			<Show when={neverConnected()}>
-				<div class="flex flex-col gap-sm border border-border-color rounded-xs p-md">
-					<Alert type="warning" message="This runner hasn't connected yet." />
-					<p class="text-grey text-sm">
-						To set it up, run this on the machine that should host it. The machine needs Linux with systemd,
-						and Docker.
-					</p>
-					<CopyableField value={props.reconnectCommand} innerClass="font-mono" />
-					<Show when={runnerPermissions().regenerateToken}>
-						<p class="text-grey text-sm">
-							If the Patr CLI on that machine isn't logged in, use Regenerate Token above and paste the
-							token when it asks.
-						</p>
-					</Show>
-				</div>
-			</Show>
-
-			<div class="flex flex-col gap-4 w-full">
-				<div class="flex gap-8 items-start w-full">
-					<Label parentClass="flex-2 pt-2.5" label="ID" />
-					<div class="flex-10 min-w-0">
-						<CopyableField
-							value={props.runnerId}
-							variant={CopyableFieldVariant.Input}
-							buttonPosition="start"
-							class="w-full"
-						/>
-					</div>
-				</div>
-
-				<div class="flex gap-8 items-start w-full">
-					<Label parentClass="flex-2 pt-2.5" for="runner-name" label="Name" />
-					<div class="flex-10">
-						<Input
-							id="runner-name"
-							name="runner-name"
-							class="w-full"
-							placeholder="Runner Name"
-							type={InputType.Text}
-							value={name() ?? ""}
-							disabled={!runnerPermissions().edit}
-							onInput={(e) => setName(e.currentTarget.value)}
-						/>
-					</div>
-				</div>
-
-				<div class="flex gap-8 items-start w-full">
-					<Label parentClass="flex-2 pt-2.5" for="runner-version" label="Version" />
-					<div class="flex-10 flex flex-col gap-xs">
-						<Input
-							id="runner-version"
-							name="runner-version"
-							class="w-full"
-							disabled={true}
-							type={InputType.Text}
-							value={versionText()}
-							innerClass={outdated() ? "disabled:text-warning" : ""}
-							startIcon={
-								outdated()
-									? () => (
-											<FiAlertTriangle
-												class="text-warning shrink-0 ml-md mr-sm"
-												size={14}
-												aria-label="Update available"
-											/>
-										)
-									: undefined
-							}
-						/>
-						<Show when={outdated()}>
-							<p class="text-xs text-grey">
-								Run <code class="text-white font-log">patr upgrade</code> on the runner host to update.
+			<div>
+				<Collapse when={neverConnected()}>
+					<div class="pb-6">
+						<div class="flex flex-col gap-sm border border-border-color rounded-xs p-md">
+							<Alert type="warning" message="This runner hasn't connected yet." />
+							<p class="text-grey text-sm">
+								To set it up, run this on the machine that should host it. The machine needs Linux with
+								systemd, and Docker.
 							</p>
-						</Show>
+							<CopyableField value={props.reconnectCommand} innerClass="font-mono" />
+							<Show when={runnerPermissions().regenerateToken}>
+								<p class="text-grey text-sm">
+									If the Patr CLI on that machine isn't logged in, use Regenerate Token above and
+									paste the token when it asks.
+								</p>
+							</Show>
+						</div>
 					</div>
-				</div>
+				</Collapse>
 
-				<div class="flex gap-8 items-start w-full">
-					<Label parentClass="flex-2 pt-2.5" label="Last Seen" />
-					<div class="flex-10">
-						<Input class="w-full" disabled={true} type={InputType.Text} value={lastSeenText()} />
+				<div class="flex flex-col gap-4 w-full">
+					<div class="flex gap-8 items-start w-full">
+						<Label parentClass="flex-2 pt-2.5" label="ID" />
+						<div class="flex-10 min-w-0">
+							<CopyableField
+								value={props.runnerId}
+								variant={CopyableFieldVariant.Input}
+								buttonPosition="start"
+								class="w-full"
+							/>
+						</div>
+					</div>
+
+					<div class="flex gap-8 items-start w-full">
+						<Label parentClass="flex-2 pt-2.5" for="runner-name" label="Name" />
+						<div class="flex-10">
+							<Input
+								id="runner-name"
+								name="runner-name"
+								class="w-full"
+								placeholder="Runner Name"
+								type={InputType.Text}
+								value={name() ?? ""}
+								disabled={!runnerPermissions().edit}
+								onInput={(e) => setName(e.currentTarget.value)}
+							/>
+						</div>
+					</div>
+
+					<div class="flex gap-8 items-start w-full">
+						<Label parentClass="flex-2 pt-2.5" for="runner-version" label="Version" />
+						<div class="flex-10 flex flex-col">
+							<Input
+								id="runner-version"
+								name="runner-version"
+								class="w-full"
+								disabled={true}
+								type={InputType.Text}
+								value={versionText()}
+								innerClass={outdated() ? "disabled:text-warning" : ""}
+								startIcon={
+									outdated()
+										? () => (
+												<FiAlertTriangle
+													class="text-warning shrink-0 ml-md mr-sm"
+													size={14}
+													aria-label="Update available"
+												/>
+											)
+										: undefined
+								}
+							/>
+							<Collapse when={outdated()}>
+								<p class="pt-xs text-xs text-grey">
+									Run <code class="text-white font-log">patr upgrade</code> on the runner host to
+									update.
+								</p>
+							</Collapse>
+						</div>
+					</div>
+
+					<div class="flex gap-8 items-start w-full">
+						<Label parentClass="flex-2 pt-2.5" label="Last Seen" />
+						<div class="flex-10">
+							<Input class="w-full" disabled={true} type={InputType.Text} value={lastSeenText()} />
+						</div>
 					</div>
 				</div>
 			</div>
@@ -211,6 +218,7 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 						type="submit"
 						disabled={!isDirty() || isLoading()}
 						loading={isLoading()}
+						done={isDone()}
 						loadingContent={() => <span>Saving...</span>}
 					>
 						Save Changes

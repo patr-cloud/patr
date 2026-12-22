@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, createSignal, ErrorBoundary, For, Suspense, Show } from "solid-js";
 import { FiAlertCircle } from "solid-icons/fi";
@@ -18,7 +18,11 @@ import {
 	Link,
 	Pagination,
 	StatusChip,
-	LoadingSpinner,
+	ClickableCard,
+	ClickableRow,
+	ErrorState,
+	IconButton,
+	LoadingState,
 } from "~/components";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { httpRequest } from "~/utils/http-request";
@@ -125,8 +129,13 @@ const DNSRecords = (props: { domainId: string; domainName: string; closeFn: (pre
 				</p>
 
 				<div class="w-full flex items-center justify-end mt-4">
-					<Button variant={ButtonVariant.Contained} onClick={onVerifyClick} disabled={loading()}>
-						{loading() ? "Verifying..." : "Verify"}
+					<Button
+						variant={ButtonVariant.Contained}
+						onClick={onVerifyClick}
+						loading={loading}
+						loadingContent={() => <>Verifying...</>}
+					>
+						Verify
 					</Button>
 				</div>
 			</div>
@@ -141,19 +150,9 @@ const VerificationIcon = (props: { domain: WorkspaceDomain }) => {
 		<Show when={!props.domain.isVerified && canVerify()} fallback={null}>
 			<Modal
 				renderTrigger={(setOpen) => (
-					<Button
-						variant={ButtonVariant.Plain}
-						aria-label="Verify domain"
-						onClick={(e: EventT<MouseEvent, HTMLButtonElement>) => {
-							e.stopPropagation();
-							setOpen(true);
-						}}
-					>
-						<FiAlertCircle
-							size={22}
-							class="text-yellow-500 cursor-pointer hover:bg-white/10 transition-colors rounded p-1"
-						/>
-					</Button>
+					<IconButton label="Verify domain" onClick={() => setOpen(true)}>
+						<FiAlertCircle size={14} class="text-yellow-500" />
+					</IconButton>
 				)}
 				renderModalContent={(close) => (
 					<DNSRecords domainId={props.domain.id} domainName={props.domain.name} closeFn={close} />
@@ -164,33 +163,21 @@ const VerificationIcon = (props: { domain: WorkspaceDomain }) => {
 };
 
 const DomainCard = (props: { item: WorkspaceDomain }) => {
-	const navigate = useNavigate();
-	const goToDetail = () => navigate({ to: `/domains/${props.item.id}` });
-
 	return (
-		<article
-			role="button"
-			tabIndex={0}
-			aria-label={`Open domain ${props.item.name}`}
-			onClick={goToDetail}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
-					goToDetail();
-				}
-			}}
-			class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+		<ClickableCard
+			label={`Open domain ${props.item.name}`}
+			link={linkOptions({ to: "/domains/$id", params: { id: props.item.id } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
 				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
-				<div class="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+				<div class="flex items-center gap-2 shrink-0">
 					<StatusChip status={props.item.isVerified ? "verified" : "not verified"} />
 					<Show when={!props.item.isVerified}>
 						<VerificationIcon domain={props.item} />
 					</Show>
 				</div>
 			</div>
-		</article>
+		</ClickableCard>
 	);
 };
 
@@ -250,22 +237,10 @@ const ListDomainsPage = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading domains: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading domains: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading domains...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading domains..." />}>
 							<Show
 								when={(domainsQuery.data?.domains?.length ?? 0) > 0}
 								fallback={
@@ -300,43 +275,25 @@ const ListDomainsPage = () => {
 										column_grids={["flex-5", "flex-4"]}
 										rows={domainsQuery.data?.domains || []}
 										headings={["Domain", "Status"]}
-										renderRow={(item) => {
-											const goToDetail = () => navigate({ to: `/domains/${item.id}` });
-											return (
-												<tr
-													role="row"
-													tabIndex={0}
-													onClick={goToDetail}
-													onKeyDown={(e) => {
-														if (e.key === "Enter" || e.key === " ") {
-															e.preventDefault();
-															goToDetail();
-														}
-													}}
-													class="table-row cursor-pointer focus-visible:outline-primary"
-												>
-													<td
-														role="cell"
-														class="flex-5 flex items-center justify-start min-w-0"
-													>
-														<span class="truncate font-medium text-white">{item.name}</span>
-													</td>
-													<td
-														role="cell"
-														class="flex-4 flex items-center justify-start min-w-0"
-													>
-														<div class="flex items-center gap-2">
-															<StatusChip
-																status={item.isVerified ? "verified" : "not verified"}
-															/>
-															<Show when={!item.isVerified}>
-																<VerificationIcon domain={item} />
-															</Show>
-														</div>
-													</td>
-												</tr>
-											);
-										}}
+										renderRow={(item) => (
+											<ClickableRow
+												link={linkOptions({ to: "/domains/$id", params: { id: item.id } })}
+											>
+												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
+													<span class="truncate font-medium text-white">{item.name}</span>
+												</td>
+												<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
+													<div class="flex items-center gap-2">
+														<StatusChip
+															status={item.isVerified ? "verified" : "not verified"}
+														/>
+														<Show when={!item.isVerified}>
+															<VerificationIcon domain={item} />
+														</Show>
+													</div>
+												</td>
+											</ClickableRow>
+										)}
 									/>
 								</div>
 								<Pagination state={pagination} loading={domainsQuery.isFetching} />

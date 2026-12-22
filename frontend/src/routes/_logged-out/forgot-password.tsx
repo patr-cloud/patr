@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, Show } from "solid-js";
-import { Alert, Button, Input, InputType, useToast, Turnstile, type TurnstileHandle } from "~/components";
+import { Button, FieldError, Input, InputType, useToast, Turnstile, type TurnstileHandle } from "~/components";
 import { ButtonVariant } from "~/utils/color";
 import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
@@ -71,7 +71,7 @@ const ForgotPassword = () => {
 					when={!submitted()}
 					fallback={
 						/* Success Message */
-						<div class="text-center">
+						<div class="text-center animate-fade-in">
 							<div class="mb-6">
 								<div class="w-16 h-16 bg-success/20 rounded-full flex items-center justify-center mx-auto mb-4">
 									<svg
@@ -101,7 +101,7 @@ const ForgotPassword = () => {
 								<button
 									type="button"
 									onClick={() => setSubmitted(false)}
-									class="text-primary font-medium hover:underline text-sm"
+									class="interactive text-primary font-medium hover:underline text-sm"
 								>
 									Try again
 								</button>
@@ -125,11 +125,7 @@ const ForgotPassword = () => {
 							}}
 							styleVariant="medium"
 						/>
-						<Show when={emailError()}>
-							<div class="mt-1">
-								<Alert message={emailError()} type="error" />
-							</div>
-						</Show>
+						<FieldError message={emailError()} for="email" />
 
 						{/* Turnstile Widget */}
 						{IS_CLOUD && (

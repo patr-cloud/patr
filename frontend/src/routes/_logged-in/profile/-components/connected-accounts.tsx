@@ -1,6 +1,6 @@
 import { createResource, For, Show } from "solid-js";
 import { ConnectSocialLoginInitiateResponse, LinkedSocialLogin, ListSocialLoginsResponse } from "~/bindings";
-import { Button, ButtonVariant, InputWithLabel, LoadingSpinner, useToast } from "~/components";
+import { Button, ButtonVariant, InputWithLabel, LoadingState, useToast } from "~/components";
 import { formatRelativeTime } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
 
@@ -48,15 +48,7 @@ const ConnectedAccountsSection = () => {
 	return (
 		<InputWithLabel label="Connected Accounts">
 			<div class="flex flex-col gap-3">
-				<Show
-					when={!logins.loading}
-					fallback={
-						<div class="flex items-center gap-2 text-grey">
-							<LoadingSpinner size={16} />
-							<span class="text-sm">Loading...</span>
-						</div>
-					}
-				>
+				<Show when={!logins.loading} fallback={<LoadingState label="Loading..." size="inline" />}>
 					<Show
 						when={(logins() ?? []).length > 0}
 						fallback={<p class="text-sm text-grey">No third-party accounts connected.</p>}
@@ -100,7 +92,7 @@ const ConnectedAccountsSection = () => {
 					<Show when={!githubLinked() && !logins.loading}>
 						<Button
 							variant={ButtonVariant.Plain}
-							class="self-start py-3 px-4 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer transition-colors duration-200"
+							class="self-start py-3 px-4 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer animate-fade-in"
 							type="button"
 							onClick={handleConnectGithub}
 						>

@@ -33,7 +33,11 @@ const ListResources = (props: {
 	return (
 		<Show
 			when={allResources().length > 0 || resourcesQuery.isFetching}
-			fallback={<span class="text-gray-400 text-sm">No {getResourceTypeLabel().toLowerCase()} found</span>}
+			fallback={
+				<span class="text-gray-400 text-sm animate-fade-in">
+					No {getResourceTypeLabel().toLowerCase()} found
+				</span>
+			}
 		>
 			<InputDropdownCheckbox
 				onToggle={props.toggleResource}

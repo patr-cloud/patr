@@ -1,13 +1,13 @@
-import { createFileRoute } from "@tanstack/solid-router";
-import { useNavigate } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, ErrorBoundary, Show, Suspense } from "solid-js";
 import {
-	Button,
 	ButtonVariant,
+	ClickableRow,
 	EmptyState,
+	ErrorState,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -74,22 +74,10 @@ const ListApiTokens = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading API tokens: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading API tokens: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading API tokens...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading API tokens..." />}>
 							<Show
 								when={(apiTokensQuery.data?.tokens?.length ?? 0) > 0}
 								fallback={
@@ -112,37 +100,28 @@ const ListApiTokens = () => {
 									column_grids={["flex-4", "flex-4", "flex-4"]}
 									headings={["Token Name", "Created", "Expiry"]}
 									rows={apiTokensQuery.data?.tokens || []}
-									renderRow={(token) => {
-										const goToDetail = () => navigate({ to: `/profile/api-tokens/${token.id}` });
-										return (
-											<tr
-												role="row"
-												tabIndex={0}
-												onClick={goToDetail}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														goToDetail();
-													}
-												}}
-												class="table-row cursor-pointer focus-visible:outline-primary"
-											>
-												<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-													<span class="truncate font-medium text-white">{token.name}</span>
-												</td>
-												<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-													<span class="text-grey">
-														{formatRelativeTime(token.created) || "Unknown"}
-													</span>
-												</td>
-												<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-													<span class="text-grey">
-														{token.tokenExp ? formatRelativeTime(token.tokenExp) : "Never"}
-													</span>
-												</td>
-											</tr>
-										);
-									}}
+									renderRow={(token) => (
+										<ClickableRow
+											link={linkOptions({
+												to: "/profile/api-tokens/$id",
+												params: { id: token.id },
+											})}
+										>
+											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
+												<span class="truncate font-medium text-white">{token.name}</span>
+											</td>
+											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
+												<span class="text-grey">
+													{formatRelativeTime(token.created) || "Unknown"}
+												</span>
+											</td>
+											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
+												<span class="text-grey">
+													{token.tokenExp ? formatRelativeTime(token.tokenExp) : "Never"}
+												</span>
+											</td>
+										</ClickableRow>
+									)}
 								/>
 								<Pagination state={pagination} loading={apiTokensQuery.isFetching} />
 							</Show>

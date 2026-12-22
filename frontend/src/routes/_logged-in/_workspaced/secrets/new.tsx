@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import {
-	Alert,
+	FieldError,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -109,11 +109,10 @@ const CreateSecretPage = () => {
 											setError("");
 										}}
 									/>
-									<Show when={error()}>
-										<div class="mt-1">
-											<Alert message={error()} type="error" />
-										</div>
-									</Show>
+									<FieldError
+										message={error()}
+										for={name().trim() ? "secret-value" : "secret-name"}
+									/>
 								</div>
 							</div>
 						</div>

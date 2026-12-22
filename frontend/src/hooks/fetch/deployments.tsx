@@ -1,7 +1,7 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { Deployment, GetDeploymentInfoResponse, ListDeploymentResponse, WithId } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { deploymentKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";

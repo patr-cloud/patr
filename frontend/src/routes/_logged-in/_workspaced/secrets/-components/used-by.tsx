@@ -1,5 +1,5 @@
 import { createEffect, ErrorBoundary, For, onCleanup, Show, Suspense } from "solid-js";
-import { Button, ButtonVariant, Link, LoadingSpinner, StatusDot } from "~/components";
+import { ErrorState, Link, LoadingSpinner, LoadingState, StatusDot } from "~/components";
 import { useSecretDeploymentsQuery } from "~/hooks/fetch";
 import { Color } from "~/utils/color";
 
@@ -22,12 +22,13 @@ const Heading = (props: { count?: number }) => (
 );
 
 const LoadError = (props: { onRetry: () => void }) => (
-	<>
-		<p class="text-error text-sm mt-md">Couldn't load the deployments using this secret.</p>
-		<Button variant={ButtonVariant.Plain} onClick={props.onRetry} class="text-sm mt-xs self-start cursor-pointer">
-			Retry
-		</Button>
-	</>
+	<div class="mt-md">
+		<ErrorState
+			size="inline"
+			message="Couldn't load the deployments using this secret."
+			onRetry={() => props.onRetry()}
+		/>
+	</div>
 );
 
 /**
@@ -156,9 +157,7 @@ const UsedBy = (props: UsedByProps) => (
 				fallback={
 					<>
 						<Heading />
-						<div class="flex justify-center py-16 text-grey">
-							<LoadingSpinner size={20} />
-						</div>
+						<LoadingState label="Loading deployments..." />
 					</>
 				}
 			>

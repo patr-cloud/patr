@@ -12,7 +12,7 @@ import {
 	useToast,
 } from "~/components";
 import WorkspaceHeader from "./-components/workspace-header";
-import { createDraft, useAuthState, useIsAllowed } from "~/hooks";
+import { createAsyncAction, createDraft, useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useWorkspaceInfoQuery, useUserInfoQuery } from "~/hooks/fetch";
 import { workspaceKeys, workspacesKeys } from "~/hooks/query-keys";
@@ -41,7 +41,6 @@ const General = () => {
 		initial: "",
 		isSame: (a, b) => a.trim() === b.trim(),
 	});
-	const [isUpdating, setIsUpdating] = createSignal(false);
 	const [isConfirmingLeave, setIsConfirmingLeave] = createSignal(false);
 	const [isLeaving, setIsLeaving] = createSignal(false);
 
@@ -78,6 +77,38 @@ const General = () => {
 		}
 	};
 
+	const {
+		execute: updateName,
+		isLoading: isUpdating,
+		isDone: isUpdated,
+	} = createAsyncAction(async (id: string, newName: string) => {
+		try {
+			const body: UpdateWorkspaceInfoRequest = { name: newName };
+			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/workspace/${id}`, {
+				method: "PATCH",
+				body: JSON.stringify(body),
+			});
+
+			if (!response.ok) {
+				console.error("Failed to update workspace name:", response.data);
+				toast("Failed to update workspace name", "error");
+				return false;
+			}
+
+			toast("Workspace name updated successfully", "success");
+			name.markSaved();
+			queryClient.setQueryData<GetWorkspaceInfoResponse>(workspaceKeys.info(id), (prev) =>
+				prev ? { ...prev, name: newName } : prev
+			);
+			await queryClient.invalidateQueries({ queryKey: workspacesKeys.list() });
+			return true;
+		} catch (error) {
+			console.error("Failed to update workspace name:", error);
+			toast("Failed to update workspace name", "error");
+			return false;
+		}
+	});
+
 	const onSubmit = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
 		e.preventDefault();
 
@@ -96,32 +127,7 @@ const General = () => {
 		}
 
 		if (isUpdating()) return;
-		setIsUpdating(true);
-		try {
-			const body: UpdateWorkspaceInfoRequest = { name: newName };
-			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/workspace/${id}`, {
-				method: "PATCH",
-				body: JSON.stringify(body),
-			});
-
-			if (!response.ok) {
-				console.error("Failed to update workspace name:", response.data);
-				toast("Failed to update workspace name", "error");
-				return;
-			}
-
-			toast("Workspace name updated successfully", "success");
-			name.markSaved();
-			queryClient.setQueryData<GetWorkspaceInfoResponse>(workspaceKeys.info(id!), (prev) =>
-				prev ? { ...prev, name: newName } : prev
-			);
-			await queryClient.invalidateQueries({ queryKey: workspacesKeys.list() });
-		} catch (error) {
-			console.error("Failed to update workspace name:", error);
-			toast("Failed to update workspace name", "error");
-		} finally {
-			setIsUpdating(false);
-		}
+		await updateName(id!, newName);
 	};
 
 	return (
@@ -160,6 +166,8 @@ const General = () => {
 								<Button
 									type="submit"
 									variant="contained"
+									loading={isUpdating()}
+									done={isUpdated()}
 									disabled={isUpdating() || !name.isDirty() || name.draft().trim() === ""}
 								>
 									Update
@@ -169,7 +177,7 @@ const General = () => {
 					</form>
 
 					<Show when={canLeave()}>
-						<div class="flex gap-8 items-start w-full">
+						<div class="flex gap-8 items-start w-full animate-fade-in">
 							<Label parentClass="flex-2" label="Leave Workspace" />
 							<div class="flex-10 flex flex-col gap-3 items-start">
 								<p class="text-grey text-sm">
@@ -182,13 +190,14 @@ const General = () => {
 										<Button
 											variant={ButtonVariant.Outlined}
 											color={Color.Error}
+											class="animate-fade-in"
 											onClick={() => setIsConfirmingLeave(true)}
 										>
 											Leave workspace
 										</Button>
 									}
 								>
-									<div class="flex items-center gap-2">
+									<div class="flex items-center gap-2 animate-fade-in">
 										<Button
 											variant={ButtonVariant.Contained}
 											color={Color.Error}

@@ -1,17 +1,19 @@
-import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, Show, ErrorBoundary, For, Suspense } from "solid-js";
 import { FiAlertTriangle } from "solid-icons/fi";
 import { WithId } from "~/bindings";
 import type { Runner } from "~/bindings/Runner";
 import {
-	Button,
 	ButtonVariant,
+	ClickableCard,
+	ClickableRow,
 	CopyableField,
 	CopyableFieldVariant,
 	EmptyState,
+	ErrorState,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -25,30 +27,17 @@ import { useRunnersListQuery, useApiVersionQuery } from "~/hooks/fetch";
 import { formatRelativeTime } from "~/utils/func";
 
 const RunnerCard = (props: { item: WithId<Runner> }) => {
-	const navigate = useNavigate();
-	const goToDetail = () =>
-		navigate({
-			to: "/runners/$id",
-			params: { id: props.item.id },
-			search: { tab: "deployments" },
-		});
-
 	const lastSeenText = () =>
 		props.item.connected ? "-" : props.item.lastSeen ? formatRelativeTime(props.item.lastSeen) : "Never";
 
 	return (
-		<article
-			role="button"
-			tabIndex={0}
-			aria-label={`Open runner ${props.item.name}`}
-			onClick={goToDetail}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
-					goToDetail();
-				}
-			}}
-			class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+		<ClickableCard
+			label={`Open runner ${props.item.name}`}
+			link={linkOptions({
+				to: "/runners/$id",
+				params: { id: props.item.id },
+				search: { tab: "deployments" },
+			})}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
 				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
@@ -60,7 +49,7 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 				<dt>Last Seen</dt>
 				<dd class="text-white truncate">{lastSeenText()}</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0" onClick={(e) => e.stopPropagation()}>
+				<dd class="min-w-0">
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -69,7 +58,7 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 					/>
 				</dd>
 			</dl>
-		</article>
+		</ClickableCard>
 	);
 };
 
@@ -129,22 +118,10 @@ const ListRunnersPage = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading runners: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading runners: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading runners...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading runners..." />}>
 							<Show
 								when={(runnersQuery.data?.runners?.length ?? 0) > 0}
 								fallback={
@@ -180,12 +157,6 @@ const ListRunnersPage = () => {
 										rows={runnersQuery.data?.runners || []}
 										headings={["Name", "Status", "Version", "Last Seen", "ID"]}
 										renderRow={(item) => {
-											const goToDetail = () =>
-												navigate({
-													to: "/runners/$id",
-													params: { id: item.id },
-													search: { tab: "deployments" },
-												});
 											const apiVersion = () => versionQuery.data?.version;
 											const versionUnknown = () => item.version === "0.0.0";
 											const outdated = () => {
@@ -198,17 +169,12 @@ const ListRunnersPage = () => {
 												);
 											};
 											return (
-												<tr
-													role="row"
-													tabIndex={0}
-													class="table-row cursor-pointer focus-visible:outline-primary"
-													onClick={goToDetail}
-													onKeyDown={(e) => {
-														if (e.key === "Enter" || e.key === " ") {
-															e.preventDefault();
-															goToDetail();
-														}
-													}}
+												<ClickableRow
+													link={linkOptions({
+														to: "/runners/$id",
+														params: { id: item.id },
+														search: { tab: "deployments" },
+													})}
 												>
 													<td
 														role="cell"
@@ -279,7 +245,7 @@ const ListRunnersPage = () => {
 															innerClass="text-grey font-log text-xs"
 														/>
 													</td>
-												</tr>
+												</ClickableRow>
 											);
 										}}
 									/>

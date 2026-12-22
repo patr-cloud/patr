@@ -62,7 +62,7 @@ const BgOnboard = (_rawProps: BgOnboardProps) => {
 				alt="Spaceship"
 				class="
           absolute top-[5%] right-[5%] pointer-events-none 
-          z-0 w-[15%] animate-[float_25s_ease-in-out_infinite]
+          z-0 w-[15%] motion-loop animate-[float_25s_ease-in-out_infinite]
           rotate-[-20deg] scale-x-[-1]
         "
 			/>

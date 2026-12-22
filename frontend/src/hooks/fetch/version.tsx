@@ -1,4 +1,4 @@
-import { createQuery } from "@tanstack/solid-query";
+import { createQuery } from "~/hooks/create-query";
 import { GetVersionResponse } from "~/bindings";
 import { httpRequest } from "~/utils/http-request";
 

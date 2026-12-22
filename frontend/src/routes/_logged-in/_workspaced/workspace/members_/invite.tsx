@@ -129,7 +129,7 @@ const InviteMember = () => {
 					<Show
 						when={canModifyMembers()}
 						fallback={
-							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm">
+							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm animate-fade-in">
 								You don't have permission to invite people to this workspace.
 							</div>
 						}

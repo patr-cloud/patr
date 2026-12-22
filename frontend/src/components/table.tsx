@@ -1,4 +1,4 @@
-import { For, JSX, mergeProps } from "solid-js";
+import { For, JSX, mergeProps, untrack } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
 
@@ -81,7 +81,8 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 						</tr>
 					)}
 					<For each={get(props.rows)}>
-						{(row, index) => <>{props.renderRow ? props.renderRow(row, index()) : null}</>}
+						{/* Tracking the index would rebuild every row below one that's added or removed. */}
+						{(row, index) => <>{props.renderRow ? props.renderRow(row, untrack(index)) : null}</>}
 					</For>
 				</tbody>
 			</table>

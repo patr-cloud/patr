@@ -1,11 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount } from "solid-js";
 import { CompleteSignUpRequest, CompleteSignUpResponse, ResendOtpRequest } from "~/bindings";
 import {
 	Alert,
 	Button,
 	ButtonVariant,
+	Collapse,
+	FieldError,
 	Input,
 	InputType,
 	OtpInput,
@@ -215,14 +217,10 @@ const ConfirmSignUp = () => {
 					}}
 					styleVariant="medium"
 				/>
-				<Show when={emailError()}>
-					<div class="mt-1">
-						<Alert message={emailError()} type="error" />
-					</div>
-				</Show>
+				<FieldError message={emailError()} for="email" />
 
-				<Show when={!signUpInThisTab()}>
-					<div class="mt-8">
+				<Collapse when={!signUpInThisTab()}>
+					<div class="pt-8">
 						<h2 class="text-white text-base font-medium">Enter your password</h2>
 						<p class="text-grey text-sm mt-1 mb-3">
 							This sign-up started in another tab or device, so we can't be sure it was you. Use the
@@ -252,13 +250,9 @@ const ConfirmSignUp = () => {
 							/>
 						</div>
 						<PasswordStrength password={password} anchor={passwordAnchor} show={showPasswordStrength} />
-						<Show when={passwordError()}>
-							<div class="mt-1">
-								<Alert message={passwordError()} type="error" />
-							</div>
-						</Show>
+						<FieldError message={passwordError()} for="password" />
 					</div>
-				</Show>
+				</Collapse>
 
 				{/* OTP Input - 6 digits */}
 				<div class="mt-8">
@@ -279,18 +273,18 @@ const ConfirmSignUp = () => {
 					</div>
 				)}
 
-				<Show when={hasResent()}>
-					<p class="mt-6 text-grey text-sm">
+				<Collapse when={hasResent()}>
+					<p class="pt-6 text-grey text-sm">
 						If your last code is more than 5 minutes old, a new one is on its way. If not, use the one you
 						already have.
 					</p>
-				</Show>
+				</Collapse>
 
-				<Show when={formError()}>
-					<div class="mt-6">
+				<Collapse when={!!formError()}>
+					<div role="alert" class="pt-6">
 						<Alert message={formError()} type="error" />
 					</div>
-				</Show>
+				</Collapse>
 
 				{/* Buttons */}
 				<div class="pt-8 w-full flex flex-row items-center justify-between">
@@ -300,7 +294,7 @@ const ConfirmSignUp = () => {
 						</Link>
 						<button
 							type="button"
-							class="text-grey text-xs enabled:hover:text-primary enabled:hover:underline disabled:text-disabled disabled:cursor-not-allowed font-light"
+							class="interactive text-grey text-xs enabled:hover:text-primary enabled:hover:underline disabled:text-disabled disabled:cursor-not-allowed font-light"
 							disabled={secondsUntilResend() > 0}
 							onClick={handleResendOtp}
 						>

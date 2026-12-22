@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createMemo, ErrorBoundary, Show } from "solid-js";
-import { LoadingSpinner, PageContainer, PageContainerBody } from "~/components";
+import { ErrorState, LoadingState, PageContainer, PageContainerBody } from "~/components";
 import { useRoleInfoQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
 import RoleHeader from "./-components/role-header";
 import UsersAssignedToRole from "./-components/users";
@@ -29,22 +29,12 @@ const RoleInfo = () => {
 				<PageContainerBody class="flex flex-col gap-6">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading role: {err.message}</p>
-								<button class="text-primary hover:underline text-sm" onClick={reset}>
-									Retry
-								</button>
-							</div>
+							<ErrorState message={`Error loading role: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<Show
 							when={!roleInfoQuery.isPending}
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading role information...</span>
-								</div>
-							}
+							fallback={<LoadingState label="Loading role information..." />}
 						>
 							<Show when={roleInfoQuery.data}>
 								<div class="flex flex-col gap-4">
