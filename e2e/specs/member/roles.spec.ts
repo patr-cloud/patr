@@ -8,16 +8,21 @@ import {
 	listRolesAPI,
 	getOwnUserId,
 	loginAs,
+	removeMemberAPI,
 	sql,
 } from '@/prelude';
+import type { ApiClient } from '@/prelude';
 import {
 	openMembersPage,
 	removeRoleChip,
 	addRoleViaChipDropdown,
 	saveMemberRoles,
 	cancelMemberRolesEdit,
+	clickRemoveMember,
 	expectToast,
+	personRow,
 } from '@/helpers/ui/member';
+import { refocusTab } from '@/helpers/ui/workspace';
 
 // Member role-assignment at the API layer (set roles, empty→remove, nonexistent
 // roleId, cross-workspace role) lives in the Rust API suite
@@ -122,6 +127,126 @@ test.describe('member > roles [UI]', () => {
 			await page.getByText(invitee.email).click();
 			const link = page.getByRole('link', { name: /create a new role/i });
 			await expect(link).toHaveAttribute('href', '/workspace/roles/new');
+		});
+	});
+});
+
+// The editor's state belongs to one person. The selection moves without a click
+// when the page changes or the person is removed elsewhere, and saving then would
+// write one person's roles to another.
+test.describe('member > unsaved access edits [UI]', () => {
+	const PAGE_SIZE = 2;
+
+	// Six people, two to a page, listed by user id: whichever page the owner is on,
+	// the other two hold only members.
+	async function twoPagesOfMembers(
+		api: ApiClient,
+		owner: Awaited<ReturnType<typeof createUserWithWorkspace>>,
+	) {
+		const roles = await listRolesAPI(api, owner, owner.workspaceId);
+		const held = roles.find((r) => /Deployment: Viewer/i.test(r.name))!;
+		const extra = roles.find((r) => /Workspace: Viewer/i.test(r.name))!;
+		const people = [{ id: await getOwnUserId(api, owner), email: owner.email }];
+		for (let i = 0; i < 5; i++) {
+			const member = await createUserAccount(api);
+			await addMemberToWorkspace(api, owner, owner.workspaceId, member, [held.id]);
+			people.push({ id: await getOwnUserId(api, member), email: member.email });
+		}
+		people.sort((a, b) => (a.id < b.id ? -1 : 1));
+		const [first, second] = [0, 1, 2]
+			.map((page) => ({
+				page,
+				people: people.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+			}))
+			.filter(({ people }) => people.every((person) => person.email !== owner.email));
+		return { first, second, held, extra };
+	}
+
+	async function openPage(page: import('@playwright/test').Page, index: number, email: string) {
+		await page.goto(`/workspace/members?count=${PAGE_SIZE}&page=${index}`, {
+			waitUntil: 'domcontentloaded',
+		});
+		await personRow(page, email).click();
+		await expect(page.getByRole('button', { name: /^Remove member$/ })).toBeVisible();
+	}
+
+	test('@racy are dropped when the page changes', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const { first, second, extra } = await twoPagesOfMembers(api, owner);
+		await withUI(browser, owner, async (page) => {
+			await openPage(page, first.page, first.people[1].email);
+			await addRoleViaChipDropdown(page, extra.name);
+			await page
+				.getByRole('button', { name: `Page ${second.page + 1}`, exact: true })
+				.click();
+			// By its heading: the editor has an "Unsaved changes" label of its own.
+			await expect(page.getByRole('heading', { name: 'Unsaved changes' })).toBeVisible();
+			await page.getByRole('button', { name: /^Leave$/ }).click();
+
+			await expect(personRow(page, second.people[0].email)).toBeVisible();
+			await expect(page.getByText(/^Unsaved changes$/)).toBeHidden();
+			await expect(page.getByRole('button', { name: /^Save Changes$/ })).toBeDisabled();
+			await expect(page.getByRole('button', { name: `Remove ${extra.name}` })).toBeHidden();
+		});
+	});
+
+	test('are dropped when the person is removed elsewhere', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const { first, extra } = await twoPagesOfMembers(api, owner);
+		await withUI(browser, owner, async (page) => {
+			await openPage(page, first.page, first.people[1].email);
+			await addRoleViaChipDropdown(page, extra.name);
+			await removeMemberAPI(api, owner, owner.workspaceId, first.people[1].id);
+			await refocusTab(page, /\/rbac\/user\?/);
+
+			await expect(personRow(page, first.people[1].email)).toBeHidden();
+			await expect(page.getByText(/^Unsaved changes$/)).toBeHidden();
+			await expect(page.getByRole('button', { name: `Remove ${extra.name}` })).toBeHidden();
+		});
+	});
+
+	test('a remove confirmation does not move to the next person', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const { first, second } = await twoPagesOfMembers(api, owner);
+		await withUI(browser, owner, async (page) => {
+			const confirmation = page.getByText(/^Remove .* from this workspace\?$/);
+			await openPage(page, first.page, first.people[1].email);
+			await clickRemoveMember(page);
+			await expect(confirmation).toBeVisible();
+			await page
+				.getByRole('button', { name: `Page ${second.page + 1}`, exact: true })
+				.click();
+
+			await expect(personRow(page, second.people[0].email)).toBeVisible();
+			await expect(page.getByRole('button', { name: /^Remove member$/ })).toBeVisible();
+			await expect(confirmation).toBeHidden();
+		});
+	});
+
+	test('survive a refetch, in the table and in an open row', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const { first, held, extra } = await twoPagesOfMembers(api, owner);
+		await withUI(browser, owner, async (page) => {
+			await openPage(page, first.page, first.people[1].email);
+
+			// A row open for editing keeps what was picked in it.
+			await page.getByRole('button', { name: /^Edit$/ }).click();
+			const editor = page.getByPlaceholder('Select a role').last();
+			await expect(editor).toHaveValue(held.name);
+			await editor.click();
+			await editor.fill(extra.name);
+			await page
+				.locator('div.cursor-pointer')
+				.filter({ hasText: new RegExp(`^${extra.name}$`) })
+				.first()
+				.click();
+			await refocusTab(page, /\/rbac\/user\?/);
+			await expect(editor).toHaveValue(extra.name);
+
+			await page.getByRole('button', { name: /^Done$/ }).click();
+			await refocusTab(page, /\/rbac\/user\?/);
+			await expect(page.getByText(/^Unsaved changes$/)).toBeVisible();
+			await expect(page.getByRole('button', { name: `Remove ${extra.name}` })).toBeVisible();
 		});
 	});
 });

@@ -197,6 +197,19 @@ export async function expectUrlNot(
 	throw new Error(`expectUrlNot(${pattern}) still matched after ${timeout}ms; url=${page.url()}`);
 }
 
+// ---------- Refetch on focus ----------
+
+// Queries refetch when the tab becomes visible again. Fires that without leaving
+// the page, and resolves once the response matching `url` has been applied.
+export async function refocusTab(page: Page, url: RegExp): Promise<void> {
+	const refetched = page.waitForResponse(
+		(r) => r.request().method() === 'GET' && url.test(r.url()),
+	);
+	await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+	await (await refetched).finished();
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+}
+
 // ---------- Generic toast / inline alert ----------
 
 export async function expectToast(page: Page, matcher: RegExp, timeout = 10_000): Promise<void> {

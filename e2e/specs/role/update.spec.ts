@@ -6,6 +6,8 @@ import {
 	createUserWithWorkspace,
 	addMemberToWorkspace,
 	createRoleAPI,
+	updateRoleAPI,
+	getRoleAPI,
 	getPermissionId,
 	loginAs,
 } from '@/prelude';
@@ -16,6 +18,7 @@ import {
 	clickClearAllPermissions,
 	expectUnsavedChangesModal,
 } from '@/helpers/ui/role';
+import { refocusTab } from '@/helpers/ui/workspace';
 
 // Role update at the API layer (rename, description, add/remove/replace
 // permissions, empty-body/empty-perms rejection) lives in the Rust API suite
@@ -73,6 +76,58 @@ test.describe('role > update [UI]', () => {
 			});
 			await clickClearAllPermissions(page);
 			await expect(page.getByRole('button', { name: /^Save Changes$/ })).toBeDisabled();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('keeps unsaved edits when the role is refetched', async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		const roleName = `refetch-${Date.now().toString(36)}`;
+		const role = await makeRole(api, user, roleName);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openRoleDetail(page, role.id);
+			const name = page.getByPlaceholder('Enter Name');
+			const description = page.getByPlaceholder('Enter Description (optional)');
+			await expect(name).toHaveValue(roleName, { timeout: 10_000 });
+			await fillRoleForm(page, {
+				name: `${roleName}-edited`,
+				description: 'edited-desc',
+			});
+
+			await refocusTab(page, new RegExp(`/rbac/role/${role.id}$`));
+			await expect(name).toHaveValue(`${roleName}-edited`);
+			await expect(description).toHaveValue('edited-desc');
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('follows a change made elsewhere while there are no unsaved edits', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		const roleName = `follow-${Date.now().toString(36)}`;
+		const role = await makeRole(api, user, roleName);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openRoleDetail(page, role.id);
+			const name = page.getByPlaceholder('Enter Name');
+			await expect(name).toHaveValue(roleName, { timeout: 10_000 });
+			await updateRoleAPI(api, user, user.workspaceId, role.id, {
+				name: `${roleName}-renamed`,
+				description: 'initial-desc',
+				permissions: (await getRoleAPI(api, user, user.workspaceId, role.id)).permissions,
+			});
+
+			await refocusTab(page, new RegExp(`/rbac/role/${role.id}$`));
+			await expect(name).toHaveValue(`${roleName}-renamed`);
 		} finally {
 			await context.close();
 		}

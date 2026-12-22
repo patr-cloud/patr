@@ -1,21 +1,29 @@
 import { Alert, Button, ButtonVariant, Input, UnsavedChangesGuard, useToast } from "~/components";
 import { Color } from "~/utils/color";
 import PermissionPicker from "./permission-picker";
-import { createEffect, createMemo, createSignal, Show, Suspense } from "solid-js";
+import { createMemo, createSignal, Show, Suspense } from "solid-js";
 import { useParams } from "@tanstack/solid-router";
 import { httpRequest } from "~/utils/http-request";
 import { UpdateRoleRequest } from "~/bindings/UpdateRoleRequest";
-import { createLoggedInAction } from "~/hooks";
+import { createDraft, createLoggedInAction } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useRoleInfoQuery } from "~/hooks/fetch";
 import { roleKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { validateNameField, validateRoleDescription } from "~/utils/validation";
 
+/** What the form edits. */
+interface RoleForm {
+	name: string;
+	description: string;
+	permissions: Set<string>;
+}
+
+// Order-independent, so array order from the server never reads as a change.
+const canonicalForm = (form: RoleForm) =>
+	JSON.stringify([form.name.trim(), form.description.trim(), [...form.permissions].sort()]);
+
 const EditPermissions = () => {
-	const [permissions, setPermissions] = createSignal<Set<string>>(new Set());
-	const [roleName, setRoleName] = createSignal("");
-	const [roleDescription, setRoleDescription] = createSignal("");
 	const [roleNameError, setRoleNameError] = createSignal<string | undefined>(undefined);
 	const [roleDescriptionError, setRoleDescriptionError] = createSignal<string | undefined>(undefined);
 	const [workspaceId] = useLastWorkspaceId();
@@ -26,19 +34,28 @@ const EditPermissions = () => {
 	const roleInfoQuery = useRoleInfoQuery(() => params().roleId);
 	const isImmutable = () => roleInfoQuery.data?.isImmutable ?? false;
 
-	// Initialize form state when role info loads
-	createEffect(() => {
-		const role = roleInfoQuery.data;
-		if (role) {
-			setPermissions(new Set(role.permissions));
-			setRoleName(role.name);
-			setRoleDescription(role.description ?? "");
-		}
+	const form = createDraft<RoleForm>({
+		saved: () => {
+			const role = roleInfoQuery.data;
+			// Placeholder data is the previous role's.
+			if (!role || roleInfoQuery.isPlaceholderData) return undefined;
+			return {
+				name: role.name,
+				description: role.description ?? "",
+				permissions: new Set(role.permissions),
+			};
+		},
+		key: () => `${workspaceId() ?? ""}:${params().roleId}`,
+		initial: { name: "", description: "", permissions: new Set() },
+		isSame: (a, b) => canonicalForm(a) === canonicalForm(b),
 	});
+	// A memo, so typing a name doesn't touch the permission picker.
+	const permissions = createMemo(() => form.draft().permissions);
+	const setPermissions = (next: Set<string>) => form.setDraft((draft) => ({ ...draft, permissions: next }));
 
 	const { execute: handleUpdateRole, isLoading: isUpdating } = createLoggedInAction(async () => {
-		const nameError = validateNameField(roleName());
-		const descError = validateRoleDescription(roleDescription());
+		const nameError = validateNameField(form.draft().name);
+		const descError = validateRoleDescription(form.draft().description);
 		setRoleNameError(nameError);
 		setRoleDescriptionError(descError);
 		if (nameError || descError) return;
@@ -49,8 +66,8 @@ const EditPermissions = () => {
 		}
 
 		const requestBody: Omit<UpdateRoleRequest, "isImmutable"> = {
-			name: roleName().trim(),
-			description: roleDescription().trim(),
+			name: form.draft().name.trim(),
+			description: form.draft().description.trim(),
 			permissions: [...permissions()],
 		};
 
@@ -69,25 +86,11 @@ const EditPermissions = () => {
 		}
 
 		toast("Role updated successfully", "success");
+		form.markSaved();
 		const wsId = workspaceId();
 		if (wsId) {
 			queryClient.invalidateQueries({ queryKey: roleKeys.detail(wsId, params().roleId) });
 		}
-	});
-
-	// Order-independent serialization of a permission set, so array order from
-	// the server never reads as a change against the loaded snapshot.
-	const canonicalPermissions = (ids: Iterable<string>) => JSON.stringify([...ids].sort());
-
-	// True while the form differs from what the server last returned. Once a save
-	// lands and the query refetches, the seed effect above re-syncs the signals,
-	// so this drops back to false on its own.
-	const isDirty = createMemo(() => {
-		const role = roleInfoQuery.data;
-		if (!role || isImmutable()) return false;
-		if (roleName().trim() !== role.name) return true;
-		if (roleDescription().trim() !== (role.description ?? "")) return true;
-		return canonicalPermissions(permissions()) !== canonicalPermissions(role.permissions ?? []);
 	});
 
 	return (
@@ -118,10 +121,11 @@ const EditPermissions = () => {
 					<Input
 						type="text"
 						placeholder="Enter Name"
-						value={roleName()}
+						value={form.draft().name}
 						disabled={isImmutable()}
 						onInput={(e) => {
-							setRoleName(e.currentTarget.value);
+							const name = e.currentTarget.value;
+							form.setDraft((draft) => ({ ...draft, name }));
 							setRoleNameError(undefined);
 						}}
 					/>
@@ -135,10 +139,11 @@ const EditPermissions = () => {
 					<Input
 						type="text"
 						placeholder="Enter Description (optional)"
-						value={roleDescription()}
+						value={form.draft().description}
 						disabled={isImmutable()}
 						onInput={(e) => {
-							setRoleDescription(e.currentTarget.value);
+							const description = e.currentTarget.value;
+							form.setDraft((draft) => ({ ...draft, description }));
 							setRoleDescriptionError(undefined);
 						}}
 					/>
@@ -165,7 +170,7 @@ const EditPermissions = () => {
 					<PermissionPicker
 						workspaceId={workspaceId()!}
 						selected={permissions()}
-						onChange={(next) => setPermissions(next)}
+						onChange={setPermissions}
 						disabled={isImmutable()}
 						// Ticks on load and on the refetch after a save, which is when the
 						// picker re-ranks its columns. Local edits leave it untouched, so
@@ -175,7 +180,7 @@ const EditPermissions = () => {
 				</div>
 
 				<UnsavedChangesGuard
-					when={isDirty}
+					when={form.isDirty}
 					message="You have unsaved changes to this role. If you leave now, they'll be lost."
 				/>
 			</div>

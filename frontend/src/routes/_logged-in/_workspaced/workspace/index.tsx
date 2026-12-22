@@ -12,13 +12,13 @@ import {
 	useToast,
 } from "~/components";
 import WorkspaceHeader from "./-components/workspace-header";
-import { useAuthState } from "~/hooks";
+import { createDraft, useAuthState } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useWorkspaceInfoQuery, useUserInfoQuery } from "~/hooks/fetch";
 import { workspaceKeys, workspacesKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { httpRequest } from "~/utils/http-request";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { GetWorkspaceInfoResponse } from "~/bindings/GetWorkspaceInfoResponse";
 import { UpdateWorkspaceInfoRequest } from "~/bindings/UpdateWorkspaceInfoRequest";
 import { EventT } from "~/utils/types";
@@ -34,8 +34,12 @@ const General = () => {
 	const userInfoQuery = useUserInfoQuery();
 	const navigate = useNavigate();
 
-	const [name, setName] = createSignal("");
-	const [_hasUpdated, setHasUpdated] = createSignal(false);
+	const name = createDraft({
+		saved: () => workspaceInfoQuery.data?.name,
+		key: () => workspaceId() ?? "",
+		initial: "",
+		isSame: (a, b) => a.trim() === b.trim(),
+	});
 	const [isUpdating, setIsUpdating] = createSignal(false);
 	const [isConfirmingLeave, setIsConfirmingLeave] = createSignal(false);
 	const [isLeaving, setIsLeaving] = createSignal(false);
@@ -73,13 +77,6 @@ const General = () => {
 		}
 	};
 
-	createEffect(() => {
-		const info = workspaceInfoQuery.data;
-		if (info?.name) {
-			setName(info.name);
-		}
-	});
-
 	const onSubmit = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
 		e.preventDefault();
 
@@ -91,7 +88,7 @@ const General = () => {
 			return;
 		}
 
-		const newName = name().trim();
+		const newName = name.draft().trim();
 		if (!newName) {
 			toast("Please enter a workspace name", "error");
 			return;
@@ -113,7 +110,7 @@ const General = () => {
 			}
 
 			toast("Workspace name updated successfully", "success");
-			setHasUpdated(false);
+			name.markSaved();
 			queryClient.setQueryData<GetWorkspaceInfoResponse>(workspaceKeys.info(id!), (prev) =>
 				prev ? { ...prev, name: newName } : prev
 			);
@@ -145,11 +142,8 @@ const General = () => {
 							<div class="flex gap-8 items-center w-full">
 								<Label parentClass="flex-2" for="workspace-name" label="Workspace Name" />
 								<Input
-									value={name()}
-									onInput={(e) => {
-										setHasUpdated(true);
-										setName(e.currentTarget.value);
-									}}
+									value={name.draft()}
+									onInput={(e) => name.setDraft(e.currentTarget.value)}
 									class="flex-10"
 									id="workspace-name"
 									name="workspace-name"
@@ -163,11 +157,7 @@ const General = () => {
 							<Button
 								type="submit"
 								variant="contained"
-								disabled={
-									isUpdating() ||
-									name().trim() === (workspaceInfoQuery.data?.name ?? "") ||
-									name().trim() === ""
-								}
+								disabled={isUpdating() || !name.isDirty() || name.draft().trim() === ""}
 							>
 								Update
 							</Button>

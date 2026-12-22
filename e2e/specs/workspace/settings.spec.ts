@@ -4,6 +4,7 @@ import {
 	newContext,
 	createUserAccount,
 	createUserWithWorkspace,
+	createUserWithWorkspaces,
 	loginAs,
 	expectUrl,
 	addMemberToWorkspace,
@@ -18,6 +19,9 @@ import {
 	expectToast,
 	expectFirstWorkspaceScreen,
 	getLastWorkspaceIdCookie,
+	openWorkspaceSwitcher,
+	clickSwitcherWorkspace,
+	refocusTab,
 } from '@/helpers/ui/workspace';
 
 const VALID = () => `wks-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -139,6 +143,39 @@ test.describe('workspace settings > field state', () => {
 			await setWorkspaceName(page, VALID());
 			await expectUpdateEnabled(page);
 		});
+	});
+
+	test('keeps an unsaved name when the workspace is refetched', async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		await withSettings(browser, user, async (page) => {
+			await waitForWorkspaceInfo(page);
+			const newName = VALID();
+			await setWorkspaceName(page, newName);
+			await refocusTab(page, new RegExp(`/api/workspace/${user.workspaceId}$`));
+			await expect(page.locator('#workspace-name')).toHaveValue(newName);
+			await expectUpdateEnabled(page);
+		});
+	});
+
+	// Switching doesn't navigate, so nothing warns about the unsaved name. Keeping
+	// it would let Update rename the wrong workspace.
+	test('drops an unsaved name when the workspace is switched', async ({ browser, api }) => {
+		const [nameA, nameB] = [VALID(), VALID()];
+		await using user = await createUserWithWorkspaces(api, [nameA, nameB]);
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaces[0].id });
+		const page = await context.newPage();
+		try {
+			await openWorkspaceSettings(page);
+			await expect(page.locator('#workspace-name')).toHaveValue(nameA);
+			await setWorkspaceName(page, VALID());
+			await openWorkspaceSwitcher(page);
+			await clickSwitcherWorkspace(page, nameB);
+			await expect(page.locator('#workspace-name')).toHaveValue(nameB);
+			await expectUpdateDisabled(page);
+		} finally {
+			await context.close();
+		}
 	});
 });
 

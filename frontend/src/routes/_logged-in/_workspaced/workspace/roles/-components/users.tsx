@@ -98,7 +98,7 @@ const UsersAssignedToRole = () => {
 	);
 
 	// Edited in place and saved with one button; follows refetches while clean.
-	const users = createBindingsDraft(savedBindings);
+	const users = createBindingsDraft(savedBindings, () => `${workspaceId() ?? ""}:${params().roleId}`);
 	const [isSaving, setIsSaving] = createSignal(false);
 
 	/**
