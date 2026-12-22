@@ -3,8 +3,10 @@ import { Title } from "@solidjs/meta";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createEffect, createSignal, ErrorBoundary, Show, Suspense } from "solid-js";
 import {
-	Alert,
 	DeleteModal,
+	ErrorState,
+	FieldError,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -15,7 +17,6 @@ import {
 	PasswordInput,
 	useToast,
 	Label,
-	LoadingSpinner,
 } from "~/components";
 import { createAuthenticatedAction, createFormAction, useIsAllowed } from "~/hooks";
 import { useSecretInfoQuery } from "~/hooks/fetch";
@@ -144,22 +145,10 @@ const SecretDetailPage = () => {
 				<PageContainerBody class="flex flex-col">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading secret: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading secret: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading secret...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading secret..." />}>
 							<Show when={secretInfoQuery.data?.secret}>
 								{(secret) => (
 									<div class="flex flex-1 min-h-0 flex-col lg:flex-row gap-8 lg:items-stretch">
@@ -211,7 +200,7 @@ const SecretDetailPage = () => {
 														<Show
 															when={editingValue()}
 															fallback={
-																<div class="flex items-center gap-4 pt-2.5">
+																<div class="flex items-center gap-4 pt-2.5 animate-fade-in">
 																	<p class="text-grey text-sm">
 																		The current value is hidden and can't be viewed.
 																		<Show when={isEditAllowed()}>
@@ -232,40 +221,38 @@ const SecretDetailPage = () => {
 																</div>
 															}
 														>
-															<PasswordInput
-																id="secret-value"
-																name="secret-value"
-																autocomplete="new-password"
-																placeholder="Enter the new value"
-																value={value()}
-																onInput={(e) => {
-																	setValue(e.currentTarget.value);
-																	setError("");
-																}}
-															/>
-															<div class="flex items-center gap-4 mt-1">
-																<p class="text-grey text-xs">
-																	Saving replaces the current value. Deployments using
-																	this secret restart with the new one.
-																</p>
-																<Button
-																	type="button"
-																	variant={ButtonVariant.Plain}
-																	onClick={() => {
-																		setEditingValue(false);
-																		setValue("");
+															<div class="animate-fade-in">
+																<PasswordInput
+																	id="secret-value"
+																	name="secret-value"
+																	autocomplete="new-password"
+																	placeholder="Enter the new value"
+																	value={value()}
+																	onInput={(e) => {
+																		setValue(e.currentTarget.value);
+																		setError("");
 																	}}
-																	class="text-xs whitespace-nowrap cursor-pointer"
-																>
-																	Cancel
-																</Button>
+																/>
+																<div class="flex items-center gap-4 mt-1">
+																	<p class="text-grey text-xs">
+																		Saving replaces the current value. Deployments
+																		using this secret restart with the new one.
+																	</p>
+																	<Button
+																		type="button"
+																		variant={ButtonVariant.Plain}
+																		onClick={() => {
+																			setEditingValue(false);
+																			setValue("");
+																		}}
+																		class="text-xs whitespace-nowrap cursor-pointer"
+																	>
+																		Cancel
+																	</Button>
+																</div>
 															</div>
 														</Show>
-														<Show when={error()}>
-															<div class="mt-1">
-																<Alert message={error()} type="error" />
-															</div>
-														</Show>
+														<FieldError message={error()} for="secret-name" />
 													</div>
 												</div>
 											</div>

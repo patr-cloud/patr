@@ -22,7 +22,7 @@ const LogLine = (props: LogLineProps) => {
 	};
 
 	return (
-		<div class="group flex w-full font-log text-xs leading-6 pl-4 hover:bg-white/3 transition-colors duration-75 select-text">
+		<div class="group flex w-full font-log text-xs leading-6 pl-4 hover:bg-white/3 select-text">
 			<span class="w-20 shrink-0 text-primary/60 group-hover:text-primary/80 select-none tabular-nums">
 				{ts()}
 			</span>

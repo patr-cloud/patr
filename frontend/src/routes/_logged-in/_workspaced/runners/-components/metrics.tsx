@@ -1,5 +1,5 @@
-import { Show, For, createSignal, ErrorBoundary } from "solid-js";
-import { InputDropdown } from "~/components";
+import { Show, For, createEffect, createSignal, ErrorBoundary } from "solid-js";
+import { ErrorState, InputDropdown } from "~/components";
 import MetricCard, { INTERVALS, type ChartDef } from "~/components/metric-card";
 import { useRunnerMetricsQuery } from "~/hooks/fetch";
 
@@ -58,12 +58,20 @@ const RunnerMetrics = (props: RunnerMetricsProps) => {
 
 	const metricsQuery = useRunnerMetricsQuery(() => props.runnerId, METRIC_NAMES, intervalSeconds);
 
+	// The interval the charts were last loaded for. While it's behind the one picked, a spinner shows.
+	const [loadedInterval, setLoadedInterval] = createSignal(intervalSeconds());
+	createEffect(() => {
+		if (!metricsQuery.isFetching) setLoadedInterval(intervalSeconds());
+	});
+
 	return (
 		<div class="flex flex-col gap-lg">
 			{/* Interval selector */}
 			<div class="flex items-center justify-end gap-sm">
-				<Show when={metricsQuery.isFetching}>
-					<div class="w-3.5 h-3.5 border-2 border-primary/40 border-t-primary rounded-full animate-spin" />
+				<Show when={loadedInterval() !== intervalSeconds()}>
+					<div class="animate-fade-in-late">
+						<div class="w-3.5 h-3.5 border-2 border-primary/40 border-t-primary rounded-full animate-spin" />
+					</div>
 				</Show>
 				<span class="text-xs text-grey">Interval</span>
 				<div class="w-40">
@@ -80,19 +88,13 @@ const RunnerMetrics = (props: RunnerMetricsProps) => {
 			{/* Charts grid */}
 			<ErrorBoundary
 				fallback={(err, reset) => (
-					<div class="rounded-sm border border-error/30 bg-error/5 p-lg text-center">
-						<p class="text-sm text-error mb-xs">Failed to load metrics</p>
-						<p class="text-xxs text-grey mb-md">{err.message}</p>
-						<button class="text-primary text-xs cursor-pointer bg-transparent border-none" onClick={reset}>
-							Retry
-						</button>
-					</div>
+					<ErrorState message={`Failed to load metrics: ${err.message}`} onRetry={reset} />
 				)}
 			>
 				<Show
 					when={!metricsQuery.isPending}
 					fallback={
-						<div class="grid grid-cols-1 lg:grid-cols-2 gap-lg">
+						<div class="grid grid-cols-1 lg:grid-cols-2 gap-lg animate-fade-in-late">
 							<For each={CHARTS}>
 								{() => (
 									<div
@@ -104,7 +106,7 @@ const RunnerMetrics = (props: RunnerMetricsProps) => {
 						</div>
 					}
 				>
-					<div class="grid grid-cols-1 lg:grid-cols-2 gap-lg">
+					<div class="grid grid-cols-1 lg:grid-cols-2 gap-lg animate-fade-in">
 						<For each={CHARTS}>
 							{(chart, index) => (
 								<div

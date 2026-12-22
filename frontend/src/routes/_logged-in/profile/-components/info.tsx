@@ -1,6 +1,6 @@
-import { Show, createEffect, createSignal } from "solid-js";
-import { Alert, Button, ButtonVariant, Input, InputType, InputWithLabel, Modal, useToast } from "~/components";
-import { useAuthState } from "~/hooks";
+import { createEffect, createSignal } from "solid-js";
+import { Button, ButtonVariant, FieldError, Input, InputType, InputWithLabel, Modal, useToast } from "~/components";
+import { createAsyncAction, useAuthState } from "~/hooks";
 import { useUserInfoQuery } from "~/hooks/fetch";
 import { userInfoKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
@@ -25,7 +25,6 @@ const UserSettingsInfoSection = () => {
 	const [lastName, setLastName] = createSignal<string | undefined>();
 	const [firstNameError, setFirstNameError] = createSignal<string | undefined>(undefined);
 	const [lastNameError, setLastNameError] = createSignal<string | undefined>(undefined);
-	const [submitting, setSubmitting] = createSignal(false);
 
 	createEffect(() => {
 		const info = userInfoQuery.data;
@@ -35,6 +34,37 @@ const UserSettingsInfoSection = () => {
 	});
 
 	const refetchUserInfo = () => queryClient.invalidateQueries({ queryKey: userInfoKeys.current() });
+
+	const {
+		execute: updateName,
+		isLoading: submitting,
+		isDone: isUpdated,
+	} = createAsyncAction(async () => {
+		try {
+			const body: UpdateUserInfoRequest = {
+				firstName: firstName() ?? "",
+				lastName: lastName() ?? "",
+			};
+			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user`, {
+				method: "PATCH",
+				body: JSON.stringify(body),
+			});
+
+			if (!response.ok) {
+				console.error("Failed to update user info:", response.data.error);
+				toast("Failed to update user info", "error");
+				return false;
+			}
+
+			toast("User info updated successfully", "success");
+			refetchUserInfo();
+			return true;
+		} catch (error) {
+			console.error("Failed to update user info:", error);
+			toast("Failed to update user info", "error");
+			return false;
+		}
+	});
 
 	const onUpdateName = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
 		e.preventDefault();
@@ -54,32 +84,7 @@ const UserSettingsInfoSection = () => {
 		// Prevent overlapping submits: a second submit while one is in flight
 		// would fire two concurrent PATCHes with no commit-ordering guarantee.
 		if (submitting()) return;
-		setSubmitting(true);
-
-		try {
-			const body: UpdateUserInfoRequest = {
-				firstName: firstName() ?? "",
-				lastName: lastName() ?? "",
-			};
-			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user`, {
-				method: "PATCH",
-				body: JSON.stringify(body),
-			});
-
-			if (!response.ok) {
-				console.error("Failed to update user info:", response.data.error);
-				toast("Failed to update user info", "error");
-				return;
-			}
-
-			toast("User info updated successfully", "success");
-			refetchUserInfo();
-		} catch (error) {
-			console.error("Failed to update user info:", error);
-			toast("Failed to update user info", "error");
-		} finally {
-			setSubmitting(false);
-		}
+		await updateName();
 	};
 	return (
 		<>
@@ -112,16 +117,17 @@ const UserSettingsInfoSection = () => {
 								setLastNameError(undefined);
 							}}
 						/>
-						<Button type="submit" variant={ButtonVariant.Contained} disabled={submitting()}>
+						<Button
+							type="submit"
+							variant={ButtonVariant.Contained}
+							loading={submitting()}
+							done={isUpdated()}
+						>
 							Update
 						</Button>
 					</div>
-					<Show when={firstNameError()}>
-						<Alert message={firstNameError()!} type="error" />
-					</Show>
-					<Show when={lastNameError()}>
-						<Alert message={lastNameError()!} type="error" />
-					</Show>
+					<FieldError message={firstNameError()} for="first-name" />
+					<FieldError message={lastNameError()} for="last-name" />
 				</InputWithLabel>
 			</form>
 

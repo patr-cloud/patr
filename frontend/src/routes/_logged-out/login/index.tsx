@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import {
-	Alert,
 	Button,
+	Collapse,
+	FieldError,
 	Input,
 	InputType,
 	type InputEventT,
@@ -227,11 +228,7 @@ const Login = () => {
 						value={inputs().email}
 						onInput={handleInput}
 					/>
-					<Show when={inputError().email}>
-						<div class="flex justify-start items-center mt-1">
-							<Alert message={inputError().email} type="error" />
-						</div>
-					</Show>
+					<FieldError message={inputError().email} for="email" />
 
 					<PasswordInput
 						required={true}
@@ -244,13 +241,9 @@ const Login = () => {
 						value={inputs().password}
 						onInput={handleInput}
 					/>
-					<Show when={inputError().password}>
-						<div class="flex justify-start items-center mt-1">
-							<Alert message={inputError().password} type="error" />
-						</div>
-					</Show>
+					<FieldError message={inputError().password} for="password" />
 
-					<Show when={showMfa()}>
+					<Collapse when={showMfa()}>
 						<p class="mt-4 text-sm text-grey">Enter the 6-digit code from your authenticator app</p>
 						<OtpInput
 							outerClass="mt-4"
@@ -258,7 +251,7 @@ const Login = () => {
 							otpDigits={() => mfaOtp().split("")}
 							setOtpDigits={(digits) => setMfaOtp(digits.join(""))}
 						/>
-					</Show>
+					</Collapse>
 
 					{/* Turnstile Widget */}
 					{IS_CLOUD && (
@@ -301,7 +294,7 @@ const Login = () => {
 						</div>
 						<Button
 							variant={ButtonVariant.Plain}
-							class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
+							class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 							type="button"
 							loading={githubLoading}
 							loadingContent={() => <span>Redirecting to GitHub...</span>}

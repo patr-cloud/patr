@@ -1,12 +1,13 @@
-import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, ErrorBoundary, Show, Suspense } from "solid-js";
 import {
-	Button,
 	ButtonVariant,
+	ClickableRow,
 	EmptyState,
+	ErrorState,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -44,8 +45,6 @@ const ListServiceAccounts = () => {
 		pagination
 	);
 
-	const openServiceAccount = (id: string) => navigate({ to: "/workspace/service-accounts/$id", params: { id } });
-
 	return (
 		<>
 			<Title>Service Accounts | Patr</Title>
@@ -68,22 +67,10 @@ const ListServiceAccounts = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading service accounts: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading service accounts: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading service accounts...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading service accounts..." />}>
 							<Show
 								when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
 								fallback={
@@ -113,17 +100,11 @@ const ListServiceAccounts = () => {
 									headings={["Name", "Description"]}
 									rows={serviceAccountsQuery.data?.serviceAccounts || []}
 									renderRow={(serviceAccount) => (
-										<tr
-											role="row"
-											tabIndex={0}
-											onClick={() => openServiceAccount(serviceAccount.id)}
-											onKeyDown={(e) => {
-												if (e.key === "Enter" || e.key === " ") {
-													e.preventDefault();
-													openServiceAccount(serviceAccount.id);
-												}
-											}}
-											class="table-row cursor-pointer focus-visible:outline-primary"
+										<ClickableRow
+											link={linkOptions({
+												to: "/workspace/service-accounts/$id",
+												params: { id: serviceAccount.id },
+											})}
 										>
 											<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
 												<span class="truncate font-medium text-white">
@@ -141,7 +122,7 @@ const ListServiceAccounts = () => {
 													{serviceAccount.description || "No description"}
 												</span>
 											</td>
-										</tr>
+										</ClickableRow>
 									)}
 								/>
 								<Pagination state={pagination} loading={serviceAccountsQuery.isFetching} />

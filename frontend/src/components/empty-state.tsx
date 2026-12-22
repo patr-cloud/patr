@@ -42,7 +42,7 @@ const EmptyState = (props: EmptyStateProps) => {
 			</div>
 
 			{/* Text content — sits above the image */}
-			<div class="relative flex flex-col items-center gap-3 md:gap-4 pt-8 md:pt-16 pb-4 md:pb-8 px-4 z-10 text-center max-w-full">
+			<div class="relative flex flex-col items-center gap-3 md:gap-4 pt-8 md:pt-16 pb-4 md:pb-8 px-4 z-10 text-center max-w-full animate-rise-in">
 				<h2 class="text-lg md:text-xl font-medium text-white">{get(props.title)}</h2>
 				<Show when={props.description}>
 					<p class="text-xs md:text-sm text-grey">{get(props.description!)}</p>

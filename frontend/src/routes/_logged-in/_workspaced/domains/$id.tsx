@@ -13,9 +13,10 @@ import {
 	CopyableField,
 	CopyableFieldVariant,
 	DeleteModal,
+	ErrorState,
 	Input,
 	InputDropdown,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -129,75 +130,78 @@ const DomainInfo = () => {
 		}
 	};
 
-	const { onSubmit: onSubmitCreateManagedUrl, isLoading: isCreatingManagedUrl } = createFormAction(
-		async ({ workspaceId }) => {
-			const domainId = params().id;
+	const {
+		onSubmit: onSubmitCreateManagedUrl,
+		isLoading: isCreatingManagedUrl,
+		isDone: isManagedUrlCreated,
+	} = createFormAction(async ({ workspaceId }) => {
+		const domainId = params().id;
 
-			if (!domainId) {
-				toast("Domain ID is missing", "error");
-				return;
-			}
-
-			const urlTypeVal = urlType();
-			const targetVal = target();
-			if (!urlTypeVal || !subDomain() || !targetVal) {
-				toast("Please fill in all required fields", "error");
-				return;
-			}
-
-			const base = {
-				domainId,
-				subDomain: subDomain(),
-				path: path(),
-			};
-
-			let requestBody: CreateManagedURLRequest;
-			switch (urlTypeVal) {
-				case "proxyDeployment":
-					requestBody = {
-						...base,
-						type: "proxyDeployment",
-						deploymentId: targetVal,
-						port: deploymentPort() || 80,
-					};
-					break;
-				case "proxyUrl":
-					requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
-					break;
-				case "redirect":
-					requestBody = {
-						...base,
-						type: "redirect",
-						url: targetVal,
-						permanentRedirect: false,
-						httpOnly: false,
-					};
-					break;
-			}
-
-			const response = await httpRequest<CreateManagedURLResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
-				{
-					method: "POST",
-					body: JSON.stringify(requestBody),
-				}
-			);
-
-			if (!response.ok) {
-				console.error("Failed to create managed URL:", response.data.error);
-				toast("Failed to create managed URL", "error");
-				return;
-			}
-
-			toast("Managed URL created successfully", "success");
-			setSubDomain("");
-			setPath("");
-			setUrlType(null);
-			setTarget(null);
-			setDeploymentPort(null);
-			refetchManagedUrls();
+		if (!domainId) {
+			toast("Domain ID is missing", "error");
+			return;
 		}
-	);
+
+		const urlTypeVal = urlType();
+		const targetVal = target();
+		if (!urlTypeVal || !subDomain() || !targetVal) {
+			toast("Please fill in all required fields", "error");
+			return;
+		}
+
+		const base = {
+			domainId,
+			subDomain: subDomain(),
+			path: path(),
+		};
+
+		let requestBody: CreateManagedURLRequest;
+		switch (urlTypeVal) {
+			case "proxyDeployment":
+				requestBody = {
+					...base,
+					type: "proxyDeployment",
+					deploymentId: targetVal,
+					port: deploymentPort() || 80,
+				};
+				break;
+			case "proxyUrl":
+				requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
+				break;
+			case "redirect":
+				requestBody = {
+					...base,
+					type: "redirect",
+					url: targetVal,
+					permanentRedirect: false,
+					httpOnly: false,
+				};
+				break;
+		}
+
+		const response = await httpRequest<CreateManagedURLResponse>(
+			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
+			{
+				method: "POST",
+				body: JSON.stringify(requestBody),
+			}
+		);
+
+		if (!response.ok) {
+			console.error("Failed to create managed URL:", response.data.error);
+			toast("Failed to create managed URL", "error");
+			return;
+		}
+
+		toast("Managed URL created successfully", "success");
+		setSubDomain("");
+		setPath("");
+		setUrlType(null);
+		setTarget(null);
+		setDeploymentPort(null);
+		refetchManagedUrls();
+		return true;
+	});
 
 	const { execute: onVerifyClick, isLoading: verifyLoading } = createAuthenticatedAction(async ({ workspaceId }) => {
 		const domainId = params().id;
@@ -279,23 +283,10 @@ const DomainInfo = () => {
 			<PageContainer>
 				<ErrorBoundary
 					fallback={(err, reset) => (
-						<div class="flex flex-col items-center justify-center gap-4 py-16">
-							<p class="text-error text-sm">Error loading domain details: {err.message}</p>
-							<button class="text-primary hover:underline text-sm" onClick={reset}>
-								Retry
-							</button>
-						</div>
+						<ErrorState message={`Error loading domain details: ${err.message}`} onRetry={reset} />
 					)}
 				>
-					<Show
-						when={!domainInfoQuery.isPending}
-						fallback={
-							<div class="flex items-center justify-center gap-2 py-16 text-grey">
-								<LoadingSpinner size={20} />
-								<span class="text-sm">Loading domain...</span>
-							</div>
-						}
-					>
+					<Show when={!domainInfoQuery.isPending} fallback={<LoadingState label="Loading domain..." />}>
 						<PageContainerHead
 							breadcrumbs={[
 								{
@@ -391,6 +382,7 @@ const DomainInfo = () => {
 											<Button
 												loading={isCreatingManagedUrl}
 												loadingContent={() => <>Creating...</>}
+												done={isManagedUrlCreated()}
 												variant={ButtonVariant.Contained}
 											>
 												Create

@@ -1,9 +1,10 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
-import { GetApiTokenInfoResponse, ListApiTokensResponse } from "~/bindings";
+import { GetApiTokenInfoResponse, ListApiTokensResponse, UserApiToken, WithId } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState } from "~/hooks/state-hooks";
 import { apiTokenKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useApiTokenInfoQuery = (id: Accessor<string>) => {
@@ -34,13 +35,16 @@ export const useApiTokenInfoQuery = (id: Accessor<string>) => {
 
 export const useApiTokensQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ tokens: WithId<UserApiToken>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const p = page();
 		const c = count();
+		const queryKey = apiTokenKeys.list(p, c);
 		return {
-			queryKey: apiTokenKeys.list(p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
 			enabled: !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch API tokens" },
 			queryFn: async () => {

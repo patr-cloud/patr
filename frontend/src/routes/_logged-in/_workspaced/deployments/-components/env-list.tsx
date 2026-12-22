@@ -1,11 +1,10 @@
-import { FiLock, FiTrash2, FiUpload } from "solid-icons/fi";
+import { FiLock, FiUpload } from "solid-icons/fi";
 import { debounce } from "@solid-primitives/scheduled";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { EnvironmentVariableValue } from "~/bindings";
-import { Alert, Button, ButtonVariant } from "~/components";
+import { Alert, Button, ButtonVariant, Collapse } from "~/components";
 import { useSecretsQuery } from "~/hooks/fetch";
-import { Color } from "~/utils/color";
 import { get } from "~/utils/func";
 import { lintEnvVar } from "~/utils/secret-lint";
 import { MaybeAccessor } from "~/utils/types";
@@ -83,8 +82,9 @@ const EnvList = (props: EnvListProps) => {
 	// output: the committed map leaves out invalid rows (a duplicate key, say),
 	// so feeding it back would delete the row the user is still typing in. It
 	// only changes when the parent hands down a new map, or when we push one in.
-	// Seeded by the effect below, which runs before the editor first renders.
-	const [editorValue, setEditorValue] = createSignal<Record<string, EnvironmentVariableValue>>({});
+	const [editorValue, setEditorValue] = createSignal<Record<string, EnvironmentVariableValue>>(
+		untrack(() => get(props.value)) ?? {}
+	);
 
 	// Mirrors what the editor currently holds, so the hints and the conversion
 	// see the user's edits and not just the map the parent last handed down.
@@ -203,20 +203,21 @@ const EnvList = (props: EnvListProps) => {
 				secrets={() =>
 					(secretsQuery.data?.secrets ?? []).map((secret) => ({ id: secret.id, name: secret.name }))
 				}
-				rowHint={(row) => (
-					<Show when={!get(props.disabled) ? hintFor(row.key, row.value) : undefined}>
-						{(hint) => (
-							// Spans the key and value columns, with invisible copies of the toggle
-							// and delete button so the hint ends where the value input does. The
-							// copies are a full row tall, so the hint sits at the top of its row,
-							// and the negative margin gives back the empty space below it.
-							<div class="flex items-start gap-4 w-full -mb-1.5">
+				rowHint={(row) => {
+					const hint = () => (!get(props.disabled) ? hintFor(row().key, row().value) : undefined);
+
+					return (
+						// Spans the key and value columns, with an invisible copy of the toggle
+						// and a gap for the delete button so the hint ends where the value input
+						// does. The space below it keeps it closer to its own row than the next.
+						<Collapse when={!!hint()}>
+							<div class="flex items-start gap-4 w-full pt-1 pb-2.5">
 								<div class="flex-12 flex items-center justify-end gap-3 min-w-0">
-									<Alert type="warning" message={hint()} hideIcon />
+									<Alert type="warning" message={hint() ?? ""} hideIcon />
 									<Button
 										type="button"
 										variant={ButtonVariant.Plain}
-										onClick={() => openConvert(row.key, row.value as string)}
+										onClick={() => openConvert(row().key, row().value as string)}
 										class="flex items-center gap-2 text-sm whitespace-nowrap cursor-pointer"
 									>
 										<FiLock size={14} />
@@ -226,18 +227,11 @@ const EnvList = (props: EnvListProps) => {
 								<div class="invisible flex" aria-hidden="true">
 									<ValueTypeToggle value={() => "string"} onChange={() => {}} />
 								</div>
-								<Button
-									type="button"
-									variant={ButtonVariant.Outlined}
-									class="flex-1 flex items-center gap-2 invisible"
-									color={Color.Error}
-								>
-									<FiTrash2 size={16} />
-								</Button>
+								<div class="flex-1 min-w-7" />
 							</div>
-						)}
-					</Show>
-				)}
+						</Collapse>
+					);
+				}}
 			/>
 
 			<Show when={!get(props.disabled)}>

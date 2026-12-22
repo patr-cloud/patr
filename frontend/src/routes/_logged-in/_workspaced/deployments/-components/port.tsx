@@ -1,7 +1,8 @@
 import { FiArrowRight, FiCheck, FiCopy, FiTrash2 } from "solid-icons/fi";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { ExposedPortType } from "~/bindings";
-import { Input, InputType, Label } from "~/components";
+import { FieldError, IconButton, IconSwap, Input, InputType, Label, MotionList } from "~/components";
+import { Color } from "~/utils/color";
 import { DEPLOYMENT_DOMAIN } from "~/utils/env";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -31,6 +32,9 @@ type Row = { port: string; type: ExposedPortType };
 
 const DEFAULT_TYPE: ExposedPortType = "http";
 
+const toRows = (ports: Record<string, ExposedPortType | undefined>): Row[] =>
+	Object.entries(ports).map(([port, type]) => ({ port, type: type ?? DEFAULT_TYPE }));
+
 /** A single exposed port: the port, its public URL (once saved), and its actions. */
 const PortRow = (props: {
 	row: Row;
@@ -55,7 +59,7 @@ const PortRow = (props: {
 	};
 
 	return (
-		<div class="group flex items-center gap-4 py-3 min-w-0">
+		<div class="flex items-center gap-4 py-3 min-w-0">
 			<span class="w-14 shrink-0 font-log text-white">{props.row.port}</span>
 			<Show when={props.url || props.pendingText}>
 				<FiArrowRight size={14} class="shrink-0 text-gray-500" />
@@ -74,7 +78,7 @@ const PortRow = (props: {
 							href={`https://${url()}`}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="block w-fit max-w-full truncate font-log text-sm text-gray-400 transition-colors group-hover:text-primary group-focus-within:text-primary"
+							class="interactive-flat block w-fit max-w-full truncate font-log text-sm text-gray-400 hover:text-primary focus-visible:text-primary"
 						>
 							{url()}
 						</a>
@@ -83,26 +87,18 @@ const PortRow = (props: {
 			</div>
 			<div class="flex items-center gap-2 shrink-0">
 				<Show when={props.url}>
-					<button
-						type="button"
-						onClick={copy}
-						title={copied() ? "Copied!" : "Copy URL"}
-						aria-label="Copy URL"
-						class="p-1.5 rounded-xs cursor-pointer text-gray-500 transition-colors group-hover:text-gray-300 hover:text-white! hover:bg-white/5"
-					>
-						{copied() ? <FiCheck size={16} /> : <FiCopy size={16} />}
-					</button>
+					<IconButton label={copied() ? "Copied!" : "Copy URL"} onClick={copy}>
+						<IconSwap active={copied()} on={<FiCheck size={16} />} off={<FiCopy size={16} />} />
+					</IconButton>
 				</Show>
 				<Show when={!props.disabled}>
-					<button
-						type="button"
+					<IconButton
+						label={`Remove port ${props.row.port}`}
+						color={Color.Error}
 						onClick={() => props.onRemove()}
-						title="Remove port"
-						aria-label={`Remove port ${props.row.port}`}
-						class="p-1.5 rounded-xs cursor-pointer text-gray-500 transition-colors group-hover:text-gray-300 hover:text-error! hover:bg-white/5"
 					>
 						<FiTrash2 size={16} />
-					</button>
+					</IconButton>
 				</Show>
 			</div>
 		</div>
@@ -110,30 +106,24 @@ const PortRow = (props: {
 };
 
 const PortInput = (props: PortInputProps) => {
-	const [rows, setRows] = createSignal<Row[]>([]);
+	const initial = untrack(() => ({ ...get(props.value) }));
+	const [rows, setRows] = createSignal<Row[]>(toRows(initial));
 	const [draft, setDraft] = createSignal("");
 
-	// Seed from props.value on mount and whenever the incoming map *itself*
-	// changes (e.g. the parent refetches after a save). Crucially this effect
-	// must not re-read our own committed state — doing so would make it
-	// re-run on every keystroke and clobber the user's edits.
-	let lastSeeded: Record<string, ExposedPortType | undefined> | null = null;
+	// Re-seed from props.value whenever the incoming map *itself* changes (e.g.
+	// the parent refetches after a save). Crucially this effect must not
+	// re-read our own committed state — doing so would make it re-run on every
+	// keystroke and clobber the user's edits.
+	let lastSeeded: Record<string, ExposedPortType | undefined> = initial;
 	createEffect(() => {
 		const incoming = get(props.value) ?? {};
-		if (lastSeeded !== null) {
-			const incomingKeys = Object.keys(incoming);
-			const same =
-				incomingKeys.length === Object.keys(lastSeeded).length &&
-				incomingKeys.every((k) => incoming[k] === lastSeeded![k]);
-			if (same) return;
-		}
+		const incomingKeys = Object.keys(incoming);
+		const same =
+			incomingKeys.length === Object.keys(lastSeeded).length &&
+			incomingKeys.every((k) => incoming[k] === lastSeeded[k]);
+		if (same) return;
 		lastSeeded = { ...incoming };
-		setRows(
-			Object.entries(incoming).map(([port, type]) => ({
-				port,
-				type: (type ?? DEFAULT_TYPE) as ExposedPortType,
-			}))
-		);
+		setRows(toRows(incoming));
 	});
 
 	const validatePort = (value: string): string | undefined => {
@@ -163,8 +153,9 @@ const PortInput = (props: PortInputProps) => {
 	const addDraft = () => {
 		const value = draft().trim();
 		if (value === "" || validatePort(value) !== undefined) return;
-		setRows((prev) => [...prev, { port: value, type: DEFAULT_TYPE }]);
+		// Cleared first, or the draft counts as a duplicate of its own row for a moment.
 		setDraft("");
+		setRows((prev) => [...prev, { port: value, type: DEFAULT_TYPE }]);
 	};
 
 	const removeRow = (port: string) => setRows((prev) => prev.filter((r) => r.port !== port));
@@ -191,19 +182,34 @@ const PortInput = (props: PortInputProps) => {
 			/>
 
 			<div class="flex flex-col flex-10 w-full min-w-0">
-				{/* Dividers sit between rows only, so the last row has no line under it. */}
-				<div class="flex flex-col divide-y divide-border-color">
-					<For each={rows()}>
-						{(row) => (
-							<PortRow
-								row={row}
-								url={urlFor(row)}
-								pendingText={pendingTextFor(row)}
-								disabled={!!get(props.disabled)}
-								onRemove={() => removeRow(row.port)}
-							/>
-						)}
-					</For>
+				<div class="flex flex-col">
+					<MotionList>
+						<For each={rows().map((r) => r.port)}>
+							{(port, index) => {
+								// A removed row keeps its last contents while it closes.
+								const row = createMemo<Row>((last) => rows().find((r) => r.port === port) ?? last!);
+
+								return (
+									<div class="motion-collapse">
+										<div>
+											{/* The first row's divider is only hidden, so removing a row can't shift the rest. */}
+											<div
+												class={`border-t ${index() === 0 ? "border-transparent" : "border-border-color"}`}
+											>
+												<PortRow
+													row={row()}
+													url={urlFor(row())}
+													pendingText={pendingTextFor(row())}
+													disabled={!!get(props.disabled)}
+													onRemove={() => removeRow(port)}
+												/>
+											</div>
+										</div>
+									</div>
+								);
+							}}
+						</For>
+					</MotionList>
 				</div>
 
 				<Show
@@ -215,6 +221,7 @@ const PortInput = (props: PortInputProps) => {
 					}
 				>
 					<Input
+						id="deployment-port"
 						class={`${draftError() ? "border-error!" : ""}`}
 						placeholder="Add a port"
 						type={InputType.Text}
@@ -235,9 +242,7 @@ const PortInput = (props: PortInputProps) => {
 							}
 						}}
 					/>
-					<Show when={draftError()}>
-						<div class="text-error text-sm mt-1">{draftError()}</div>
-					</Show>
+					<FieldError message={draftError()} for="deployment-port" />
 				</Show>
 			</div>
 		</div>

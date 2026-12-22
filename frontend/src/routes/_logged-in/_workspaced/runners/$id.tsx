@@ -8,8 +8,9 @@ import {
 	ButtonVariant,
 	CopyableField,
 	DeleteModal,
+	ErrorState,
 	HeadTab,
-	LoadingSpinner,
+	LoadingState,
 	Modal,
 	ModalContainer,
 	NoPermissionsPage,
@@ -113,21 +114,10 @@ const RunnerDetail = () => {
 				<PageContainer>
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div>
-								<p>Error loading runner info: {err.message}</p>
-								<button onClick={reset}>Retry</button>
-							</div>
+							<ErrorState message={`Error loading runner info: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Show
-							when={!runnerQuery.isPending}
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading runner...</span>
-								</div>
-							}
-						>
+						<Show when={!runnerQuery.isPending} fallback={<LoadingState label="Loading runner..." />}>
 							<PageContainerHead
 								breadcrumbs={[
 									{

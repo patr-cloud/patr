@@ -4,6 +4,7 @@ import { createSignal, ErrorBoundary, Show } from "solid-js";
 import {
 	Button,
 	ButtonVariant,
+	ErrorState,
 	Modal,
 	ModalContainer,
 	PageContainer,
@@ -127,12 +128,7 @@ const ContainerManifestDetail = () => {
 				<PageContainerBody class="flex flex-col gap-8">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading image: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading image: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<ManifestDetail

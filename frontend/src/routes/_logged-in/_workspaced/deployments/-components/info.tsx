@@ -13,6 +13,7 @@ import {
 	Label,
 	Modal,
 	ModalContainer,
+	Presence,
 	RangeSlider,
 	ToggleSwitch,
 	UnsavedChangesGuard,
@@ -141,7 +142,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 					target="_blank"
 					rel="noopener noreferrer"
 					aria-label="Open on Docker Hub"
-					class="text-primary flex items-center justify-center pl-md cursor-pointer"
+					class="interactive text-primary flex items-center justify-center pl-md cursor-pointer hover:opacity-75"
 				>
 					<FiExternalLink size={16} />
 				</a>
@@ -152,7 +153,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 				<button
 					type="button"
 					aria-label="Open repository"
-					class="text-primary flex items-center justify-center pl-md cursor-pointer"
+					class="interactive text-primary flex items-center justify-center pl-md cursor-pointer hover:opacity-75"
 					// Keep the input from taking focus.
 					onMouseDown={(e) => e.preventDefault()}
 					onClick={() =>
@@ -331,7 +332,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 									<button
 										type="button"
 										aria-label="Open runner"
-										class="text-primary flex items-center justify-center pl-md cursor-pointer"
+										class="interactive text-primary flex items-center justify-center pl-md cursor-pointer hover:opacity-75"
 										// Keep the input from taking focus and opening the options.
 										onMouseDown={(e) => e.preventDefault()}
 										onClick={() =>
@@ -473,9 +474,9 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 			<Show when={deploymentPermissions().edit}>
 				{/* Sticky, so saving doesn't mean scrolling to the end of a long form. */}
 				<div class="sticky bottom-0 z-10 w-full flex justify-end items-center gap-4 py-4 bg-secondary-dark border-t border-border-color">
-					<Show when={isDirty()}>
+					<Presence when={isDirty()}>
 						<span class="text-sm text-grey">Unsaved changes</span>
-					</Show>
+					</Presence>
 					<Button
 						disabled={!isDirty() || isUpdating() || !portsValid()}
 						loading={isUpdating()}

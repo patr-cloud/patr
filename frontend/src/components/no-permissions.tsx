@@ -12,7 +12,7 @@ const NoPermissionPage = (props: { title: string; subTitle?: string; titleUrl?: 
 				subText={props.subTitle || ""}
 			/>
 			<PageContainerBody>
-				<div class="p-6 bg-red-100 text-error rounded">{props.message}</div>
+				<div class="p-6 bg-red-100 text-error rounded animate-fade-in">{props.message}</div>
 			</PageContainerBody>
 		</PageContainer>
 	);

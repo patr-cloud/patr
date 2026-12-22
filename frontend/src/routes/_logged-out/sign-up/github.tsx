@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
 import type { SocialLoginSetupRequest, SocialLoginSetupResponse } from "~/bindings";
-import { Alert, Button, Input, InputType, useToast } from "~/components";
+import { Button, FieldError, Input, InputType, useToast } from "~/components";
 import { ButtonVariant } from "~/utils/color";
 import { createAsyncAction } from "~/hooks";
 import { useFinishLogin } from "~/hooks/use-finish-login";
@@ -142,11 +142,7 @@ const CompleteGithubSignup = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().firstName}>
-								<div class="mt-1">
-									<Alert message={errors().firstName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().firstName} for="first-name" />
 						</div>
 						<div class="flex-1">
 							<Input
@@ -163,11 +159,7 @@ const CompleteGithubSignup = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().lastName}>
-								<div class="mt-1">
-									<Alert message={errors().lastName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().lastName} for="last-name" />
 						</div>
 					</div>
 

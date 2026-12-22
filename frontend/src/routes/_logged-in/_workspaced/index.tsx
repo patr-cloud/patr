@@ -27,7 +27,7 @@ const QuickActionCard = (props: QuickActionProps) => {
 				</h3>
 				<p class="text-sm text-grey leading-relaxed">{props.description}</p>
 			</div>
-			<div class="flex items-center gap-1 text-sm text-primary opacity-0 group-hover:opacity-100 transition-opacity">
+			<div class="flex items-center gap-1 text-sm text-primary opacity-0 group-hover:opacity-100 transition-opacity group-hover:duration-0">
 				<span>Get started</span>
 				<FiArrowRight class="transition-[translate] ease-out-quint motion-safe:group-hover:translate-x-1" />
 			</div>

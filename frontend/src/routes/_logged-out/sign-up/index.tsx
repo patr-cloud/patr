@@ -1,10 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, ErrorBoundary, onMount, Show, Suspense } from "solid-js";
+import { createSignal, ErrorBoundary, onMount, Suspense } from "solid-js";
 import { CreateAccountRequest, SocialLoginInitiateResponse } from "~/bindings";
 import {
 	Alert,
 	Button,
+	Collapse,
+	FieldError,
 	Input,
 	InputType,
 	PasswordInput,
@@ -42,12 +44,14 @@ const InviteOnlyNotice = () => {
 	const apiEnvironmentQuery = useApiEnvironmentQuery({ silent: true });
 
 	return (
-		<Show when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly"}>
-			<p class="mb-6 p-4 bg-secondary-light border border-border-color rounded-xs text-grey text-sm">
-				You need an invite to sign up. Use the email address your invite was sent to. No invite? Ask a workspace
-				admin to send you one.
-			</p>
-		</Show>
+		<Collapse when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly"}>
+			<div class="pb-6">
+				<p class="p-4 bg-secondary-light border border-border-color rounded-xs text-grey text-sm">
+					You need an invite to sign up. Use the email address your invite was sent to. No invite? Ask a
+					workspace admin to send you one.
+				</p>
+			</div>
+		</Collapse>
 	);
 };
 
@@ -251,11 +255,7 @@ const SignUp = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().firstName}>
-								<div class="mt-1">
-									<Alert message={errors().firstName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().firstName} for="first-name" />
 						</div>
 						<div class="flex-1">
 							<Input
@@ -272,11 +272,7 @@ const SignUp = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().lastName}>
-								<div class="mt-1">
-									<Alert message={errors().lastName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().lastName} for="last-name" />
 						</div>
 					</div>
 
@@ -295,19 +291,15 @@ const SignUp = () => {
 						class="mt-4"
 						styleVariant="medium"
 					/>
-					<Show when={errors().email}>
-						<div class="mt-1">
-							<Alert message={errors().email} type="error" />
-							<Show when={suggestLogin()}>
-								<p class="mt-1 text-gray-400 text-sm">
-									Already have an account?&nbsp;
-									<Link class="text-primary hover:underline" to="/login">
-										Log in
-									</Link>
-								</p>
-							</Show>
-						</div>
-					</Show>
+					<FieldError message={errors().email} for="email" />
+					<Collapse when={!!errors().email && suggestLogin()}>
+						<p class="pt-1 text-gray-400 text-sm">
+							Already have an account?&nbsp;
+							<Link class="text-primary hover:underline" to="/login">
+								Log in
+							</Link>
+						</p>
+					</Collapse>
 
 					<div
 						ref={setPasswordAnchor}
@@ -334,11 +326,7 @@ const SignUp = () => {
 						/>
 					</div>
 					<PasswordStrength password={password} anchor={passwordAnchor} show={showPasswordStrength} />
-					<Show when={errors().password}>
-						<div class="mt-1">
-							<Alert message={errors().password} type="error" />
-						</div>
-					</Show>
+					<FieldError message={errors().password} for="password" />
 
 					<PasswordInput
 						placeholder="Confirm Password"
@@ -354,11 +342,7 @@ const SignUp = () => {
 						class="mt-4"
 						styleVariant="medium"
 					/>
-					<Show when={errors().confirmPassword}>
-						<div class="mt-1">
-							<Alert message={errors().confirmPassword} type="error" />
-						</div>
-					</Show>
+					<FieldError message={errors().confirmPassword} for="confirm-password" />
 
 					{/* Turnstile Widget */}
 					{IS_CLOUD && (
@@ -373,11 +357,11 @@ const SignUp = () => {
 						</div>
 					)}
 
-					<Show when={formError()}>
-						<div class="mt-6">
+					<Collapse when={!!formError()}>
+						<div role="alert" class="pt-6">
 							<Alert message={formError()} type="error" />
 						</div>
-					</Show>
+					</Collapse>
 
 					{/* Sign Up Button */}
 					<div class="pt-8 w-full flex flex-row items-center justify-between">
@@ -410,7 +394,7 @@ const SignUp = () => {
 							</div>
 							<Button
 								variant={ButtonVariant.Plain}
-								class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
+								class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 								type="button"
 								loading={githubLoading}
 								loadingContent={() => <span>Redirecting to GitHub...</span>}

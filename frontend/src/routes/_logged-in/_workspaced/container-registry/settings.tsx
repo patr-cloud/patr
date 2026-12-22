@@ -2,9 +2,8 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { ErrorBoundary, Show } from "solid-js";
 import {
-	Button,
-	ButtonVariant,
-	LoadingSpinner,
+	ErrorState,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -34,12 +33,7 @@ const ContainerRegistrySettings = () => {
 				<PageContainerBody class="flex flex-col gap-8">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading settings: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading settings: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<section class="flex flex-col gap-4 max-w-200">
@@ -53,12 +47,7 @@ const ContainerRegistrySettings = () => {
 
 							<Show
 								when={usageQuery.data}
-								fallback={
-									<div class="flex items-center gap-2 py-4 text-grey">
-										<LoadingSpinner size={16} />
-										<span class="text-sm">Loading usage…</span>
-									</div>
-								}
+								fallback={<LoadingState size="inline" label="Loading usage…" />}
 							>
 								{(usage) => (
 									<div class="flex flex-col gap-3">

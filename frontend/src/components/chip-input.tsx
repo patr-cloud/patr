@@ -1,5 +1,6 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For } from "solid-js";
 import { FiX } from "solid-icons/fi";
+import Collapse from "./motion/collapse";
 import MotionList from "./motion/motion-list";
 
 interface ChipInputProps {
@@ -112,9 +113,11 @@ const ChipInput = (props: ChipInputProps) => {
 					onKeyDown={onKeyDown}
 				/>
 			</div>
-			<Show when={error()}>
-				<p class="text-error text-xs mt-1">{error()}</p>
-			</Show>
+			<Collapse when={!!error()}>
+				<p role="alert" class="text-error text-xs pt-1">
+					{error()}
+				</p>
+			</Collapse>
 		</div>
 	);
 };

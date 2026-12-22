@@ -16,13 +16,15 @@ import {
 	Input,
 	InputType,
 	InputWithLabel,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
+	Presence,
 	useToast,
 } from "~/components";
 import { useQueryClient } from "@tanstack/solid-query";
-import { useAuthState } from "~/hooks";
+import { createAsyncAction, useAuthState } from "~/hooks";
 import { useUserInfo } from "~/hooks/state-hooks";
 import { useApiTokenInfoQuery, useWorkspacesQuery } from "~/hooks/fetch";
 import { apiTokenKeys } from "~/hooks/query-keys";
@@ -54,7 +56,6 @@ const ApiTokenInfo = () => {
 	// Token-name draft. Seeded once from the query when data arrives; user
 	// edits drive the input. Saving sends the full token object (see saveToken).
 	const [tokenName, setTokenName] = createSignal<string | undefined>();
-	const [isSaving, setIsSaving] = createSignal(false);
 
 	createEffect(() => {
 		const persisted = apiTokenInfo()?.name;
@@ -102,14 +103,17 @@ const ApiTokenInfo = () => {
 			newEnabled.add(workspaceId);
 		} else {
 			newEnabled.delete(workspaceId);
-			const newSuperAdmin = new Set(superAdminWorkspaces());
-			newSuperAdmin.delete(workspaceId);
-			setSuperAdminWorkspaces(newSuperAdmin);
-			const newGrants = { ...workspaceGrants() };
-			delete newGrants[workspaceId];
-			setWorkspaceGrants(newGrants);
 		}
+		// Before the rest is cleared, so the permissions close as they were.
 		setEnabledWorkspaces(newEnabled);
+		if (enabled) return;
+
+		const newSuperAdmin = new Set(superAdminWorkspaces());
+		newSuperAdmin.delete(workspaceId);
+		setSuperAdminWorkspaces(newSuperAdmin);
+		const newGrants = { ...workspaceGrants() };
+		delete newGrants[workspaceId];
+		setWorkspaceGrants(newGrants);
 	};
 
 	const handleSuperAdminChange = (workspaceId: string, superAdmin: boolean) => {
@@ -197,7 +201,11 @@ const ApiTokenInfo = () => {
 
 	// Single save for the whole token: the full object (name + permissions +
 	// carried nbf/exp/allowedIps) is sent on every update.
-	const saveToken = async () => {
+	const {
+		execute: saveToken,
+		isLoading: isSaving,
+		isDone: isSaved,
+	} = createAsyncAction(async () => {
 		const auth = authState();
 		if (!auth || auth.type !== "LoggedIn") {
 			toast("You must be logged in to update an API Token", "error");
@@ -228,46 +236,38 @@ const ApiTokenInfo = () => {
 
 		const permissions = draftPermissions();
 
-		if (isSaving()) return;
-		setIsSaving(true);
-		try {
-			const body: UpdateApiTokenRequest = {
-				name,
-				permissions,
-				tokenNbf: info?.tokenNbf,
-				tokenExp: info?.tokenExp,
-				allowedIps: info?.allowedIps,
-				created: info?.created ?? new Date(),
-			};
+		const body: UpdateApiTokenRequest = {
+			name,
+			permissions,
+			tokenNbf: info?.tokenNbf,
+			tokenExp: info?.tokenExp,
+			allowedIps: info?.allowedIps,
+			created: info?.created ?? new Date(),
+		};
 
-			const response = await httpRequest<null>(
-				`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${params().id}`,
-				{
-					method: "PATCH",
-					body: JSON.stringify(body),
-				}
-			);
+		const response = await httpRequest<null>(`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${params().id}`, {
+			method: "PATCH",
+			body: JSON.stringify(body),
+		});
 
-			if (!response.ok) {
-				console.error("Failed to update API Token:", response.data.error);
-				toast(response.data?.error || "Failed to update API Token", "error");
-				return;
-			}
-
-			queryClient.setQueryData<GetApiTokenInfoResponse>(apiTokenKeys.detail(params().id), (prev) =>
-				prev ? { ...prev, name, permissions: body.permissions } : prev
-			);
-			toast("API Token updated successfully", "success");
-		} finally {
-			setIsSaving(false);
+		if (!response.ok) {
+			console.error("Failed to update API Token:", response.data.error);
+			toast(response.data?.error || "Failed to update API Token", "error");
+			return;
 		}
-	};
+
+		queryClient.setQueryData<GetApiTokenInfoResponse>(apiTokenKeys.detail(params().id), (prev) =>
+			prev ? { ...prev, name, permissions: body.permissions } : prev
+		);
+		toast("API Token updated successfully", "success");
+		return true;
+	});
 
 	return (
 		<>
 			<Title>API Token Details | Patr</Title>
 			<PageContainer>
-				<Suspense fallback={<div>Loading API Token Info...</div>}>
+				<Suspense fallback={<LoadingState label="Loading API Token Info..." />}>
 					<PageContainerHead
 						breadcrumbs={[
 							{
@@ -314,7 +314,7 @@ const ApiTokenInfo = () => {
 							<form
 								onSubmit={(e) => {
 									e.preventDefault();
-									if (isDirty()) saveToken();
+									if (isDirty() && !isSaving()) saveToken();
 								}}
 								class="w-full"
 							>
@@ -333,13 +333,7 @@ const ApiTokenInfo = () => {
 						</div>
 
 						{/* Workspace Permissions Section */}
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center py-8">
-									<div class="text-gray-400">Loading workspaces...</div>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading workspaces..." size="inline" />}>
 							<Show when={initialized()}>
 								<div class="flex flex-col gap-4 items-start w-full">
 									<h3 class="text-lg text-white">Workspace Permissions</h3>
@@ -372,17 +366,16 @@ const ApiTokenInfo = () => {
 						</Suspense>
 
 						<div class="flex items-center justify-end gap-3">
-							<Show when={isDirty()}>
+							<Presence when={isDirty()}>
 								<span class="text-grey text-sm">Unsaved changes</span>
-							</Show>
+							</Presence>
 							<Button
 								variant={ButtonVariant.Contained}
 								onClick={saveToken}
+								loading={isSaving()}
+								done={isSaved()}
 								disabled={
-									isSaving() ||
-									!isDirty() ||
-									enabledWorkspaces().size === 0 ||
-									(tokenName() ?? "").trim() === ""
+									!isDirty() || enabledWorkspaces().size === 0 || (tokenName() ?? "").trim() === ""
 								}
 							>
 								Save Changes
@@ -395,7 +388,10 @@ const ApiTokenInfo = () => {
 					isOpen={isApiTokenModalOpen}
 					setIsOpen={setIsApiTokenModalOpen}
 					token={newApiToken}
-					onClose={() => navigate({ to: "/profile/api-tokens" })}
+					onClose={() => {
+						setNewApiToken("");
+						navigate({ to: "/profile/api-tokens" });
+					}}
 				/>
 			</PageContainer>
 		</>

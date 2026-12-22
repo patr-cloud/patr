@@ -1,6 +1,6 @@
-import { createQuery } from "@tanstack/solid-query";
 import { GetApiEnvironmentResponse } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { apiEnvironmentKeys } from "~/hooks/query-keys";
 import { IS_CLOUD, PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";

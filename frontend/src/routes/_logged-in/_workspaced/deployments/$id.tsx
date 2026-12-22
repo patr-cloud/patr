@@ -7,14 +7,15 @@ import {
 	Button,
 	ButtonVariant,
 	DeleteModal,
+	ErrorState,
 	HeadTab,
+	LoadingState,
 	NoPermissionsPage,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	StatusChip,
 	useToast,
-	LoadingSpinner,
 } from "~/components";
 import { createAuthenticatedAction } from "~/hooks";
 import useIsAllowed, { useGetPermissions } from "~/hooks/is-allowed";
@@ -185,22 +186,12 @@ const DeploymentInfo = () => {
 				<PageContainer>
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading deployment: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading deployment: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<Show
 							when={!deploymentQuery.isPending}
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading deployment...</span>
-								</div>
-							}
+							fallback={<LoadingState label="Loading deployment..." />}
 						>
 							<PageContainerHead
 								breadcrumbs={[
@@ -230,7 +221,7 @@ const DeploymentInfo = () => {
 													stopDeployment();
 												}}
 												aria-label="Stop deployment"
-												class="w-10 h-10"
+												class="w-10 h-10 animate-fade-in"
 												variant={ButtonVariant.Outlined}
 												color={Color.Error}
 												loading={isStoppingDeployment()}
@@ -246,7 +237,7 @@ const DeploymentInfo = () => {
 										>
 											<Button
 												aria-label="Start deployment"
-												class="w-10 h-10"
+												class="w-10 h-10 animate-fade-in"
 												variant={ButtonVariant.Contained}
 												loading={isStartingDeployment()}
 												loadingContent={() => <></>}

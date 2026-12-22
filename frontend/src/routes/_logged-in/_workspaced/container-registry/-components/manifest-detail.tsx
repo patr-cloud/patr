@@ -1,5 +1,5 @@
 import { Accessor, For, JSX, Show } from "solid-js";
-import { CopyableField, CopyableFieldVariant, LoadingSpinner, Tooltip } from "~/components";
+import { CopyableField, CopyableFieldVariant, LoadingState, Tooltip } from "~/components";
 import { formatDate, formatRelativeTime, formatSize } from "~/utils/func";
 import { useContainerExposedPortsQuery, useContainerManifestDetailsQuery } from "~/hooks/fetch";
 import { formatPlatform, KindBadge, PullCommand } from "./registry-ui";
@@ -33,15 +33,7 @@ const ManifestDetail = (props: ManifestDetailProps) => {
 	const ports = () => (portsQuery.isSuccess ? (portsQuery.data?.ports ?? []) : []);
 
 	return (
-		<Show
-			when={detailsQuery.data}
-			fallback={
-				<div class="flex items-center justify-center gap-2 py-16 text-grey">
-					<LoadingSpinner size={20} />
-					<span class="text-sm">Loading image details…</span>
-				</div>
-			}
-		>
+		<Show when={detailsQuery.data} fallback={<LoadingState label="Loading image details…" />}>
 			{(details) => {
 				const primaryTag = () => details().tags[0];
 				const byTag = () => (primaryTag() ? `${props.imagePath()}:${primaryTag()}` : undefined);

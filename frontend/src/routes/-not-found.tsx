@@ -73,7 +73,7 @@ export default function NotFound() {
 					aria-hidden="true"
 					class="
 					hidden md:block absolute top-[5%] right-[5%] pointer-events-none
-					z-0 w-[15%] animate-[float_25s_ease-in-out_infinite]
+					z-0 w-[15%] motion-loop animate-[float_25s_ease-in-out_infinite]
 					rotate-[-20deg] scale-x-[-1]
 					"
 				/>
@@ -119,7 +119,7 @@ export default function NotFound() {
 						</Button>
 						<Button
 							onClick={() => window.history.back()}
-							class="w-full py-3 md:py-3.5 text-sm md:text-[15px] font-semibold border-2 border-primary text-primary hover:bg-primary hover:text-secondary transition-all duration-200"
+							class="w-full py-3 md:py-3.5 text-sm md:text-[15px] font-semibold border-2 border-primary text-primary hover:bg-primary hover:text-secondary"
 						>
 							Go Back
 						</Button>

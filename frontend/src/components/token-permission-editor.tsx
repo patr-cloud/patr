@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import Input from "./input";
+import Collapse from "./motion/collapse";
+import MotionList from "./motion/motion-list";
 import TokenPermissionAddRow from "./token-permission-add-row";
 import TokenPermissionRow from "./token-permission-row";
-import { groupScopes } from "~/utils/scope";
+import { groupScopes, Scope } from "~/utils/scope";
 import { usePermissionsQuery, useResourcesInfoQuery } from "~/hooks/fetch";
 import { parseCamelCase, parsePermissionName } from "~/utils/func";
 import { WorkspacePermission } from "~/bindings/WorkspacePermission";
@@ -144,14 +146,16 @@ const TokenPermissionEditor = (props: TokenPermissionEditorProps) => {
 		)
 	);
 
-	const filteredRows = createMemo(() => {
-		const text = filter().trim().toLowerCase();
-		if (!text) return rows();
-		return rows().filter((row) => {
-			const permission = catalogue().get(row.subjectId);
-			return `${permission?.label ?? row.subjectId} ${permission?.typeLabel ?? ""}`.toLowerCase().includes(text);
-		});
-	});
+	const permissionIds = createMemo(() => rows().map((row) => row.subjectId));
+
+	// Rows that don't match are hidden rather than taken out of the list, which
+	// would animate them on every key typed.
+	const matchesFilter = (permissionId: string) => {
+		const permission = catalogue().get(permissionId);
+		return `${permission?.label ?? permissionId} ${permission?.typeLabel ?? ""}`
+			.toLowerCase()
+			.includes(filter().trim().toLowerCase());
+	};
 
 	// Resolve scoped resource ids to names for the table, in one lookup.
 	const resourceIds = createMemo(() => [
@@ -176,13 +180,18 @@ const TokenPermissionEditor = (props: TokenPermissionEditorProps) => {
 		);
 	};
 
-	// An explicit edit replaces that row's scope. If the row now names a
-	// permission that is already granted, the two merge.
+	// An explicit edit replaces that row's scope, and keeps its place in the
+	// table. If the row now names a permission that is already granted, the two
+	// merge.
 	const replaceRow = (oldPermissionId: string, permissionId: string, scopeIds: string[]) => {
+		const first = props.grants.findIndex((grant) => grant.permissionId === oldPermissionId);
 		props.onChange(
 			mergeGrants(
-				props.grants.filter((grant) => grant.permissionId !== oldPermissionId),
-				scopeIds.map((resourceId) => ({ permissionId, resourceId }))
+				[],
+				props.grants.flatMap((grant, index) => {
+					if (grant.permissionId !== oldPermissionId) return [grant];
+					return index === first ? scopeIds.map((resourceId) => ({ permissionId, resourceId })) : [];
+				})
 			)
 		);
 		setEditingId();
@@ -202,40 +211,54 @@ const TokenPermissionEditor = (props: TokenPermissionEditorProps) => {
 				onAdd={addGrants}
 			/>
 
-			<Show when={rows().length > 0} fallback={<p class="text-grey text-sm italic">No permissions added yet.</p>}>
-				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-					<span class="text-grey text-xs uppercase tracking-wide">{rows().length} assigned</span>
-					<Input
-						class="w-full sm:w-64"
-						styleVariant="medium"
-						placeholder="Filter assigned..."
-						value={filter()}
-						onInput={(e) => setFilter(e.currentTarget.value)}
-					/>
-				</div>
+			<div>
+				<Collapse when={rows().length === 0}>
+					<p class="text-grey text-sm italic">No permissions added yet.</p>
+				</Collapse>
+				<Collapse when={rows().length > 0}>
+					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+						<span class="text-grey text-xs uppercase tracking-wide">{rows().length} assigned</span>
+						<Input
+							class="w-full sm:w-64"
+							styleVariant="medium"
+							placeholder="Filter assigned..."
+							value={filter()}
+							onInput={(e) => setFilter(e.currentTarget.value)}
+						/>
+					</div>
+				</Collapse>
 				<ul class="flex flex-col">
-					<For
-						each={filteredRows()}
-						fallback={<li class="text-grey text-sm italic py-sm">No permissions match the filter.</li>}
-					>
-						{(row) => (
-							<TokenPermissionRow
-								workspaceId={props.workspaceId}
-								permissionId={row.subjectId}
-								scope={row.scope}
-								catalogue={catalogue()}
-								options={options()}
-								resourceName={resourceName}
-								editing={editingId() === row.subjectId}
-								onEdit={() => setEditingId(row.subjectId)}
-								onDone={(permissionId, scopeIds) => replaceRow(row.subjectId, permissionId, scopeIds)}
-								onCancel={() => setEditingId()}
-								onRemove={() => removeRow(row.subjectId)}
-							/>
-						)}
-					</For>
+					<MotionList>
+						<For each={permissionIds()}>
+							{(id) => {
+								const scope = createMemo<Scope>(
+									(last) => rows().find((row) => row.subjectId === id)?.scope ?? last!
+								);
+
+								return (
+									<TokenPermissionRow
+										workspaceId={props.workspaceId}
+										permissionId={id}
+										scope={scope()}
+										catalogue={catalogue()}
+										options={options()}
+										resourceName={resourceName}
+										hidden={!matchesFilter(id)}
+										editing={editingId() === id}
+										onEdit={() => setEditingId(id)}
+										onDone={(permissionId, scopeIds) => replaceRow(id, permissionId, scopeIds)}
+										onCancel={() => setEditingId()}
+										onRemove={() => removeRow(id)}
+									/>
+								);
+							}}
+						</For>
+					</MotionList>
+					<Show when={rows().length > 0 && !permissionIds().some(matchesFilter)}>
+						<li class="text-grey text-sm italic py-sm">No permissions match the filter.</li>
+					</Show>
 				</ul>
-			</Show>
+			</div>
 		</div>
 	);
 };

@@ -1,12 +1,13 @@
 import { debounce } from "@solid-primitives/scheduled";
 import { createWS } from "@solid-primitives/websocket";
-import { FiDownload } from "solid-icons/fi";
+import { FiDownload, FiX } from "solid-icons/fi";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
-import { createQuery } from "@tanstack/solid-query";
 import { useToast } from "~/components";
+import IconButton from "~/components/icon-button";
 import LogLine from "~/components/log-line";
 import { useAuthState } from "~/hooks";
+import { createQuery } from "~/hooks/create-query";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { logKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
@@ -307,27 +308,29 @@ const LogTerminal = (props: LogTerminalProps) => {
 			{/* Header bar */}
 			<div class="flex items-center gap-sm px-md py-xs bg-secondary-light border-b border-border-color shrink-0">
 				{/* Status indicator */}
-				<div class="flex items-center gap-xxs shrink-0">
+				<div class="shrink-0">
 					<Show
 						when={!isSearching()}
 						fallback={
-							<>
+							<div class="flex items-center gap-xxs animate-fade-in">
 								<span class="w-2 h-2 rounded-full bg-info" />
 								<span class="text-xxs text-info font-medium">SEARCH</span>
-							</>
+							</div>
 						}
 					>
 						<Show
 							when={isConnected()}
 							fallback={
-								<>
+								<div class="flex items-center gap-xxs animate-fade-in">
 									<span class="w-2 h-2 rounded-full bg-warning" />
 									<span class="text-xxs text-warning font-medium">CONNECTING</span>
-								</>
+								</div>
 							}
 						>
-							<span class="w-2 h-2 rounded-full bg-success animate-pulse" />
-							<span class="text-xxs text-grey font-medium">LIVE</span>
+							<div class="flex items-center gap-xxs animate-fade-in">
+								<span class="w-2 h-2 rounded-full bg-success animate-pulse" />
+								<span class="text-xxs text-grey font-medium">LIVE</span>
+							</div>
 						</Show>
 					</Show>
 				</div>
@@ -342,12 +345,13 @@ const LogTerminal = (props: LogTerminalProps) => {
 						class="w-full bg-secondary-medium border border-border-color rounded-xs px-sm py-1 text-xs font-log text-white/80 placeholder:text-white/40 focus:outline-none focus:border-primary/50"
 					/>
 					<Show when={searchInput().length > 0}>
-						<button
+						<IconButton
+							label="Clear search"
 							onClick={() => setSearchInput("")}
-							class="absolute right-1.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 text-xs leading-none"
+							class="absolute right-1 top-1/2 -translate-y-1/2 p-1!"
 						>
-							&times;
-						</button>
+							<FiX size={12} />
+						</IconButton>
 					</Show>
 				</div>
 
@@ -361,7 +365,7 @@ const LogTerminal = (props: LogTerminalProps) => {
 					disabled={entryCount() === 0}
 					title="Download logs"
 					aria-label="Download logs"
-					class="shrink-0 flex items-center gap-xxs p-1 text-xxs font-medium text-white/40 hover:text-white/80 disabled:text-white/10 disabled:cursor-not-allowed transition-colors"
+					class="interactive shrink-0 flex items-center gap-xxs p-1 text-xxs font-medium text-white/40 not-disabled:cursor-pointer not-disabled:hover:text-white/80 disabled:text-white/10 disabled:cursor-not-allowed"
 				>
 					<FiDownload size={14} />
 					<span>Download logs</span>
@@ -398,14 +402,20 @@ const LogTerminal = (props: LogTerminalProps) => {
 							<Show
 								when={isSearching() ? !searchLogsQuery.isLoading : isConnected()}
 								fallback={
-									<div class="w-3.5 h-3.5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+									<div class="animate-fade-in-late">
+										<div class="w-3.5 h-3.5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+									</div>
 								}
 							>
 								<Show
 									when={isSearching()}
-									fallback={<span class="text-xs text-grey/40">Waiting for log entries&hellip;</span>}
+									fallback={
+										<span class="text-xs text-grey/40 animate-fade-in-late">
+											Waiting for log entries&hellip;
+										</span>
+									}
 								>
-									<span class="text-xs text-grey/40">
+									<span class="text-xs text-grey/40 animate-fade-in">
 										No logs matching &lsquo;{debouncedSearch()}&rsquo;
 									</span>
 								</Show>

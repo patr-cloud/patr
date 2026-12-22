@@ -1,4 +1,3 @@
-import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import {
 	Deployment,
@@ -9,6 +8,7 @@ import {
 	WithId,
 } from "~/bindings";
 
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";

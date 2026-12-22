@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/solid-query";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { GetDeploymentInfoResponse, UpdateDeploymentResponse } from "~/bindings";
-import { Button, UnsavedChangesGuard, useToast } from "~/components";
-import { useAuthState, useIsMounted } from "~/hooks";
+import { Button, Presence, UnsavedChangesGuard, useToast } from "~/components";
+import { createAsyncAction, useAuthState, useIsMounted } from "~/hooks";
 import { useDeploymentInfoQuery, useUserPermissionsQuery } from "~/hooks/fetch";
 import { useGetPermissions } from "~/hooks/is-allowed";
 import { deploymentKeys } from "~/hooks/query-keys";
@@ -20,7 +20,9 @@ interface DeploymentEnvironmentProps {
 
 /** Tells a user who can't edit the deployment why a section has no way to add to it. */
 const NoEditAccess = (props: { section: string }) => (
-	<p class="w-full text-center text-sm text-grey font-bold italic">You don't have access to edit {props.section}.</p>
+	<p class="w-full text-center text-sm text-grey font-bold italic animate-fade-in">
+		You don't have access to edit {props.section}.
+	</p>
 );
 
 /** What the deployment's container is given at startup: env vars, config files and volumes. */
@@ -49,7 +51,6 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 		}
 	});
 
-	const [isUpdating, setIsUpdating] = createSignal(false);
 	const [envValid, setEnvValid] = createSignal(true);
 	const [configMountsValid, setConfigMountsValid] = createSignal(true);
 	const [volumesValid, setVolumesValid] = createSignal(true);
@@ -68,6 +69,34 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 			await queryClient.invalidateQueries({ queryKey: deploymentKeys.detail(wsId, props.deploymentId) });
 		}
 	};
+
+	const {
+		execute: updateDeployment,
+		isLoading: isUpdating,
+		isDone: isUpdated,
+	} = createAsyncAction(async (info: GetDeploymentInfoResponse) => {
+		const response = await httpRequest<UpdateDeploymentResponse>(
+			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/deployment/${info.id}`,
+			{
+				method: "PATCH",
+				body: JSON.stringify(toUpdateRequest(info)),
+			}
+		);
+
+		if (!response.ok) {
+			console.error("Failed to update deployment:", response.data.error);
+			toast("Failed to update deployment", "error");
+			refetchDeploymentInfo();
+			return false;
+		}
+
+		toast("Deployment updated successfully", "success");
+		// Re-seed from what the server now holds, so anything it normalised
+		// doesn't leave the form looking unsaved.
+		await refetchDeploymentInfo();
+		setLocalInfo(deploymentQuery.data);
+		return true;
+	});
 
 	const onSubmitUpdate = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
 		e.preventDefault();
@@ -88,31 +117,7 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 			return;
 		}
 
-		setIsUpdating(true);
-		try {
-			const response = await httpRequest<UpdateDeploymentResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/deployment/${info.id}`,
-				{
-					method: "PATCH",
-					body: JSON.stringify(toUpdateRequest(info)),
-				}
-			);
-
-			if (!response.ok) {
-				console.error("Failed to update deployment:", response.data.error);
-				toast("Failed to update deployment", "error");
-				refetchDeploymentInfo();
-				return;
-			}
-
-			toast("Deployment updated successfully", "success");
-			// Re-seed from what the server now holds, so anything it normalised
-			// doesn't leave the form looking unsaved.
-			await refetchDeploymentInfo();
-			setLocalInfo(deploymentQuery.data);
-		} finally {
-			setIsUpdating(false);
-		}
+		await updateDeployment(info);
 	};
 
 	return (
@@ -193,12 +198,13 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 			<Show when={deploymentPermissions().edit}>
 				{/* Sticky, so saving doesn't mean scrolling to the end of a long form. */}
 				<div class="sticky bottom-0 z-10 w-full flex justify-end items-center gap-4 py-4 bg-secondary-dark border-t border-border-color">
-					<Show when={isDirty()}>
+					<Presence when={isDirty()}>
 						<span class="text-sm text-grey">Unsaved changes</span>
-					</Show>
+					</Presence>
 					<Button
 						disabled={!isDirty() || isUpdating() || !envValid() || !configMountsValid() || !volumesValid()}
 						loading={isUpdating()}
+						done={isUpdated()}
 						loadingContent={() => <span>Updating...</span>}
 						type="submit"
 						variant="contained"

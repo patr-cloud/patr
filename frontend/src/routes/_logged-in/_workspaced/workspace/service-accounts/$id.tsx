@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { useQueryClient } from "@tanstack/solid-query";
-import { createEffect, createMemo, createSignal, ErrorBoundary, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, Show, Suspense } from "solid-js";
 import {
 	DeleteServiceAccountResponse,
 	RegenerateServiceAccountTokenResponse,
@@ -11,18 +11,19 @@ import {
 } from "~/bindings";
 import {
 	AccessRow,
-	Alert,
 	BindingRows,
 	Button,
 	ButtonVariant,
 	CopyableField,
 	CopyableFieldVariant,
 	DeleteModal,
+	ErrorState,
+	FieldError,
 	Input,
 	InputType,
 	Label,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	Modal,
 	ModalContainer,
 	PageContainer,
@@ -157,7 +158,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 		)
 	);
 
-	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
+	const { onSubmit, isLoading, isDone } = createFormAction(async ({ workspaceId: wsId }) => {
 		const serviceAccountName = (name() ?? "").trim();
 		const serviceAccountDescription = (description() ?? "").trim();
 
@@ -208,6 +209,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 		await queryClient.invalidateQueries({ queryKey: serviceAccountKeys.all(wsId) });
 		queryClient.invalidateQueries({ queryKey: roleKeys.all(wsId) });
 		toast("Service account updated successfully", "success");
+		return true;
 	});
 
 	return (
@@ -227,7 +229,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 
 				<div class="flex gap-8 items-start w-full">
 					<Label parentClass="flex-2 pt-2.5" for="service-account-name" label="Name" />
-					<div class="flex-10 flex flex-col gap-1">
+					<div class="flex-10">
 						<Input
 							id="service-account-name"
 							name="service-account-name"
@@ -240,15 +242,13 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 								setNameError("");
 							}}
 						/>
-						<Show when={nameError()}>
-							<Alert message={nameError()} type="error" />
-						</Show>
+						<FieldError message={nameError()} for="service-account-name" />
 					</div>
 				</div>
 
 				<div class="flex gap-8 items-start w-full">
 					<Label parentClass="flex-2 pt-2.5" for="service-account-description" label="Description" />
-					<div class="flex-10 flex flex-col gap-1">
+					<div class="flex-10">
 						<Input
 							id="service-account-description"
 							name="service-account-description"
@@ -263,104 +263,99 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 								setDescriptionError(validateRoleDescription(e.currentTarget.value) ?? "");
 							}}
 						/>
-						<Show when={descriptionError()}>
-							<Alert message={descriptionError()} type="error" />
-						</Show>
+						<FieldError message={descriptionError()} for="service-account-description" />
 					</div>
 				</div>
 
 				<div class="flex gap-8 items-start w-full">
 					<Label parentClass="flex-2 pt-2.5" label="Access" />
-					<div class="flex-10 min-w-0 flex flex-col gap-3 pt-2.5">
-						<Show
-							when={rolesSettled()}
-							fallback={
-								<div class="flex items-center gap-2 text-grey">
-									<LoadingSpinner size={16} />
-									<span class="text-sm">Loading roles...</span>
-								</div>
-							}
-						>
-							<Show
-								when={bindings()}
-								fallback={
-									<>
-										<Show when={permissions().edit && !canViewRoles()}>
+					<div class="flex-10 min-w-0 pt-2.5">
+						<Show when={rolesSettled()} fallback={<LoadingState label="Loading roles..." size="inline" />}>
+							<div class="flex flex-col gap-3">
+								<Show
+									when={bindings()}
+									fallback={
+										<>
+											<Show when={permissions().edit && !canViewRoles()}>
+												<p class="text-grey text-xs">
+													You need permission to view roles to change this service account's
+													roles. Ask a workspace admin for a role that includes View Roles.
+												</p>
+											</Show>
+											<Show
+												when={
+													!permissions().edit && !canViewRoles() && fetchedGrants().length > 0
+												}
+											>
+												<p class="text-grey text-xs">
+													Roles are shown by ID because you don't have permission to view
+													roles in this workspace.
+												</p>
+											</Show>
+											<BindingRows
+												readOnly
+												workspaceId={workspaceId() ?? ""}
+												bindings={grantsToBindings(fetchedGrants(), workspaceId() ?? "")}
+												onChange={() => {}}
+												subjectOptions={roleOptions()}
+												subjectPlaceholder="Select a role"
+												scopeRoleId={(roleId) => roleId}
+												emptyText="No roles assigned."
+											/>
+										</>
+									}
+								>
+									{(edited) => (
+										<>
 											<p class="text-grey text-xs">
-												You need permission to view roles to change this service account's
-												roles. Ask a workspace admin for a role that includes View Roles.
+												Each row grants one role, either across the whole workspace or on the
+												resources you pick. The token can do what these roles allow, and nothing
+												more.
 											</p>
-										</Show>
-										<Show
-											when={!permissions().edit && !canViewRoles() && fetchedGrants().length > 0}
-										>
-											<p class="text-grey text-xs">
-												Roles are shown by ID because you don't have permission to view roles in
-												this workspace.
-											</p>
-										</Show>
-										<BindingRows
-											readOnly
-											workspaceId={workspaceId() ?? ""}
-											bindings={grantsToBindings(fetchedGrants(), workspaceId() ?? "")}
-											onChange={() => {}}
-											subjectOptions={roleOptions()}
-											subjectPlaceholder="Select a role"
-											scopeRoleId={(roleId) => roleId}
-											emptyText="No roles assigned."
-										/>
-									</>
-								}
-							>
-								{(edited) => (
-									<>
-										<p class="text-grey text-xs">
-											Each row grants one role, either across the whole workspace or on the
-											resources you pick. The token can do what these roles allow, and nothing
-											more.
-										</p>
-										<Show when={lockedBindings().length > 0}>
-											<p class="text-grey text-xs">
-												These roles couldn't be loaded, so they're kept as they are.
-											</p>
-											<ul class="flex flex-col gap-2">
-												<For each={lockedBindings()}>
-													{(binding) => (
-														<AccessRow label={binding.subjectId} scope={binding.scope} />
-													)}
-												</For>
-											</ul>
-										</Show>
-										<BindingRows
-											workspaceId={workspaceId()!}
-											bindings={edited()}
-											onChange={(next) => {
-												setBindings(next);
-												setAccessError("");
-											}}
-											subjectOptions={roleOptions()}
-											subjectPlaceholder="Select a role"
-											scopeRoleId={(roleId) => roleId}
-											addLabel="Add role"
-											emptyText="No roles assigned."
-											footer={() => (
-												<a
-													href="/workspace/roles/new"
-													target="_blank"
-													rel="noopener noreferrer"
-													class="text-primary text-xs hover:underline self-start"
-												>
-													or create a new role &rarr;
-												</a>
-											)}
-										/>
-									</>
-								)}
-							</Show>
+											<Show when={lockedBindings().length > 0}>
+												<p class="text-grey text-xs">
+													These roles couldn't be loaded, so they're kept as they are.
+												</p>
+												<ul class="flex flex-col gap-2">
+													<For each={lockedBindings()}>
+														{(binding) => (
+															<AccessRow
+																label={binding.subjectId}
+																scope={binding.scope}
+															/>
+														)}
+													</For>
+												</ul>
+											</Show>
+											<BindingRows
+												workspaceId={workspaceId()!}
+												bindings={edited()}
+												onChange={(next) => {
+													setBindings(next);
+													setAccessError("");
+												}}
+												subjectOptions={roleOptions()}
+												subjectPlaceholder="Select a role"
+												scopeRoleId={(roleId) => roleId}
+												addLabel="Add role"
+												emptyText="No roles assigned."
+												footer={() => (
+													<a
+														href="/workspace/roles/new"
+														target="_blank"
+														rel="noopener noreferrer"
+														class="text-primary text-xs hover:underline self-start"
+													>
+														or create a new role &rarr;
+													</a>
+												)}
+											/>
+										</>
+									)}
+								</Show>
+							</div>
 						</Show>
-						<Show when={accessError()}>
-							<Alert message={accessError()} type="error" />
-						</Show>
+						<FieldError message={accessError()} />
 					</div>
 				</div>
 			</div>
@@ -372,6 +367,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 						type="submit"
 						disabled={!isDirty() || isLoading()}
 						loading={isLoading()}
+						done={isDone()}
 						loadingContent={() => <span>Saving...</span>}
 					>
 						Save Changes
@@ -512,27 +508,17 @@ const ServiceAccountDetail = () => {
 				<PageContainerBody class="flex flex-col gap-6">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading service account: {err.message}</p>
-								<button class="text-primary hover:underline text-sm" onClick={reset}>
-									Retry
-								</button>
-							</div>
+							<ErrorState message={`Error loading service account: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<Show
 							when={!serviceAccountQuery.isPending}
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading service account...</span>
-								</div>
-							}
+							fallback={<LoadingState label="Loading service account..." />}
 						>
 							<Show
 								when={serviceAccountQuery.data}
 								fallback={
-									<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<div class="flex flex-col items-center justify-center gap-4 py-16 animate-fade-in">
 										<p class="text-error text-sm">
 											This service account doesn't exist, or you don't have permission to view it.
 										</p>
@@ -542,7 +528,10 @@ const ServiceAccountDetail = () => {
 									</div>
 								}
 							>
-								<ServiceAccountForm serviceAccountId={params().id} />
+								{/* Own boundary: the form suspends again until its roles arrive, which would blank the page. */}
+								<Suspense>
+									<ServiceAccountForm serviceAccountId={params().id} />
+								</Suspense>
 							</Show>
 						</Show>
 					</ErrorBoundary>

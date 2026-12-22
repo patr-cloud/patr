@@ -5,9 +5,11 @@ import {
 	Button,
 	ButtonVariant,
 	ChipInput,
+	Collapse,
 	Input,
 	InputType,
 	InputWithLabel,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -75,14 +77,17 @@ const CreateApiTokens = () => {
 			newEnabled.add(workspaceId);
 		} else {
 			newEnabled.delete(workspaceId);
-			const newSuperAdmin = new Set(superAdminWorkspaces());
-			newSuperAdmin.delete(workspaceId);
-			setSuperAdminWorkspaces(newSuperAdmin);
-			const newGrants = { ...workspaceGrants() };
-			delete newGrants[workspaceId];
-			setWorkspaceGrants(newGrants);
 		}
+		// Before the rest is cleared, so the permissions close as they were.
 		setEnabledWorkspaces(newEnabled);
+		if (enabled) return;
+
+		const newSuperAdmin = new Set(superAdminWorkspaces());
+		newSuperAdmin.delete(workspaceId);
+		setSuperAdminWorkspaces(newSuperAdmin);
+		const newGrants = { ...workspaceGrants() };
+		delete newGrants[workspaceId];
+		setWorkspaceGrants(newGrants);
 	};
 
 	const handleSuperAdminChange = (workspaceId: string, superAdmin: boolean) => {
@@ -231,45 +236,49 @@ const CreateApiTokens = () => {
 								</div>
 							</InputWithLabel>
 
-							<Suspense
-								fallback={
-									<div class="flex items-center justify-center py-8">
-										<div class="text-gray-400">Loading workspaces...</div>
-									</div>
-								}
-							>
-								<InputWithLabel label="Workspace Permissions">
-									<div class="flex flex-col gap-4 w-full">
-										<p class="text-grey text-sm">
-											<span class="text-white">This token can never do more than you can.</span>{" "}
-											Whatever you select here is checked against your own permissions each time
-											the token is used — if you lose access to something, so does the token.
-										</p>
-										<For
-											each={workspacesQuery.data?.workspaces || []}
-											fallback={<div class="text-gray-400">No workspaces available</div>}
-										>
-											{(ws) => (
-												<TokenGrantsItem
-													workspace={ws}
-													isSuperAdmin={userInfo()?.id === ws.superAdminId}
-													enabled={enabledWorkspaces().has(ws.id)}
-													superAdmin={superAdminWorkspaces().has(ws.id)}
-													grants={workspaceGrants()[ws.id] ?? []}
-													onToggle={handleWorkspaceToggle}
-													onSuperAdminChange={handleSuperAdminChange}
-													onGrantsChange={handleGrantsChange}
-												/>
-											)}
-										</For>
-									</div>
-								</InputWithLabel>
+							<Suspense fallback={<LoadingState label="Loading workspaces..." size="inline" />}>
+								<div class="w-full">
+									<InputWithLabel label="Workspace Permissions">
+										<div class="flex flex-col gap-4 w-full">
+											<p class="text-grey text-sm">
+												<span class="text-white">
+													This token can never do more than you can.
+												</span>{" "}
+												Whatever you select here is checked against your own permissions each
+												time the token is used — if you lose access to something, so does the
+												token.
+											</p>
+											<For
+												each={workspacesQuery.data?.workspaces || []}
+												fallback={<div class="text-gray-400">No workspaces available</div>}
+											>
+												{(ws) => (
+													<TokenGrantsItem
+														workspace={ws}
+														isSuperAdmin={userInfo()?.id === ws.superAdminId}
+														enabled={enabledWorkspaces().has(ws.id)}
+														superAdmin={superAdminWorkspaces().has(ws.id)}
+														grants={workspaceGrants()[ws.id] ?? []}
+														onToggle={handleWorkspaceToggle}
+														onSuperAdminChange={handleSuperAdminChange}
+														onGrantsChange={handleGrantsChange}
+													/>
+												)}
+											</For>
+										</div>
+									</InputWithLabel>
 
-								{!hasEnabledWorkspaces() && (workspacesQuery.data?.workspaces?.length ?? 0) > 0 && (
-									<p class="text-sm text-gray-400 md:ml-[16.66%] md:pl-4">
-										Enable at least one workspace to create an API token.
-									</p>
-								)}
+									<Collapse
+										when={
+											!hasEnabledWorkspaces() &&
+											(workspacesQuery.data?.workspaces?.length ?? 0) > 0
+										}
+									>
+										<p class="pt-6 text-sm text-gray-400 md:ml-[16.66%] md:pl-4">
+											Enable at least one workspace to create an API token.
+										</p>
+									</Collapse>
+								</div>
 							</Suspense>
 						</div>
 
@@ -283,7 +292,10 @@ const CreateApiTokens = () => {
 						isOpen={openCopyModal}
 						setIsOpen={setOpenCopyModal}
 						token={apiToken}
-						onClose={() => navigate({ to: "/profile/api-tokens" })}
+						onClose={() => {
+							setApiToken("");
+							navigate({ to: "/profile/api-tokens" });
+						}}
 					/>
 				</PageContainerBody>
 			</PageContainer>

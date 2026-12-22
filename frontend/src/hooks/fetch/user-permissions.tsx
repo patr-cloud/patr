@@ -1,6 +1,6 @@
-import { createQuery } from "@tanstack/solid-query";
 import { GetCurrentPermissionsResponse, ListAllPermissionsResponse } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { userPermissionKeys } from "~/hooks/query-keys";
 import { parsePermissionName, resourceTypes, userActionTypes, workspaceLevelResourceTypes } from "~/utils/func";

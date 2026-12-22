@@ -1,6 +1,6 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import type { MetricDataPoint } from "~/bindings";
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { deploymentKeys, runnerKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";

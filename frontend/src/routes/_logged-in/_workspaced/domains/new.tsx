@@ -1,8 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import {
-	Alert,
+	Collapse,
+	FieldError,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -113,24 +114,20 @@ const CreateDomainPage = () => {
 											setSuggestedDomain("");
 										}}
 									/>
-									<Show when={error()}>
-										<div class="mt-1">
-											<Alert message={error()} type="error" />
-										</div>
-									</Show>
-									<Show when={suggestedDomain()}>
-										<p class="text-grey text-sm mt-1">
-											Did you mean{" "}
+									<FieldError message={error()} for="domain-name" />
+									<Collapse when={!!suggestedDomain()}>
+										<p class="text-grey text-sm pt-1">
+											Did you mean&nbsp;
 											<button
 												type="button"
 												onClick={handleSuggestionClick}
-												class="text-primary hover:underline font-medium"
+												class="interactive-flat text-primary cursor-pointer hover:underline font-medium"
 											>
 												{suggestedDomain()}
 											</button>
 											?
 										</p>
-									</Show>
+									</Collapse>
 									<div class="mt-3 bg-secondary-dark p-4 rounded border border-primary/40">
 										<h4 class="text-white text-sm font-semibold mb-2">Domain Requirements:</h4>
 										<ul class="text-grey text-sm space-y-1 list-disc list-inside">

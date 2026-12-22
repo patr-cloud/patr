@@ -46,9 +46,13 @@ const UsageBar = (rawProps: UsageBarProps) => {
 	};
 
 	return (
-		<div class={`w-full h-2 rounded-full bg-secondary-medium overflow-hidden ${get(props.class)}`}>
+		<div class={`w-full h-2 rounded-full bg-secondary-medium overflow-clip ${get(props.class)}`}>
 			<Show when={get(props.value) > 0 || hasLimit()}>
-				<div class={`h-full rounded-full transition-all ${fillColor()}`} style={{ width: `${percent()}%` }} />
+				{/* A full-width fill, slid out to the left by whatever isn't used. */}
+				<div
+					class={`h-full rounded-full translate-x-(--usage-offset) starting:-translate-x-full transition-[translate] duration-300 ease-out-quint motion-reduce:transition-none ${fillColor()}`}
+					style={{ "--usage-offset": `${percent() - 100}%` }}
+				/>
 			</Show>
 		</div>
 	);
