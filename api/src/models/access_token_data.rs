@@ -106,7 +106,7 @@ impl AccessTokenData {
 	pub fn decode(token: &str, jwt_secret: &str) -> Result<Self, jsonwebtoken::errors::Error> {
 		jsonwebtoken::decode::<AccessTokenData>(
 			token,
-			&DecodingKey::from_secret(jwt_secret.as_ref()),
+			&DecodingKey::from_secret(jwt_secret.as_ref())?,
 			&{
 				let mut validation = Validation::default();
 

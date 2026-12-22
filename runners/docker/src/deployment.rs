@@ -172,7 +172,7 @@ pub(crate) async fn upsert(
 	// Build health check from probes. Docker Swarm only supports a single
 	// healthcheck, so we prefer liveness_probe over startup_probe if both are
 	// provided. The health check will be used for container health monitoring.
-	let health_check = liveness_probe
+	let healthcheck = liveness_probe
 		.as_ref()
 		.or(startup_probe.as_ref())
 		.map(|probe| HealthConfig {
@@ -348,7 +348,7 @@ pub(crate) async fn upsert(
 				),
 				// Any other label would restart every task when it changes.
 				labels: Some(crate::utils::object_labels(Key::Deployment(id))),
-				health_check,
+				healthcheck,
 				hosts: Some(vec![format!("{host_ip} host.docker.internal")]),
 				mounts: if volume_mounts.is_empty() {
 					None

@@ -317,7 +317,7 @@ fn build_ingress_spec(
 				// The new task only takes traffic, and the old one only stops,
 				// once Caddy has loaded the whole Caddyfile: the metrics
 				// listener is part of it.
-				health_check: Some(HealthConfig {
+				healthcheck: Some(HealthConfig {
 					test: Some(vec![
 						String::from("CMD"),
 						String::from("wget"),
