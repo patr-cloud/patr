@@ -43,7 +43,7 @@ const RegenerateModal = (props: {
 								variant={ButtonVariant.Contained}
 								type="submit"
 								onClick={props.onClickRegenerate}
-								disabled={resourceNameInput() !== props.resourceName}
+								disabled={!props.resourceName || resourceNameInput() !== props.resourceName}
 								loading={props.isLoading}
 								loadingContent={() => <span>Regenerating...</span>}
 							>

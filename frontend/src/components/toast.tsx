@@ -2,6 +2,7 @@ import { Portal } from "solid-js/web";
 import { createContext, createEffect, For, onCleanup, ParentProps, useContext } from "solid-js";
 import { createStore, SetStoreFunction } from "solid-js/store";
 import { FiAlertCircle, FiCheckCircle, FiInfo } from "solid-icons/fi";
+import MotionList from "./motion/motion-list";
 
 export interface ToastData {
 	id: number;
@@ -14,8 +15,10 @@ export interface ToastData {
 const Toaster = (props: { toasts: ToastData[]; setToasts: SetStoreFunction<ToastData[]> }) => {
 	return (
 		<Portal>
-			<div class="fixed top-4 right-4 flex flex-col gap-2 z-51">
-				<For each={props.toasts}>{(toast) => <Toast toast={toast} setToasts={props.setToasts} />}</For>
+			<div class="fixed top-4 right-4 flex flex-col gap-2 z-51" role="status" aria-live="polite">
+				<MotionList kind="toast">
+					<For each={props.toasts}>{(toast) => <Toast toast={toast} setToasts={props.setToasts} />}</For>
+				</MotionList>
 			</div>
 		</Portal>
 	);
@@ -54,7 +57,7 @@ const Toast = (props: { toast: ToastData; setToasts: SetStoreFunction<ToastData[
 	return (
 		<div
 			class={`${backgroundColor()} text-white rounded-xs min-h-16 min-w-60 flex items-center justify-start gap-2 max-h-12 p-sm pr-md text-sm ${
-				props.toast.dismissible ? "cursor-pointer" : ""
+				props.toast.dismissible ? "interactive cursor-pointer" : ""
 			}`}
 			onClick={() => {
 				if (props.toast.dismissible) {
@@ -96,9 +99,10 @@ const ToastContext = createContext<ToastContextType | null>(null);
 
 const ToastProvider = (props: ParentProps) => {
 	const [toasts, setToasts] = createStore<ToastData[]>([]);
+	let nextId = 0;
 
 	const createToast: CreateToastFn = (message, level, dismissible = true, expiry = 5000) => {
-		const id = Date.now();
+		const id = nextId++;
 
 		if (toasts.length >= 3) {
 			setToasts((prev) => prev.slice(1));

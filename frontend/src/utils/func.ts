@@ -1,6 +1,6 @@
 import type { ResourceTypeName } from "~/bindings/ResourceTypeName";
 import { Accessor, JSX } from "solid-js";
-import { Color } from "./color";
+import { ButtonVariant, ButtonVariantEnum, Color } from "./color";
 import { ActionTypes, ResourceTypes } from "./types";
 
 const resourceActionMap: Record<ResourceTypes, ActionTypes[]> = {
@@ -112,97 +112,114 @@ const getColorClasses = (color: Color) => {
 		case Color.Primary:
 			return {
 				border: "border-primary",
-				hoverBorder: "enabled:hover:border-primary",
+				hoverBorder: "not-disabled:hover:border-primary",
 				text: "text-primary",
-				hoverText: "enabled:hover:text-primary",
-				hoverBg: "enabled:hover:bg-primary",
+				hoverText: "not-disabled:hover:text-primary",
+				hoverBg: "not-disabled:hover:bg-primary",
 				bg: "bg-primary",
 			};
 		case Color.Secondary:
 			return {
 				border: "border-secondary",
-				hoverBorder: "enabled:hover:border-secondary",
+				hoverBorder: "not-disabled:hover:border-secondary",
 				text: "text-secondary",
-				hoverText: "enabled:hover:text-secondary",
-				hoverBg: "enabled:hover:bg-secondary",
+				hoverText: "not-disabled:hover:text-secondary",
+				hoverBg: "not-disabled:hover:bg-secondary",
 				bg: "bg-secondary",
 			};
 		case Color.Grey:
 			return {
 				border: "border-grey",
-				hoverBorder: "enabled:hover:border-grey",
+				hoverBorder: "not-disabled:hover:border-grey",
 				text: "text-grey",
-				hoverText: "enabled:hover:text-grey",
-				hoverBg: "enabled:hover:bg-grey",
+				hoverText: "not-disabled:hover:text-grey",
+				hoverBg: "not-disabled:hover:bg-grey",
 				bg: "bg-grey",
 			};
 		case Color.Success:
 			return {
 				border: "border-success",
-				hoverBorder: "enabled:hover:border-success",
+				hoverBorder: "not-disabled:hover:border-success",
 				text: "text-success",
-				hoverText: "enabled:hover:text-success",
-				hoverBg: "enabled:hover:bg-success",
+				hoverText: "not-disabled:hover:text-success",
+				hoverBg: "not-disabled:hover:bg-success",
 				bg: "bg-success",
 			};
 		case Color.Error:
 			return {
 				border: "border-error",
-				hoverBorder: "enabled:hover:border-error",
+				hoverBorder: "not-disabled:hover:border-error",
 				text: "text-error",
-				hoverText: "enabled:hover:text-error",
-				hoverBg: "enabled:hover:bg-error",
+				hoverText: "not-disabled:hover:text-error",
+				hoverBg: "not-disabled:hover:bg-error",
 				bg: "bg-error",
 			};
 		case Color.Warning:
 			return {
 				border: "border-warning",
-				hoverBorder: "enabled:hover:border-warning",
+				hoverBorder: "not-disabled:hover:border-warning",
 				text: "text-warning",
-				hoverText: "enabled:hover:text-warning",
-				hoverBg: "enabled:hover:bg-warning",
+				hoverText: "not-disabled:hover:text-warning",
+				hoverBg: "not-disabled:hover:bg-warning",
 				bg: "bg-warning",
 			};
 		case Color.Black:
 			return {
 				border: "border-black",
-				hoverBorder: "enabled:hover:border-black",
+				hoverBorder: "not-disabled:hover:border-black",
 				text: "text-black",
-				hoverText: "enabled:hover:text-black",
-				hoverBg: "enabled:hover:bg-black",
+				hoverText: "not-disabled:hover:text-black",
+				hoverBg: "not-disabled:hover:bg-black",
 				bg: "bg-black",
 			};
 		case Color.White:
 			return {
 				border: "border-white",
-				hoverBorder: "enabled:hover:border-white",
+				hoverBorder: "not-disabled:hover:border-white",
 				text: "text-white",
-				hoverText: "enabled:hover:text-white",
-				hoverBg: "enabled:hover:bg-white",
+				hoverText: "not-disabled:hover:text-white",
+				hoverBg: "not-disabled:hover:bg-white",
 				bg: "bg-white",
 			};
 		case Color.Info:
 			return {
 				border: "border-info",
-				hoverBorder: "enabled:hover:border-info",
+				hoverBorder: "not-disabled:hover:border-info",
 				text: "text-info",
-				hoverText: "enabled:hover:text-info",
-				hoverBg: "enabled:hover:bg-info",
+				hoverText: "not-disabled:hover:text-info",
+				hoverBg: "not-disabled:hover:bg-info",
 				bg: "bg-info",
 			};
 		case Color.Disabled:
 			return {
 				border: "border-disabled",
-				hoverBorder: "enabled:hover:border-disabled",
+				hoverBorder: "not-disabled:hover:border-disabled",
 				text: "text-disabled",
-				hoverText: "enabled:hover:text-disabled",
-				hoverBg: "enabled:hover:bg-disabled",
+				hoverText: "not-disabled:hover:text-disabled",
+				hoverBg: "not-disabled:hover:bg-disabled",
 				bg: "bg-disabled",
 			};
 		default:
 			return { border: "", hoverBorder: "", text: "", hoverText: "", hoverBg: "", bg: "" };
 	}
 };
+
+/** The look of a button, shared by `Button` and by links that look like one. */
+const buttonVariantClass = (variant: ButtonVariantEnum, color: Color) => {
+	const colors = getColorClasses(color);
+	const base = "interactive disabled:opacity-50 disabled:cursor-not-allowed not-disabled:cursor-pointer";
+
+	switch (variant) {
+		case ButtonVariant.Outlined:
+			return `${base} border-2 ${colors.border} py-xs px-md ${colors.text} rounded-xs ${colors.hoverBg} not-disabled:hover:text-secondary`;
+		case ButtonVariant.Plain:
+			return `${base} bg-transparent ${colors.text} not-disabled:hover:opacity-75`;
+		case ButtonVariant.Contained:
+			return `${base} ${colors.bg} text-secondary py-xs px-md rounded-xs font-thin border-2 ${colors.border} \
+				${colors.hoverBorder} not-disabled:hover:bg-transparent ${colors.hoverText}`;
+	}
+};
+
 // Helper to parse permission names like "deployment::view" into { resourceType: "deployment", action: "view" }
 const parsePermissionName = (name: string) => {
 	const parts = name.split("::");
@@ -371,6 +388,7 @@ export {
 	Uuid,
 	variantBgClass,
 	getColorClasses,
+	buttonVariantClass,
 	parseCamelCase,
 	parsePermissionName,
 	getResourceEndpoint,

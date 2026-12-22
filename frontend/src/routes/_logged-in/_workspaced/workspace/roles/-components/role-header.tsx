@@ -1,5 +1,5 @@
-import { Link, useParams } from "@tanstack/solid-router";
-import { PageContainerHead } from "~/components";
+import { linkOptions, useParams } from "@tanstack/solid-router";
+import { HeadTab, PageContainerHead } from "~/components";
 
 interface RoleHeaderProps {
 	roleName?: string;
@@ -27,25 +27,30 @@ const RoleHeader = (props: RoleHeaderProps) => {
 			]}
 			subText={`Manage the ${props.roleName || ""} role settings, permissions, and assigned users.`}
 			bottomContent={() => (
-				<div class="w-full text-white flex gap-4">
-					<Link
-						to="/workspace/roles/$roleId"
-						params={{ roleId: params().roleId }}
-						search={{ tab: "" }}
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "permissions" ? "border-primary" : "border-transparent"}`}
-					>
-						Edit Permissions
-					</Link>
-
-					<Link
-						to="/workspace/roles/$roleId"
-						params={{ roleId: params().roleId }}
-						search={{ tab: "users" }}
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "users" ? "border-primary" : "border-transparent"}`}
-					>
-						Users
-					</Link>
-				</div>
+				<HeadTab
+					group="role"
+					tab={() => props.activeTab}
+					tabItems={[
+						{
+							label: "Edit Permissions",
+							value: "permissions",
+							link: linkOptions({
+								to: "/workspace/roles/$roleId",
+								params: { roleId: params().roleId },
+								search: { tab: "" },
+							}),
+						},
+						{
+							label: "Users",
+							value: "users",
+							link: linkOptions({
+								to: "/workspace/roles/$roleId",
+								params: { roleId: params().roleId },
+								search: { tab: "users" },
+							}),
+						},
+					]}
+				/>
 			)}
 		/>
 	);

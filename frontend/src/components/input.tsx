@@ -1,11 +1,13 @@
 import { FiChevronDown, FiEye, FiEyeOff } from "solid-icons/fi";
 import { debounce } from "@solid-primitives/scheduled";
 import { createSignal, For, mergeProps, onMount, Show, JSX } from "solid-js";
-import { Portal } from "solid-js/web";
 import { useClickOutside } from "~/hooks";
 import { createDropdownPosition } from "~/hooks/dropdown-position";
 import { get, variantBgClass } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
+import { LoadingSpinner } from "./loading-spinner";
+import IconSwap from "./motion/icon-swap";
+import Presence from "./motion/presence";
 
 /// The Type of the input
 const InputType = {
@@ -388,7 +390,7 @@ const Input = (rawProps: InputProps) => {
 
 	const containerClass = () => `relative rounded-xs flex justify-start
     items-center border border-secondary-medium
-    transition-all duration-125
+    transition-[color,background-color,border-color] focus-within:duration-0
     focus-within:border-primary focus-within:shadow-md focus-within:bg-secondary-light
     ${variantBgClass(get(props.styleVariant))} ${get(props.class)} ${
 		get(props.disabled) ? "bg-secondary-primary cursor-not-allowed" : ""
@@ -444,8 +446,10 @@ const Input = (rawProps: InputProps) => {
 					props.onKeyDown?.(e);
 				}}
 				onBlur={(e) => props.onBlur?.(e)}
-				onFocus={() => {
-					if (hasSuggestions()) {
+				onFocus={(e) => {
+					// Only when moving here from another field. The focus also comes back by
+					// itself, after a modal closes or when the window does, and that isn't asking for the list.
+					if (hasSuggestions() && e.relatedTarget) {
 						setInputText("");
 						setShowDropdown(true);
 						clearSearch();
@@ -482,11 +486,13 @@ const Input = (rawProps: InputProps) => {
 					</div>
 				}
 			>
-				<FiChevronDown class="mr-sm shrink-0" />
+				<FiChevronDown
+					class={`mr-sm shrink-0 transition-[rotate] ease-out-quint motion-reduce:transition-none ${showDropdown() ? "rotate-180" : ""}`}
+				/>
 			</Show>
 
-			<Show when={hasSuggestions() && showDropdown()}>
-				<Portal>
+			<Show when={hasSuggestions()}>
+				<Presence when={showDropdown()} kind="pop" portal>
 					<div
 						ref={setDropdownRef}
 						style={{
@@ -501,7 +507,9 @@ const Input = (rawProps: InputProps) => {
 						class={`${variantBgClass(
 							get(props.styleVariant)
 						)} border border-border-color z-50 rounded-xs shadow-lg overflow-y-auto ${
-							dropdownRect().direction === "up" ? "rounded-b-none" : "rounded-t-none"
+							dropdownRect().direction === "up"
+								? "rounded-b-none origin-bottom"
+								: "rounded-t-none origin-top"
 						}`}
 						onScroll={(e) => {
 							if (!props.onLoadMore) return;
@@ -539,11 +547,11 @@ const Input = (rawProps: InputProps) => {
 						</Show>
 						<Show when={get(props.isLoadingMore)}>
 							<div class="flex items-center justify-center py-sm">
-								<div class="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+								<LoadingSpinner size={16} class="text-primary" />
 							</div>
 						</Show>
 					</div>
-				</Portal>
+				</Presence>
 			</Show>
 		</div>
 	);
@@ -555,7 +563,8 @@ export const FileInput = (props: FileInputProps) => {
 	return (
 		<label
 			class={`relative rounded-xs flex justify-start items-center overflow-hidden border border-secondary-medium
-			transition-all duration-125 focus-within:border-primary focus-within:shadow-md bg-secondary-light ${get(
+			transition-[color,background-color,border-color] focus-within:duration-0 focus-within:border-primary
+			focus-within:shadow-md bg-secondary-light ${get(
 				props.class
 			)} ${get(props.disabled) ? "cursor-not-allowed" : "cursor-pointer"}`}
 		>
@@ -594,10 +603,11 @@ export const PasswordInput = (props: InputProps) => {
 			endIcon={() => (
 				<button
 					type="button"
+					aria-label={showPassword() ? "Hide password" : "Show password"}
 					onClick={() => setShowPassword(!showPassword())}
-					class="text-primary flex items-center justify-center"
+					class="interactive text-primary flex items-center justify-center cursor-pointer hover:opacity-75"
 				>
-					{showPassword() ? <FiEye /> : <FiEyeOff />}
+					<IconSwap active={showPassword()} on={<FiEye />} off={<FiEyeOff />} />
 				</button>
 			)}
 		/>

@@ -25,6 +25,8 @@ interface PresenceProps {
 	portal?: boolean;
 	/** Play the enter motion even when the child is there from the start. */
 	appear?: boolean;
+	/** Called once the child has left the page. */
+	onExited?: () => void;
 }
 
 /**
@@ -47,6 +49,7 @@ const Presence = (rawProps: ParentProps<PresenceProps>) => {
 			appear={props.appear || props.portal}
 			onEnter={onEnter}
 			onExit={onExit}
+			onAfterExit={() => props.onExited?.()}
 		>
 			<Show when={props.when}>{props.children}</Show>
 		</Transition>

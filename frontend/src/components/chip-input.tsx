@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { FiX } from "solid-icons/fi";
+import MotionList from "./motion/motion-list";
 
 interface ChipInputProps {
 	/** Current list of values */
@@ -42,10 +43,8 @@ const ChipInput = (props: ChipInputProps) => {
 		setInputValue("");
 	};
 
-	const removeChip = (index: number) => {
-		const newValues = [...props.values()];
-		newValues.splice(index, 1);
-		props.onChange(newValues);
+	const removeChip = (value: string) => {
+		props.onChange(props.values().filter((existing) => existing !== value));
 	};
 
 	const onKeyDown = (e: KeyboardEvent) => {
@@ -53,7 +52,7 @@ const ChipInput = (props: ChipInputProps) => {
 			e.preventDefault();
 			addChip(inputValue());
 		} else if (e.key === "Backspace" && inputValue() === "" && props.values().length > 0) {
-			removeChip(props.values().length - 1);
+			removeChip(props.values()[props.values().length - 1]);
 		}
 	};
 
@@ -78,29 +77,31 @@ const ChipInput = (props: ChipInputProps) => {
 	return (
 		<div class={props.class}>
 			<div
-				class={`flex flex-wrap items-center gap-1.5 px-lg py-xs bg-secondary-light border rounded-xs transition-all duration-200 cursor-text ${
+				class={`flex flex-wrap items-center gap-1.5 px-lg py-xs bg-secondary-light border rounded-xs transition-colors focus-within:duration-0 cursor-text ${
 					error() ? "border-error" : "border-secondary-medium focus-within:border-primary"
 				}`}
 				onClick={() => inputRef?.focus()}
 			>
-				<For each={props.values()}>
-					{(value, index) => (
-						<span class="chip-tag">
-							{value}
-							<button
-								type="button"
-								class="flex items-center justify-center w-4 h-4 rounded-sm bg-white/10 hover:bg-white/20 transition-colors"
-								aria-label={`Remove ${value}`}
-								onClick={(e) => {
-									e.stopPropagation();
-									removeChip(index());
-								}}
-							>
-								<FiX size={10} color="#9ca3af" />
-							</button>
-						</span>
-					)}
-				</For>
+				<MotionList kind="pop">
+					<For each={props.values()}>
+						{(value) => (
+							<span class="chip-tag">
+								{value}
+								<button
+									type="button"
+									class="interactive flex items-center justify-center w-4 h-4 rounded-sm bg-white/10 hover:bg-white/20 cursor-pointer"
+									aria-label={`Remove ${value}`}
+									onClick={(e) => {
+										e.stopPropagation();
+										removeChip(value);
+									}}
+								>
+									<FiX size={10} color="#9ca3af" />
+								</button>
+							</span>
+						)}
+					</For>
+				</MotionList>
 				<input
 					ref={inputRef}
 					type="text"

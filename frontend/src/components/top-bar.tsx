@@ -47,8 +47,9 @@ const TopBar: Component = () => {
 					<Show when={isWorkspaced()}>
 						<button
 							type="button"
-							class="md:hidden text-white p-2 rounded-xs hover:bg-white/5"
+							class="interactive animate-fade-in md:hidden text-white p-2 rounded-xs hover:bg-white/5 cursor-pointer"
 							aria-label="Open navigation menu"
+							aria-expanded={sidebar.isMobileOpen()}
 							onClick={() => sidebar.toggleMobile()}
 						>
 							<FiMenu size={20} />
@@ -57,7 +58,7 @@ const TopBar: Component = () => {
 					<Show when={!isWorkspaced()}>
 						<button
 							type="button"
-							class="flex items-center gap-2 text-gray-300 hover:text-white px-2 py-2 rounded-xs hover:bg-white/5 transition-colors"
+							class="interactive animate-fade-in flex items-center gap-2 text-gray-300 hover:text-white px-2 py-2 rounded-xs hover:bg-white/5 cursor-pointer"
 							aria-label="Back to home"
 							onClick={goBack}
 						>

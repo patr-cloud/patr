@@ -1,7 +1,7 @@
 import { Link as RouterLink } from "@tanstack/solid-router";
 import { ParentProps, mergeProps, Show } from "solid-js";
 import { Color, ButtonVariantEnum, ButtonVariant } from "~/utils/color";
-import { get, getColorClasses } from "~/utils/func";
+import { buttonVariantClass, get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
 
 interface LinkProps {
@@ -43,22 +43,12 @@ const Link = (rawProps: ParentProps<LinkProps>) => {
 		rawProps
 	);
 
-	let derivedClass = () => {
-		const variant = () => {
-			const colors = getColorClasses(props.color);
-			switch (props.buttonVariant) {
-				case ButtonVariant.Outlined:
-					return `border-2 font-normal ${colors.border} py-xs px-md ${colors.text} rounded-xs ${colors.hoverBg} enabled:hover:text-secondary enabled:hover:cursor-pointer transition-all duration-200`;
-				case ButtonVariant.Plain:
-					return `bg-transparent ${colors.text}`;
-				case ButtonVariant.Contained:
-					return `${colors.bg} text-secondary py-xs px-md rounded-xs font-thin border-2  ${colors.border} \
-						${colors.hoverBorder} enabled:hover:cursor-pointer enabled:hover:bg-transparent ${colors.hoverText} \
-						disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200`;
-			}
-		};
-
-		return `flex items-center ${variant()} justify-center ${get(props.class) ?? ""}`;
+	const derivedClass = () => {
+		const weight = {
+			[ButtonVariant.Outlined]: "font-normal",
+			[ButtonVariant.Contained]: "font-thin",
+		}[props.buttonVariant];
+		return `flex items-center justify-center ${weight ?? ""} ${buttonVariantClass(props.buttonVariant, props.color)} ${get(props.class) ?? ""}`;
 	};
 
 	// Split an href like "/path?tab=versions" into a clean pathname + a parsed

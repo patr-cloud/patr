@@ -1,6 +1,7 @@
 import { JSX, ParentProps, createSignal, mergeProps, onCleanup } from "solid-js";
 import { MaybeAccessor } from "~/utils/types";
 import { get } from "~/utils/func";
+import Presence from "./motion/presence";
 
 interface TooltipProps {
 	/**
@@ -83,7 +84,8 @@ const Tooltip = (rawProps: ParentProps<TooltipProps>) => {
 			};
 		}
 
-		const tooltipRect = tooltip.getBoundingClientRect();
+		// Not `getBoundingClientRect`, which is a little small while the tooltip scales in.
+		const { offsetWidth: tooltipWidth, offsetHeight: tooltipHeight } = tooltip;
 		const viewportWidth = window.innerWidth;
 		const viewportHeight = window.innerHeight;
 
@@ -91,13 +93,13 @@ const Tooltip = (rawProps: ParentProps<TooltipProps>) => {
 		let y = mousePosition().y + props.yOffset;
 
 		// Adjust horizontal position if tooltip would overflow right edge
-		if (x + tooltipRect.width > viewportWidth) {
-			x = mousePosition().x - tooltipRect.width - props.xOffset;
+		if (x + tooltipWidth > viewportWidth) {
+			x = mousePosition().x - tooltipWidth - props.xOffset;
 		}
 
 		// Adjust vertical position if tooltip would overflow bottom edge
-		if (y + tooltipRect.height > viewportHeight) {
-			y = mousePosition().y - tooltipRect.height - props.yOffset;
+		if (y + tooltipHeight > viewportHeight) {
+			y = mousePosition().y - tooltipHeight - props.yOffset;
 		}
 
 		// Ensure tooltip doesn't go off left edge
@@ -116,7 +118,10 @@ const Tooltip = (rawProps: ParentProps<TooltipProps>) => {
 		};
 	};
 
-	const handleFocus = () => {
+	const handleFocus = (e: FocusEvent & { currentTarget: HTMLElement }) => {
+		// There's no cursor to follow, so sit under what has the focus.
+		const rect = e.currentTarget.getBoundingClientRect();
+		setMousePosition({ x: rect.left, y: rect.bottom });
 		timeoutId = window.setTimeout(() => {
 			setIsVisible(true);
 		}, props.delay);
@@ -141,15 +146,20 @@ const Tooltip = (rawProps: ParentProps<TooltipProps>) => {
 			>
 				{props.children}
 			</div>
-			{isVisible() && (
-				<div ref={setTooltipRef} class="fixed z-50 pointer-events-none" style={tooltipStyle()} role="tooltip">
+			<Presence when={isVisible()} kind="pop">
+				<div
+					ref={setTooltipRef}
+					class="fixed z-50 pointer-events-none origin-top-left"
+					style={tooltipStyle()}
+					role="tooltip"
+				>
 					<div
 						class={`bg-secondary-dark text-white px-sm py-xs rounded-xs text-sm whitespace-nowrap shadow-lg ${get(props.tooltipClass)}`}
 					>
 						{get(props.content)}
 					</div>
 				</div>
-			)}
+			</Presence>
 		</div>
 	);
 };

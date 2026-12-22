@@ -2,12 +2,13 @@ import { MaybeAccessor } from "~/utils/types";
 import { InputDropdownOption } from "./input-dropdown";
 import { startsGroup } from "./input";
 import { createSignal, For, JSX, mergeProps, Show } from "solid-js";
-import { Portal } from "solid-js/web";
 import { get, variantBgClass } from "~/utils/func";
 import { FiChevronDown } from "solid-icons/fi";
 import { useClickOutside } from "~/hooks";
 import { createDropdownPosition } from "~/hooks/dropdown-position";
 import Checkbox from "./checkbox";
+import { LoadingSpinner } from "./loading-spinner";
+import Presence from "./motion/presence";
 
 interface InputDropdownCheckboxProps {
 	/** Dropdown Options */
@@ -75,7 +76,7 @@ const InputDropdownCheckbox = (rawProps: InputDropdownCheckboxProps) => {
 
 	const containerClass = () => `rounded-xs flex justify-start
 		items-center border border-secondary-medium relative
-		transition-all duration-250
+		transition-[color,background-color,border-color] focus-within:duration-0
     ${showDropdown() ? "border-primary shadow-md bg-secondary-light" : ""}
 		focus-within:border-primary focus-within:shadow-md focus-within:bg-secondary-light
 		${variantBgClass(get(props.styleVariant))} ${get(props.class)} ${
@@ -173,72 +174,70 @@ const InputDropdownCheckbox = (rawProps: InputDropdownCheckboxProps) => {
 				placeholder={get(props.placeholder)}
 			/>
 
-			<FiChevronDown class="mr-sm" />
+			<FiChevronDown
+				class={`mr-sm shrink-0 transition-[rotate] ease-out-quint motion-reduce:transition-none ${showDropdown() ? "rotate-180" : ""}`}
+			/>
 
-			{showDropdown() && (
-				<Portal>
-					<div
-						ref={setDropdownRef}
-						style={{
-							position: "fixed",
-							...(dropdownRect().direction === "up"
-								? { bottom: `${dropdownRect().bottomOffset}px` }
-								: { top: `${dropdownRect().top}px` }),
-							left: `${dropdownRect().left}px`,
-							width: `${dropdownRect().width}px`,
-							"max-height": `${dropdownRect().maxHeight}px`,
-						}}
-						class={`${variantBgClass(
-							get(props.styleVariant)
-						)} border border-border-color z-50 rounded-xs shadow-lg overflow-y-auto ${
-							dropdownRect().direction === "up" ? "rounded-b-none" : "rounded-t-none"
-						}`}
-						onScroll={(e) => {
-							if (!props.onLoadMore) return;
-							const el = e.currentTarget;
-							if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
-								props.onLoadMore();
-							}
-						}}
-					>
-						<For each={filteredOptions()}>
-							{(option, index) => (
-								<>
-									<Show when={startsGroup(filteredOptions(), index())}>
-										<div class="px-xl pt-sm pb-xs text-xs text-grey uppercase tracking-wide border-b border-border-color">
-											{option.group}
-										</div>
-									</Show>
-									<div
-										onClick={(e) => onSelectItem(e, option.value)}
-										class={`border-b last-of-type:border-0 border-border-color px-xl py-sm cursor-pointer flex items-center gap-3 ${
-											highlightedIndex() === index() ? "bg-secondary-dark" : ""
-										}`}
-									>
-										{/* Flex, not block: an inline-flex label in a block sits on
+			<Presence when={showDropdown()} kind="pop" portal>
+				<div
+					ref={setDropdownRef}
+					style={{
+						position: "fixed",
+						...(dropdownRect().direction === "up"
+							? { bottom: `${dropdownRect().bottomOffset}px` }
+							: { top: `${dropdownRect().top}px` }),
+						left: `${dropdownRect().left}px`,
+						width: `${dropdownRect().width}px`,
+						"max-height": `${dropdownRect().maxHeight}px`,
+					}}
+					class={`${variantBgClass(
+						get(props.styleVariant)
+					)} border border-border-color z-50 rounded-xs shadow-lg overflow-y-auto ${
+						dropdownRect().direction === "up" ? "rounded-b-none origin-bottom" : "rounded-t-none origin-top"
+					}`}
+					onScroll={(e) => {
+						if (!props.onLoadMore) return;
+						const el = e.currentTarget;
+						if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
+							props.onLoadMore();
+						}
+					}}
+				>
+					<For each={filteredOptions()}>
+						{(option, index) => (
+							<>
+								<Show when={startsGroup(filteredOptions(), index())}>
+									<div class="px-xl pt-sm pb-xs text-xs text-grey uppercase tracking-wide border-b border-border-color">
+										{option.group}
+									</div>
+								</Show>
+								<div
+									onClick={(e) => onSelectItem(e, option.value)}
+									class={`border-b last-of-type:border-0 border-border-color px-xl py-sm cursor-pointer flex items-center gap-3 ${
+										highlightedIndex() === index() ? "bg-secondary-dark" : ""
+									}`}
+								>
+									{/* Flex, not block: an inline-flex label in a block sits on
 										  the text baseline, which floats an unchecked (empty) box
 										  above the row's centre. */}
-										<div class="pointer-events-none flex">
-											<Checkbox
-												checked={get(props.checked).includes(option.value)}
-												label={option.label}
-											/>
-										</div>
+									<div class="pointer-events-none flex">
+										<Checkbox
+											checked={get(props.checked).includes(option.value)}
+											label={option.label}
+										/>
 									</div>
-								</>
-							)}
-						</For>
-						{filteredOptions().length === 0 && (
-							<div class="px-xl py-sm text-grey">No options available.</div>
+								</div>
+							</>
 						)}
-						<Show when={get(props.isLoadingMore)}>
-							<div class="flex items-center justify-center py-sm">
-								<div class="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-							</div>
-						</Show>
-					</div>
-				</Portal>
-			)}
+					</For>
+					{filteredOptions().length === 0 && <div class="px-xl py-sm text-grey">No options available.</div>}
+					<Show when={get(props.isLoadingMore)}>
+						<div class="flex items-center justify-center py-sm">
+							<LoadingSpinner size={16} class="text-primary" />
+						</div>
+					</Show>
+				</div>
+			</Presence>
 		</div>
 	);
 };

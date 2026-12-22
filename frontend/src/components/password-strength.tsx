@@ -1,8 +1,9 @@
-import { Accessor, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Accessor, createEffect, createMemo, createSignal, For, Index, onCleanup } from "solid-js";
 import { FiCheck, FiX } from "solid-icons/fi";
 import { passwordStrength } from "~/utils/validation";
 import { loadEstimator } from "~/utils/password-estimator";
+import IconSwap from "./motion/icon-swap";
+import Presence from "./motion/presence";
 
 interface PasswordStrengthProps {
 	/** Accessor for the current password value. */
@@ -101,48 +102,40 @@ const PasswordStrength = (props: PasswordStrengthProps) => {
 	};
 
 	return (
-		<Show when={visible() && position()}>
-			<Portal>
-				<div
-					style={panelStyle()}
-					class="z-50 pointer-events-none p-4 bg-secondary-light border border-white/10 rounded-lg shadow-lg"
-				>
-					<div class="flex items-center justify-between mb-2">
-						<span class="text-xxs text-grey uppercase tracking-wide">Password strength</span>
-						<span class={`text-xs font-medium ${textForColor(strength().color)}`}>{tierLabel()}</span>
-					</div>
-					<div class="flex gap-1 mb-3">
-						<For each={Array.from({ length: SEGMENT_COUNT })}>
-							{(_, index) => (
-								<div
-									class={`h-1 flex-1 rounded-full ${
-										index() < strength().segments
-											? bgForColor(strength().color)
-											: "bg-secondary-medium"
-									}`}
-								/>
-							)}
-						</For>
-					</div>
-					<ul class="flex flex-col gap-1">
-						<For each={strength().requirements}>
-							{(req) => (
-								<li
-									class={`flex items-center gap-2 text-xxs ${req.met ? "text-success" : "text-grey"}`}
-								>
-									{req.met ? (
-										<FiCheck size={12} class="text-success" />
-									) : (
-										<FiX size={12} class="text-grey" />
-									)}
-									<span>{req.label}</span>
-								</li>
-							)}
-						</For>
-					</ul>
+		<Presence when={visible() && !!position()} portal>
+			<div
+				style={panelStyle()}
+				class="z-50 pointer-events-none p-4 bg-secondary-light border border-white/10 rounded-lg shadow-lg"
+			>
+				<div class="flex items-center justify-between mb-2">
+					<span class="text-xxs text-grey uppercase tracking-wide">Password strength</span>
+					<span class={`text-xs font-medium ${textForColor(strength().color)}`}>{tierLabel()}</span>
 				</div>
-			</Portal>
-		</Show>
+				<div class="flex gap-1 mb-3">
+					<For each={Array.from({ length: SEGMENT_COUNT })}>
+						{(_, index) => (
+							<div
+								class={`h-1 flex-1 rounded-full transition-colors ${
+									index() < strength().segments ? bgForColor(strength().color) : "bg-secondary-medium"
+								}`}
+							/>
+						)}
+					</For>
+				</div>
+				<ul class="flex flex-col gap-1">
+					<Index each={strength().requirements}>
+						{(req) => (
+							<li
+								class={`flex items-center gap-2 text-xxs transition-colors ${req().met ? "text-success" : "text-grey"}`}
+							>
+								<IconSwap active={req().met} on={<FiCheck size={12} />} off={<FiX size={12} />} />
+								<span>{req().label}</span>
+							</li>
+						)}
+					</Index>
+				</ul>
+			</div>
+		</Presence>
 	);
 };
 
