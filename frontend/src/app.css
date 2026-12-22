@@ -111,20 +111,26 @@
  */
 :root {
 	--motion-press-scale: 0.97;
+	--motion-card-press-scale: 0.985;
 	--motion-pop-scale: 0.96;
 	--motion-dialog-scale: 0.97;
 	--motion-rise: 8px;
 	--motion-toast: 14px;
+	--motion-roll: 30px;
+	--motion-icon-scale: 0.6;
 	--motion-collapsed: 0fr;
 }
 
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--motion-press-scale: 1;
+		--motion-card-press-scale: 1;
 		--motion-pop-scale: 1;
 		--motion-dialog-scale: 1;
 		--motion-rise: 0px;
 		--motion-toast: 0px;
+		--motion-roll: 0px;
+		--motion-icon-scale: 1;
 		--motion-collapsed: 1fr;
 	}
 }
@@ -160,6 +166,12 @@
 	&:active:not(:disabled, :has(:is(a, button):active)) {
 		scale: var(--motion-press-scale);
 	}
+}
+
+/* `interactive` for something as large as a card, where the usual press is too much. */
+@utility interactive-card {
+	@apply interactive;
+	--motion-press-scale: var(--motion-card-press-scale);
 }
 
 html,
@@ -252,6 +264,14 @@ body {
 	select:focus {
 		@apply bg-secondary-light;
 		transition-duration: 0s;
+	}
+
+	/* Safari ignores the colour of its default ring, so ours replaces it everywhere. */
+	a:focus-visible,
+	button:focus-visible,
+	[tabindex]:focus-visible {
+		outline: 2px solid var(--color-primary);
+		outline-offset: 2px;
 	}
 
 	input::placeholder,
@@ -460,6 +480,71 @@ body {
 }
 
 /*
+ * A busy button. The label rolls out and a ring rolls in over the same spot, so
+ * the button keeps its width. When the action worked, the ring closes into a
+ * tick before the label returns.
+ */
+.busy-button {
+	display: grid;
+	place-items: center;
+	overflow: clip;
+
+	> * {
+		grid-area: 1 / 1;
+		transition:
+			translate 240ms var(--ease-out-quint),
+			opacity 160ms ease;
+	}
+}
+
+.busy-button-label {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: inherit;
+}
+
+.busy-button-ring {
+	width: 20px;
+	height: 20px;
+	opacity: 0;
+	translate: 0 var(--motion-roll);
+
+	circle {
+		transform-origin: center;
+		stroke-dasharray: 57;
+		stroke-dashoffset: 40;
+		transition: stroke-dashoffset 260ms var(--ease-out-quint);
+	}
+
+	path {
+		stroke-dasharray: 15;
+		stroke-dashoffset: 15;
+		transition: stroke-dashoffset 220ms var(--ease-out-quint) 120ms;
+	}
+}
+
+.busy-button:is([data-state="busy"], [data-state="done"]) {
+	> .busy-button-label {
+		opacity: 0;
+		translate: 0 calc(var(--motion-roll) * -1);
+	}
+
+	> .busy-button-ring {
+		opacity: 1;
+		translate: 0;
+	}
+}
+
+.busy-button[data-state="busy"] circle {
+	animation: spin 750ms linear infinite;
+}
+
+.busy-button[data-state="done"] :is(circle, path) {
+	stroke-dashoffset: 0;
+}
+
+/*
  * Collapses by animating its only row, so its single child must be able to
  * shrink to nothing. `clip` rather than `hidden`: `hidden` makes a scroll
  * container, and those all reserve a scrollbar gutter here. Only while moving,
@@ -540,7 +625,7 @@ body {
 	@apply bg-secondary-medium;
 }
 
-/* Inset, or the neighbouring rows cover it. Safari ignores the colour of its default ring. */
+/* Inset, or the neighbouring rows cover it. */
 .table-row:focus-visible {
 	outline: 2px solid var(--color-primary);
 	outline-offset: -2px;

@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, useLocation } from "@tanstack/solid-router";
 import { createEffect, ErrorBoundary, Match, on, Show, Switch } from "solid-js";
 import { useWorkspacesQuery, useUserPermissionsQuery } from "~/hooks/fetch";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { Alert, Button, ButtonVariant, NoWorkspace, Sidebar } from "~/components";
+import { Alert, Button, ButtonVariant, NoWorkspace, Presence, Sidebar } from "~/components";
 import { useSidebar } from "~/components/sidebar/context";
 
 const WorkspacedLayout = () => {
@@ -49,13 +49,13 @@ const WorkspacedLayout = () => {
 	return (
 		<div class="flex h-full">
 			<Sidebar />
-			<Show when={sidebar.isMobileOpen()}>
+			<Presence when={sidebar.isMobileOpen()}>
 				<div
 					class="fixed inset-0 bg-black/50 z-30 md:hidden"
 					onClick={() => sidebar.setMobileOpen(false)}
 					aria-hidden="true"
 				/>
-			</Show>
+			</Presence>
 			<div class="flex-1 min-w-0 overflow-auto">
 				<ErrorBoundary
 					fallback={(err) => (

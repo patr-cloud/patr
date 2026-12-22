@@ -63,7 +63,7 @@ const Pagination = (props: PaginationProps) => {
 	const rangeEnd = () => Math.min((props.state.page() + 1) * props.state.count() + pinned(), totalCount());
 
 	const btnBase =
-		"h-8 flex items-center justify-center rounded-xs text-sm font-medium transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed";
+		"interactive h-8 flex items-center justify-center rounded-xs text-sm font-medium enabled:cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 	const btnPage = `${btnBase} w-8`;
 	const btnInactive = `${btnPage} bg-secondary-light text-grey enabled:hover:bg-secondary-medium enabled:hover:text-white`;
 	const btnActive = `${btnPage} bg-primary text-secondary font-semibold`;

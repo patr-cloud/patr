@@ -60,6 +60,8 @@ import Presence from "~/components/motion/presence";
 import Collapse from "~/components/motion/collapse";
 import MotionList from "~/components/motion/motion-list";
 import { createIndicator } from "~/components/motion/indicator";
+import IconSwap from "~/components/motion/icon-swap";
+import IconButton from "~/components/icon-button";
 export {
 	Alert,
 	PageContainer,
@@ -125,4 +127,6 @@ export {
 	Collapse,
 	MotionList,
 	createIndicator,
+	IconSwap,
+	IconButton,
 };

@@ -11,6 +11,7 @@ import {
 	FiPackage,
 } from "solid-icons/fi";
 import { Component, createSignal, For, lazy, Show } from "solid-js";
+import { createIndicator } from "~/components/motion/indicator";
 import { useSidebar } from "~/components/sidebar/context";
 import { IS_CLOUD } from "~/utils/env";
 
@@ -25,13 +26,17 @@ interface SidebarItemProps {
 	children?: SidebarItemProps[];
 }
 
-const SidebarItem = (props: SidebarItemProps) => {
+/** Whether `pathname` is the item's own page or one below it, such as a deployment under Deployments. */
+const isWithin = (href: string | undefined, pathname: string) =>
+	!!href && (pathname === href || (href !== "/" && pathname.startsWith(`${href}/`)));
+
+const SidebarItem = (props: SidebarItemProps & { hasMarker: boolean }) => {
 	const location = useLocation();
 	const [isOpen, setIsOpen] = createSignal(false);
 
 	const isActive = () => {
 		if (props.href) {
-			return location().pathname === props.href;
+			return isWithin(props.href, location().pathname);
 		}
 		return props.children?.some((child) => child.href === location().pathname);
 	};
@@ -48,11 +53,10 @@ const SidebarItem = (props: SidebarItemProps) => {
 			<Link
 				to={props.href || "#"}
 				title={props.label}
-				class={`flex items-center justify-between px-4 py-3 md:px-2 md:justify-center lg:px-4 lg:justify-between text-sm font-medium transition-colors duration-200 ${
-					isActive()
-						? "text-white bg-primary/10 border-r-2 border-primary"
-						: "text-gray-400 hover:text-white hover:bg-white/5"
-				}`}
+				data-active={!!isActive()}
+				class={`relative interactive-flat focus-visible:-outline-offset-2 flex items-center justify-between px-4 py-3 md:px-2 md:justify-center lg:px-4 lg:justify-between text-sm font-medium border-r-2 ${
+					isActive() ? "text-white" : "text-gray-400 hover:text-white hover:bg-white/5"
+				} ${isActive() && !props.hasMarker ? "bg-primary/10 border-primary" : "border-transparent"}`}
 				onClick={handleClick}
 			>
 				<div class="flex items-center gap-3 md:gap-0 lg:gap-3">
@@ -73,7 +77,7 @@ const SidebarItem = (props: SidebarItemProps) => {
 						{(child) => (
 							<Link
 								to={child.href || "#"}
-								class={`flex items-center gap-3 pl-11 pr-4 py-2 text-sm transition-colors duration-200 ${
+								class={`interactive-flat flex items-center gap-3 pl-11 pr-4 py-2 text-sm ${
 									location().pathname === child.href
 										? "text-white bg-white/5"
 										: "text-gray-400 hover:text-white hover:bg-white/5"
@@ -91,6 +95,8 @@ const SidebarItem = (props: SidebarItemProps) => {
 
 const Sidebar: Component = () => {
 	const sidebar = useSidebar();
+	const [navRef, setNavRef] = createSignal<HTMLElement>();
+	const marker = createIndicator(navRef);
 
 	const items: SidebarItemProps[] = [
 		{
@@ -132,12 +138,21 @@ const Sidebar: Component = () => {
 
 	return (
 		<aside
-			class={`fixed inset-y-0 left-0 z-40 w-64 md:static md:w-14 lg:w-64 md:h-full bg-secondary border-r border-white/5 flex flex-col transition-transform duration-200 md:translate-x-0 ${
+			class={`fixed inset-y-0 left-0 z-40 w-64 md:static md:w-14 lg:w-64 md:h-full bg-secondary border-r border-white/5 flex flex-col transition-[translate] duration-200 ease-out-quint motion-reduce:transition-none md:translate-x-0 ${
 				sidebar.isMobileOpen() ? "translate-x-0" : "-translate-x-full"
 			}`}
 		>
-			<nav class="flex-1 overflow-y-auto py-4">
-				<For each={items}>{(item) => <SidebarItem {...item} />}</For>
+			<nav ref={setNavRef} class="relative flex-1 overflow-y-auto py-4">
+				<Show when={marker()}>
+					{(position) => (
+						<span
+							aria-hidden="true"
+							class="absolute inset-x-0 top-0 bg-primary/10 border-r-2 border-primary transition-[translate] duration-200 ease-out-quint motion-reduce:transition-none"
+							style={{ translate: `0 ${position().top}px`, height: `${position().height}px` }}
+						/>
+					)}
+				</Show>
+				<For each={items}>{(item) => <SidebarItem {...item} hasMarker={!!marker()} />}</For>
 			</nav>
 
 			{WorkspaceSwitcher && (

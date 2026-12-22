@@ -94,7 +94,7 @@ const OtpInput = (props: OtpInputProps) => {
 						onKeyDown={(e) => handleOtpKeyDown(index, e)}
 						onPaste={handleOtpPaste}
 						class={`${props.inputClass ?? ""} w-full min-w-0 px-0 text-center text-xl font-medium flex-1 border-none \
-							focus:outline focus:outline-solid focus:outline-primary transition-none ${
+							outline-2 outline-transparent focus:outline-primary transition-[outline-color] focus:duration-0 ${
 								props.inputVariant ? variantBgClass(props.inputVariant) : "bg-secondary-light"
 							}`}
 					/>

@@ -3,6 +3,8 @@ import { createSignal, mergeProps, Show } from "solid-js";
 import { CopyableFieldVariant, CopyableFieldVariantEnum } from "~/utils/color";
 import { get, variantBgClass } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
+import IconButton from "./icon-button";
+import IconSwap from "./motion/icon-swap";
 
 interface CopyableFieldProps {
 	/** The text to display and copy */
@@ -53,15 +55,14 @@ const CopyableField = (rawProps: CopyableFieldProps) => {
 	};
 
 	const copyButton = () => (
-		<button
-			type="button"
+		<IconButton
+			label={copied() ? "Copied!" : "Copy"}
 			onClick={handleCopy}
-			class={`p-1 rounded hover:bg-white/10 transition-colors ${copied() ? "" : "hover:text-white"}`}
-			title={copied() ? "Copied!" : "Copy"}
 			disabled={get(props.disabled) || !get(props.value)}
+			class="p-1!"
 		>
-			{copied() ? <FiCheck size={14} class="text-gray-400" /> : <FiCopy size={14} class="text-gray-400" />}
-		</button>
+			<IconSwap active={copied()} on={<FiCheck size={14} />} off={<FiCopy size={14} />} />
+		</IconButton>
 	);
 
 	return (

@@ -1,4 +1,5 @@
 import useClickOutside from "./click-outside";
+import useDismiss from "./dismiss";
 import { useAuthState, useLastWorkspaceId, useUserInfo } from "./state-hooks";
 import useIsAllowed from "./is-allowed";
 import useIsMounted from "./is-mounted";
@@ -6,6 +7,7 @@ import { useGetPermissions } from "./is-allowed";
 
 export {
 	useClickOutside,
+	useDismiss,
 	useAuthState,
 	useLastWorkspaceId,
 	useUserInfo,

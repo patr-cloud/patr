@@ -126,7 +126,7 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 								<>
 									<span class="text-yellow-400 text-sm">No</span>
 									<InfoPopup
-										triggerIcon={() => <FiAlertCircle color="text-warning" size={18} />}
+										triggerIcon={() => <FiAlertCircle class="text-warning" size={18} />}
 										title="Configuration Required"
 										content={() => (
 											<div>

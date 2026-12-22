@@ -45,7 +45,7 @@ const DeleteModal = (props: {
 								variant={ButtonVariant.Outlined}
 								type="submit"
 								onClick={props.onClickDelete}
-								disabled={resourceNameInput() !== props.resourceName}
+								disabled={!props.resourceName || resourceNameInput() !== props.resourceName}
 								color={Color.Error}
 								loading={props.isLoading}
 								loadingContent={() => <span>Deleting...</span>}

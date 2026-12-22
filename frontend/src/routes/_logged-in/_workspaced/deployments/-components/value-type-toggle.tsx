@@ -28,10 +28,17 @@ const ValueTypeToggle = (props: ValueTypeToggleProps) => {
 	return (
 		<div
 			role="radiogroup"
-			class={`flex items-stretch self-stretch shrink-0 p-0.5 rounded-xs bg-secondary-light ${
+			class={`relative grid grid-cols-2 self-stretch shrink-0 p-0.5 rounded-xs bg-secondary-light ${
 				get(props.class) ?? ""
 			}`}
 		>
+			{/* The two halves are the same width, so moving by one of them lands on the other. */}
+			<span
+				aria-hidden="true"
+				class={`absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-xs bg-secondary-dark transition-[translate] duration-200 ease-out-quint motion-reduce:transition-none ${
+					get(props.value) === OPTIONS[1].value ? "translate-x-full" : ""
+				}`}
+			/>
 			<For each={OPTIONS}>
 				{(option) => (
 					<button
@@ -40,10 +47,8 @@ const ValueTypeToggle = (props: ValueTypeToggleProps) => {
 						aria-checked={get(props.value) === option.value}
 						disabled={isDisabled()}
 						onClick={() => props.onChange(option.value)}
-						class={`px-3 text-xs rounded-xs transition-colors ${
-							get(props.value) === option.value
-								? "bg-secondary-dark text-white font-medium"
-								: "text-grey hover:text-white"
+						class={`relative interactive-flat px-3 text-xs rounded-xs ${
+							get(props.value) === option.value ? "text-white" : "text-grey hover:text-white"
 						} ${isDisabled() ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
 					>
 						{option.label}
