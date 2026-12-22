@@ -96,18 +96,14 @@ export async function expectUpdateEnabled(page: Page): Promise<void> {
 
 // ---------- Sidebar switcher ----------
 
-// Trigger is the row showing the current workspace name (or "Select A
-// Workspace"). It's not a button — it's a clickable div with a sibling
-// gear icon. Locate via the workspace-name text inside the sidebar.
+// The button showing the current workspace's name (or "Select A Workspace"). It
+// has a sibling gear icon, which links to the workspace's settings.
+export function workspaceSwitcher(page: Page) {
+	return page.getByRole('button', { name: 'Switch workspace', exact: true });
+}
+
 export async function openWorkspaceSwitcher(page: Page): Promise<void> {
-	// The trigger has cursor-pointer + an Initials avatar; the simplest
-	// reliable hook is the "Workspaces" panel heading being absent before /
-	// present after the click. Clicking the visible workspace label opens it.
-	const trigger = page
-		.locator('div.cursor-pointer:has(p.text-sm.text-white)')
-		.filter({ hasText: /.+/ })
-		.first();
-	await trigger.click();
+	await workspaceSwitcher(page).click();
 	await expect(page.getByText('Workspaces', { exact: true })).toBeVisible({
 		timeout: 5_000,
 	});
@@ -124,6 +120,7 @@ export async function closeWorkspaceSwitcher(page: Page): Promise<void> {
 export async function clickSwitcherWorkspace(page: Page, name: string): Promise<void> {
 	// Inside the open panel, each workspace is a Button containing the name.
 	await page.getByRole('button', { name }).click();
+	await expect(page.getByText('Workspaces', { exact: true })).toHaveCount(0);
 }
 
 // Waits for the lastWorkspaceId cookie to point at the given workspace.
@@ -143,16 +140,10 @@ export async function clickSwitcherCreateNew(page: Page): Promise<void> {
 	await page.getByRole('link', { name: /^CREATE WORKSPACE$/ }).click();
 }
 
-// Reads the current selected workspace name from the sidebar trigger row.
+// Reads the current workspace's name from the switcher's button, beside its
+// initials. "Select A Workspace" when there is none.
 export async function getActiveSwitcherWorkspaceName(page: Page): Promise<string> {
-	// The trigger row's <p> shows either the workspace name or "Select A
-	// Workspace". Return whatever text is there, trimmed.
-	const text = await page
-		.locator('div.cursor-pointer:has(p.text-sm.text-white)')
-		.first()
-		.locator('p.text-sm.text-white')
-		.first()
-		.innerText();
+	const text = await workspaceSwitcher(page).locator('p').innerText();
 	return text.trim();
 }
 
@@ -163,7 +154,7 @@ export async function listSwitcherWorkspaceNames(page: Page): Promise<string[]> 
 		.locator('div')
 		.filter({ has: page.getByText('Workspaces', { exact: true }) })
 		.last();
-	const names = await panel.locator('button p.text-sm.text-white').allInnerTexts();
+	const names = await panel.getByRole('button').locator('p').allInnerTexts();
 	return names.map((n) => n.trim()).filter(Boolean);
 }
 
@@ -215,6 +206,17 @@ export async function refocusTab(page: Page, url: RegExp): Promise<void> {
 	await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
 	await (await refetched).finished();
 	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+}
+
+// ---------- Leaving with unsaved changes ----------
+
+/**
+ * Answers the UnsavedChangesGuard modal, whose heading differs by page. "Stay"
+ * keeps the changes, "Leave" discards them and goes. Resolves once it's gone.
+ */
+export async function answerLeaveModal(page: Page, answer: 'Stay' | 'Leave'): Promise<void> {
+	await page.getByRole('dialog').getByRole('button', { name: answer, exact: true }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 // ---------- Generic toast / inline alert ----------

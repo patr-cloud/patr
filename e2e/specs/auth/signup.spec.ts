@@ -156,7 +156,7 @@ test.describe('sign-up — client-side field validation', () => {
 			await expectNoSignupRequest(page, async () => {
 				await submitSignup(page);
 			});
-			await expect(page.getByText(/at least 8 characters/i)).toBeVisible();
+			await expect(page.getByText('Password must be at least 8 characters')).toBeVisible();
 		});
 	});
 

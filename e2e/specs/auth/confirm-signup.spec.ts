@@ -169,7 +169,7 @@ test.describe('confirm-signup — password', () => {
 			await expect(page.getByText(/Password is required/i)).toBeVisible();
 			await fillPassword(page, 'Ab1!xyz');
 			await submitConfirm(page);
-			await expect(page.getByText(/at least 8 characters/i)).toBeVisible();
+			await expect(page.getByText('Password must be at least 8 characters')).toBeVisible();
 			expect(fired).toBe(false);
 		});
 	});

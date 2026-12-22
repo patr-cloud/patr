@@ -23,6 +23,7 @@ import {
 	statusBadge,
 	neverConnectedCallout,
 } from '@/helpers/ui/runner';
+import { answerLeaveModal } from '@/helpers/ui/workspace';
 
 // The dashboard creates the runner, then shows its token once, inside the
 // `runner setup reconnect` command. Name rules beyond the client-side checks
@@ -146,13 +147,13 @@ test.describe('runner > create [UI]', () => {
 
 			await runnersBreadcrumb(page).click();
 			await expect(leaveWithoutTokenModal(page)).toBeVisible({ timeout: 5_000 });
-			await page.getByRole('button', { name: /^Stay$/ }).click();
+			await answerLeaveModal(page, 'Stay');
 			await expect(command).toBeVisible();
 			await expectUrl(page, /\/runners\/new$/, { timeout: 3_000 });
 
 			await runnersBreadcrumb(page).click();
 			await expect(leaveWithoutTokenModal(page)).toBeVisible({ timeout: 5_000 });
-			await page.getByRole('button', { name: /^Leave$/ }).click();
+			await answerLeaveModal(page, 'Leave');
 			await expectUrl(page, /\/runners$/, { timeout: 10_000 });
 			await expect(runnerRow(page, name)).toBeVisible({ timeout: 10_000 });
 

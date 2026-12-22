@@ -130,7 +130,9 @@ export async function clickClearAllPermissions(page: Page): Promise<void> {
 }
 
 // The UnsavedChangesGuard modal, shown when navigating away from the edit tab
-// with pending edits. Buttons are "Stay" (dismiss) and "Leave" (discard + go).
+// with pending edits. Answer it with `answerLeaveModal`.
 export async function expectUnsavedChangesModal(page: Page): Promise<void> {
-	await expect(page.getByText(/^Unsaved changes$/)).toBeVisible({ timeout: 5_000 });
+	await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).toBeVisible({
+		timeout: 5_000,
+	});
 }
