@@ -546,6 +546,46 @@ body {
 }
 
 /*
+ * Opening a resource from its list, and going back. Its name and status travel
+ * between the two, over the pages fading into each other. `navigation.ts` picks
+ * the elements. The sidebar and top bar aren't part of it, so they stay live.
+ */
+:root:active-view-transition-type(morph) {
+	view-transition-name: none;
+}
+
+:root:active-view-transition-type(morph) [data-scroll-area]:not(:has([data-scroll-area])) {
+	view-transition-name: page;
+}
+
+::view-transition {
+	pointer-events: none;
+}
+
+::view-transition-group(*) {
+	animation-duration: 260ms;
+	animation-timing-function: var(--ease-out-quint);
+}
+
+::view-transition-old(page) {
+	animation-duration: 80ms;
+}
+
+::view-transition-new(page) {
+	animation-duration: 200ms;
+}
+
+/* Rows and charts that are about to be replaced by the ones loading. */
+[data-stale] {
+	transition: opacity 150ms ease;
+}
+
+[data-stale="true"] {
+	opacity: 0.5;
+	transition-delay: 100ms;
+}
+
+/*
  * Collapses by animating its only row, so its single child must be able to
  * shrink to nothing. `clip` rather than `hidden`: `hidden` makes a scroll
  * container, and those all reserve a scrollbar gutter here. Only while moving,

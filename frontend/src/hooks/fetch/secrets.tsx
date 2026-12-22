@@ -3,7 +3,7 @@ import { GetSecretInfoResponse, ListSecretDeploymentsResponse, Secret, SecretDep
 
 import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { secretKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, secretKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
@@ -25,6 +25,7 @@ export const useSecretsQuery = (page: Accessor<string | undefined>, count: Acces
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch secrets" },
 			queryFn: async () => {

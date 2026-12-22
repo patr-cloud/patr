@@ -15,6 +15,7 @@ import {
 	PageContainerHead,
 	Pagination,
 	Table,
+	morphTarget,
 } from "~/components";
 import { createPaginationState, recoverFromOutOfBounds, useIsAllowed, paginationSearch } from "~/hooks";
 import { WithId, ContainerRepository } from "~/bindings";
@@ -27,7 +28,9 @@ const RepositoryCard = (props: { item: WithId<ContainerRepository> }) => {
 			label={`Open repository ${props.item.name}`}
 			link={linkOptions({ to: "/container-registry/$id", params: { id: props.item.id }, search: { tab: "" } })}
 		>
-			<h3 class="font-medium text-white truncate min-w-0 mb-2">{props.item.name}</h3>
+			<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0 mb-2">
+				{props.item.name}
+			</h3>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-grey">
 				<dt>Size</dt>
 				<dd class="text-white truncate">{formatSize(props.item.size)}</dd>
@@ -137,13 +140,17 @@ const ListContainerRepositories = () => {
 									/>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div
+									class="md:hidden flex flex-col gap-2"
+									data-stale={repositoriesQuery.isPlaceholderData}
+								>
 									<For each={repositoriesQuery.data?.repositories || []}>
 										{(item) => <RepositoryCard item={item} />}
 									</For>
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={repositoriesQuery.isPlaceholderData}
 										column_grids={["flex-2", "flex-2", "flex-1", "flex-2"]}
 										headings={["Repository", "Created", "Last Updated", "Size"]}
 										rows={repositoriesQuery.data?.repositories || []}
@@ -156,7 +163,12 @@ const ListContainerRepositories = () => {
 												})}
 											>
 												<td role="cell" class="flex-2 min-w-0">
-													<span class="truncate font-medium text-white">{repo.name}</span>
+													<span
+														data-morph={morphTarget("name", repo.id)}
+														class="truncate font-medium text-white"
+													>
+														{repo.name}
+													</span>
 												</td>
 												<td role="cell" class="flex-2">
 													{formatRelativeTime(repo.created)}
@@ -171,7 +183,7 @@ const ListContainerRepositories = () => {
 										)}
 									/>
 								</div>
-								<Pagination state={pagination} loading={repositoriesQuery.isFetching} />
+								<Pagination state={pagination} loading={repositoriesQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

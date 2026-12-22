@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
 import { Title } from "@solidjs/meta";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createEffect, createSignal, ErrorBoundary, Show, Suspense } from "solid-js";
@@ -17,11 +18,12 @@ import {
 	PasswordInput,
 	useToast,
 	Label,
+	fadeNextPage,
 } from "~/components";
 import { createAuthenticatedAction, createFormAction, useIsAllowed } from "~/hooks";
 import { useSecretInfoQuery } from "~/hooks/fetch";
 import { secretKeys } from "~/hooks/query-keys";
-import { DeleteSecretResponse, UpdateSecretRequest, UpdateSecretResponse } from "~/bindings";
+import { DeleteSecretResponse, UpdateSecretRequest, UpdateSecretResponse, Secret, WithId } from "~/bindings";
 import { httpRequest } from "~/utils/http-request";
 import { formatRelativeTime } from "~/utils/func";
 import { requireUuidParam } from "~/utils/validation";
@@ -34,6 +36,13 @@ const SecretDetailPage = () => {
 	const queryClient = useQueryClient();
 
 	const secretInfoQuery = useSecretInfoQuery(() => params().id);
+	// Not read while it's pending, which would suspend the whole page.
+	const secretInfo = () => (secretInfoQuery.isPending ? undefined : secretInfoQuery.data?.secret);
+	const cachedRow = useCachedRow<WithId<Secret>>(
+		(wsId) => [...secretKeys.all(wsId), "list"],
+		"secrets",
+		() => params().id
+	);
 	const isDeleteAllowed = useIsAllowed("secret", "delete", () => params().id);
 	const isEditAllowed = useIsAllowed("secret", "edit", () => params().id);
 
@@ -48,7 +57,7 @@ const SecretDetailPage = () => {
 	// refetches whenever the window regains focus, and reseeding then would wipe
 	// out a rename the user is in the middle of typing.
 	createEffect(() => {
-		const secretName = secretInfoQuery.data?.secret.name;
+		const secretName = secretInfo()?.name;
 		if (secretName !== undefined && name() === undefined) {
 			setName(secretName);
 		}
@@ -108,6 +117,7 @@ const SecretDetailPage = () => {
 			// the secret is gone, and toast an error. The list refetches when it mounts.
 			queryClient.invalidateQueries({ queryKey: secretKeys.all(wsId), refetchType: "none" });
 			toast("Secret deleted successfully", "success");
+			fadeNextPage();
 			navigate({ to: "/secrets" });
 		}
 	);
@@ -117,166 +127,183 @@ const SecretDetailPage = () => {
 			<Title>Secret | Patr</Title>
 			{/* Bound to the viewport so that the "Used by" list scrolls on its own. */}
 			<PageContainer fillViewport>
-				<PageContainerHead
-					breadcrumbs={[
-						{
-							label: "Secrets",
-							url: "/secrets",
-						},
-						{
-							label: secretInfoQuery.data?.secret.name ?? "Details",
-						},
-					]}
-					subText="View and update this secret."
-					actions={() => (
-						<Show when={isDeleteAllowed() && secretInfoQuery.data?.secret.name}>
-							<DeleteModal
-								isLoading={deleteLoading()}
-								title="Delete Secret"
-								onClickDelete={(e) => {
-									e.preventDefault();
-									onClickDelete();
-								}}
-								resourceName={secretInfoQuery.data?.secret.name ?? ""}
-							/>
-						</Show>
-					)}
-				/>
-				<PageContainerBody class="flex flex-col">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<ErrorState message={`Error loading secret: ${err.message}`} onRetry={reset} />
+				<Show
+					when={secretInfo() || !secretInfoQuery.isError}
+					fallback={
+						<ErrorState
+							message={`Error loading secret: ${secretInfoQuery.error?.message}`}
+							onRetry={() => secretInfoQuery.refetch()}
+						/>
+					}
+				>
+					<PageContainerHead
+						breadcrumbs={[
+							{
+								label: "Secrets",
+								url: "/secrets",
+							},
+							{
+								label: secretInfo()?.name ?? cachedRow()?.name,
+								morphId: params().id,
+							},
+						]}
+						subText="View and update this secret."
+						actions={() => (
+							<Show when={isDeleteAllowed() && secretInfo()?.name}>
+								<DeleteModal
+									isLoading={deleteLoading()}
+									title="Delete Secret"
+									onClickDelete={(e) => {
+										e.preventDefault();
+										onClickDelete();
+									}}
+									resourceName={secretInfo()?.name ?? ""}
+								/>
+							</Show>
 						)}
-					>
-						<Suspense fallback={<LoadingState label="Loading secret..." />}>
-							<Show when={secretInfoQuery.data?.secret}>
-								{(secret) => (
-									<div class="flex flex-1 min-h-0 flex-col lg:flex-row gap-8 lg:items-stretch">
-										<form
-											noValidate
-											onSubmit={onSubmit}
-											class="flex-2 flex flex-col gap-8 w-full min-w-0 min-h-0 overflow-y-auto"
-										>
-											<div class="flex flex-col gap-4 w-full">
-												<div class="flex gap-8 items-start w-full">
-													<Label parentClass="flex-2 pt-2.5" for="secret-name" label="Name" />
-													<div class="flex-10 flex flex-col">
-														<Input
-															id="secret-name"
-															name="secret-name"
-															placeholder="OPENAI_API_KEY"
-															type={InputType.Text}
-															value={name() ?? ""}
-															disabled={!isEditAllowed()}
-															onInput={(e) => {
-																setName(e.currentTarget.value);
-																setError("");
-															}}
+					/>
+					<PageContainerBody class="flex flex-col">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<ErrorState message={`Error loading secret: ${err.message}`} onRetry={reset} />
+							)}
+						>
+							<Suspense fallback={<LoadingState label="Loading secret..." />}>
+								<Show when={secretInfo()} fallback={<LoadingState label="Loading secret..." />}>
+									{(secret) => (
+										<div class="flex flex-1 min-h-0 flex-col lg:flex-row gap-8 lg:items-stretch">
+											<form
+												noValidate
+												onSubmit={onSubmit}
+												class="flex-2 flex flex-col gap-8 w-full min-w-0 min-h-0 overflow-y-auto"
+											>
+												<div class="flex flex-col gap-4 w-full">
+													<div class="flex gap-8 items-start w-full">
+														<Label
+															parentClass="flex-2 pt-2.5"
+															for="secret-name"
+															label="Name"
 														/>
+														<div class="flex-10 flex flex-col">
+															<Input
+																id="secret-name"
+																name="secret-name"
+																placeholder="OPENAI_API_KEY"
+																type={InputType.Text}
+																value={name() ?? ""}
+																disabled={!isEditAllowed()}
+																onInput={(e) => {
+																	setName(e.currentTarget.value);
+																	setError("");
+																}}
+															/>
+														</div>
 													</div>
-												</div>
 
-												<div class="flex gap-8 items-start w-full">
-													<Label parentClass="flex-2 pt-2.5" label="Created" />
-													<p class="flex-10 text-white text-sm pt-2.5">
-														{formatRelativeTime(secret().created)}
-													</p>
-												</div>
+													<div class="flex gap-8 items-start w-full">
+														<Label parentClass="flex-2 pt-2.5" label="Created" />
+														<p class="flex-10 text-white text-sm pt-2.5">
+															{formatRelativeTime(secret().created)}
+														</p>
+													</div>
 
-												<div class="flex gap-8 items-start w-full">
-													<Label parentClass="flex-2 pt-2.5" label="Last updated" />
-													<p class="flex-10 text-white text-sm pt-2.5">
-														{formatRelativeTime(secret().lastUpdated)}
-													</p>
-												</div>
+													<div class="flex gap-8 items-start w-full">
+														<Label parentClass="flex-2 pt-2.5" label="Last updated" />
+														<p class="flex-10 text-white text-sm pt-2.5">
+															{formatRelativeTime(secret().lastUpdated)}
+														</p>
+													</div>
 
-												<div class="flex gap-8 items-start w-full">
-													<Label
-														parentClass="flex-2 pt-2.5"
-														for="secret-value"
-														label="Value"
-													/>
-													<div class="flex-10 flex flex-col">
-														<Show
-															when={editingValue()}
-															fallback={
-																<div class="flex items-center gap-4 pt-2.5 animate-fade-in">
-																	<p class="text-grey text-sm">
-																		The current value is hidden and can't be viewed.
+													<div class="flex gap-8 items-start w-full">
+														<Label
+															parentClass="flex-2 pt-2.5"
+															for="secret-value"
+															label="Value"
+														/>
+														<div class="flex-10 flex flex-col">
+															<Show
+																when={editingValue()}
+																fallback={
+																	<div class="flex items-center gap-4 pt-2.5 animate-fade-in">
+																		<p class="text-grey text-sm">
+																			The current value is hidden and can't be
+																			viewed.
+																			<Show when={isEditAllowed()}>
+																				&nbsp;It stays unchanged unless you
+																				update it.
+																			</Show>
+																		</p>
 																		<Show when={isEditAllowed()}>
-																			&nbsp;It stays unchanged unless you update
-																			it.
+																			<Button
+																				type="button"
+																				variant={ButtonVariant.Plain}
+																				onClick={() => setEditingValue(true)}
+																				class="text-sm whitespace-nowrap cursor-pointer"
+																			>
+																				Update value
+																			</Button>
 																		</Show>
-																	</p>
-																	<Show when={isEditAllowed()}>
+																	</div>
+																}
+															>
+																<div class="animate-fade-in">
+																	<PasswordInput
+																		id="secret-value"
+																		name="secret-value"
+																		autocomplete="new-password"
+																		placeholder="Enter the new value"
+																		value={value()}
+																		onInput={(e) => {
+																			setValue(e.currentTarget.value);
+																			setError("");
+																		}}
+																	/>
+																	<div class="flex items-center gap-4 mt-1">
+																		<p class="text-grey text-xs">
+																			Saving replaces the current value.
+																			Deployments using this secret restart with
+																			the new one.
+																		</p>
 																		<Button
 																			type="button"
 																			variant={ButtonVariant.Plain}
-																			onClick={() => setEditingValue(true)}
-																			class="text-sm whitespace-nowrap cursor-pointer"
+																			onClick={() => {
+																				setEditingValue(false);
+																				setValue("");
+																			}}
+																			class="text-xs whitespace-nowrap cursor-pointer"
 																		>
-																			Update value
+																			Cancel
 																		</Button>
-																	</Show>
+																	</div>
 																</div>
-															}
-														>
-															<div class="animate-fade-in">
-																<PasswordInput
-																	id="secret-value"
-																	name="secret-value"
-																	autocomplete="new-password"
-																	placeholder="Enter the new value"
-																	value={value()}
-																	onInput={(e) => {
-																		setValue(e.currentTarget.value);
-																		setError("");
-																	}}
-																/>
-																<div class="flex items-center gap-4 mt-1">
-																	<p class="text-grey text-xs">
-																		Saving replaces the current value. Deployments
-																		using this secret restart with the new one.
-																	</p>
-																	<Button
-																		type="button"
-																		variant={ButtonVariant.Plain}
-																		onClick={() => {
-																			setEditingValue(false);
-																			setValue("");
-																		}}
-																		class="text-xs whitespace-nowrap cursor-pointer"
-																	>
-																		Cancel
-																	</Button>
-																</div>
-															</div>
-														</Show>
-														<FieldError message={error()} for="secret-name" />
+															</Show>
+															<FieldError message={error()} for="secret-name" />
+														</div>
 													</div>
 												</div>
-											</div>
 
-											<Show when={isEditAllowed()}>
-												<div class="w-full flex justify-end">
-													<Button
-														variant={ButtonVariant.Contained}
-														type="submit"
-														loading={isLoading}
-														loadingContent={() => <span>Saving...</span>}
-													>
-														Save Changes
-													</Button>
-												</div>
-											</Show>
-										</form>
-										<UsedBy secretId={secret().id} secretName={secret().name} />
-									</div>
-								)}
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
-				</PageContainerBody>
+												<Show when={isEditAllowed()}>
+													<div class="w-full flex justify-end">
+														<Button
+															variant={ButtonVariant.Contained}
+															type="submit"
+															loading={isLoading}
+															loadingContent={() => <span>Saving...</span>}
+														>
+															Save Changes
+														</Button>
+													</div>
+												</Show>
+											</form>
+											<UsedBy secretId={secret().id} secretName={secret().name} />
+										</div>
+									)}
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</PageContainerBody>
+				</Show>
 			</PageContainer>
 		</>
 	);

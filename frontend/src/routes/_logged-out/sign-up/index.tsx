@@ -23,6 +23,7 @@ import { httpRequest } from "~/utils/http-request";
 import { readPendingInvite } from "~/utils/pending-invite";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { validateEmail, validateNameField, validatePassword } from "~/utils/validation";
+import { setTypedEmail, typedEmail } from "../-components/typed-email";
 
 interface FieldErrors {
 	firstName: string;
@@ -84,7 +85,6 @@ const SignUp = () => {
 	const [firstName, setFirstName] = createSignal("");
 	const [lastName, setLastName] = createSignal("");
 
-	const [email, setEmail] = createSignal("");
 	const [password, setPassword] = createSignal("");
 	const [confirmPassword, setConfirmPassword] = createSignal("");
 
@@ -98,7 +98,7 @@ const SignUp = () => {
 
 	onMount(() => {
 		const invitedEmail = readPendingInvite()?.email;
-		if (invitedEmail && !email()) setEmail(invitedEmail);
+		if (invitedEmail && !typedEmail()) setTypedEmail(invitedEmail);
 	});
 
 	const [showPasswordStrength, setShowPasswordStrength] = createSignal(false);
@@ -122,7 +122,7 @@ const SignUp = () => {
 			newErrors.lastName = lastNameError;
 			valid = false;
 		}
-		const emailError = validateEmail(email());
+		const emailError = validateEmail(typedEmail());
 		if (emailError) {
 			newErrors.email = emailError;
 			valid = false;
@@ -158,7 +158,7 @@ const SignUp = () => {
 
 		// No password: it's only sent along with the code, from the next page.
 		const requestBody: CreateAccountRequest = {
-			email: email().trim(),
+			email: typedEmail().trim(),
 			firstName: firstName(),
 			lastName: lastName(),
 			cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
@@ -216,11 +216,14 @@ const SignUp = () => {
 						setTurnstileToken("");
 					});
 				}}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row">
-					<h1 class="font-bold text-2xl text-white">Sign Up</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Sign Up
+					</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Already a User?</div>
 						<Link class="text-primary font-thin text-sm hover:underline" to="/login">
@@ -276,33 +279,36 @@ const SignUp = () => {
 						</div>
 					</div>
 
-					<Input
-						type={InputType.Email}
-						placeholder="Email Address"
-						autocomplete="username"
-						required={true}
-						name="email"
-						id="email"
-						value={email}
-						onInput={(e) => {
-							setEmail(e.currentTarget.value);
-							clearError("email");
-						}}
-						class="mt-4"
-						styleVariant="medium"
-					/>
-					<FieldError message={errors().email} for="email" />
-					<Collapse when={!!errors().email && suggestLogin()}>
-						<p class="pt-1 text-gray-400 text-sm">
-							Already have an account?&nbsp;
-							<Link class="text-primary hover:underline" to="/login">
-								Log in
-							</Link>
-						</p>
-					</Collapse>
+					<div data-morph="email">
+						<Input
+							type={InputType.Email}
+							placeholder="Email Address"
+							autocomplete="username"
+							required={true}
+							name="email"
+							id="email"
+							value={typedEmail}
+							onInput={(e) => {
+								setTypedEmail(e.currentTarget.value);
+								clearError("email");
+							}}
+							class="mt-4"
+							styleVariant="medium"
+						/>
+						<FieldError message={errors().email} for="email" />
+						<Collapse when={!!errors().email && suggestLogin()}>
+							<p class="pt-1 text-gray-400 text-sm">
+								Already have an account?&nbsp;
+								<Link class="text-primary hover:underline" to="/login">
+									Log in
+								</Link>
+							</p>
+						</Collapse>
+					</div>
 
 					<div
 						ref={setPasswordAnchor}
+						data-morph="password"
 						class="mt-4"
 						onFocusIn={() => setShowPasswordStrength(true)}
 						onFocusOut={(e) => {
@@ -328,21 +334,23 @@ const SignUp = () => {
 					<PasswordStrength password={password} anchor={passwordAnchor} show={showPasswordStrength} />
 					<FieldError message={errors().password} for="password" />
 
-					<PasswordInput
-						placeholder="Confirm Password"
-						autocomplete="new-password"
-						required={true}
-						name="confirm-password"
-						id="confirm-password"
-						value={confirmPassword}
-						onInput={(e) => {
-							setConfirmPassword(e.currentTarget.value);
-							clearError("confirmPassword");
-						}}
-						class="mt-4"
-						styleVariant="medium"
-					/>
-					<FieldError message={errors().confirmPassword} for="confirm-password" />
+					<div data-morph="confirm-password">
+						<PasswordInput
+							placeholder="Confirm Password"
+							autocomplete="new-password"
+							required={true}
+							name="confirm-password"
+							id="confirm-password"
+							value={confirmPassword}
+							onInput={(e) => {
+								setConfirmPassword(e.currentTarget.value);
+								clearError("confirmPassword");
+							}}
+							class="mt-4"
+							styleVariant="medium"
+						/>
+						<FieldError message={errors().confirmPassword} for="confirm-password" />
+					</div>
 
 					{/* Turnstile Widget */}
 					{IS_CLOUD && (
@@ -372,21 +380,23 @@ const SignUp = () => {
 						>
 							Have an OTP?
 						</Link>
-						<Button
-							variant={ButtonVariant.Contained}
-							class="py-4 text-base font-semibold px-8"
-							type="submit"
-							loading={isLoading}
-							loadingContent={() => <span>Signing up...</span>}
-							disabled={IS_CLOUD && !turnstileToken()}
-						>
-							Sign Up
-						</Button>
+						<div data-morph="submit">
+							<Button
+								variant={ButtonVariant.Contained}
+								class="py-4 text-base font-semibold px-8"
+								type="submit"
+								loading={isLoading}
+								loadingContent={() => <span>Signing up...</span>}
+								disabled={IS_CLOUD && !turnstileToken()}
+							>
+								Sign Up
+							</Button>
+						</div>
 					</div>
 
 					{/* GitHub SSO */}
 					{IS_CLOUD && (
-						<>
+						<div data-morph="github">
 							<div class="flex items-center gap-3 mb-4">
 								<div class="flex-1 h-px bg-secondary-medium" />
 								<span class="text-gray-500 text-xs">or</span>
@@ -410,7 +420,7 @@ const SignUp = () => {
 								/>
 								Continue with GitHub
 							</Button>
-						</>
+						</div>
 					)}
 				</div>
 			</form>

@@ -13,6 +13,7 @@ import {
 	PageContainerHead,
 	Pagination,
 	Table,
+	morphTarget,
 } from "~/components";
 import { createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
 import { useApiTokensQuery } from "~/hooks/fetch";
@@ -97,6 +98,7 @@ const ListApiTokens = () => {
 								}
 							>
 								<Table
+									stale={apiTokensQuery.isPlaceholderData}
 									column_grids={["flex-4", "flex-4", "flex-4"]}
 									headings={["Token Name", "Created", "Expiry"]}
 									rows={apiTokensQuery.data?.tokens || []}
@@ -108,7 +110,12 @@ const ListApiTokens = () => {
 											})}
 										>
 											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-												<span class="truncate font-medium text-white">{token.name}</span>
+												<span
+													data-morph={morphTarget("name", token.id)}
+													class="truncate font-medium text-white"
+												>
+													{token.name}
+												</span>
 											</td>
 											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
 												<span class="text-grey">
@@ -123,7 +130,7 @@ const ListApiTokens = () => {
 										</ClickableRow>
 									)}
 								/>
-								<Pagination state={pagination} loading={apiTokensQuery.isFetching} />
+								<Pagination state={pagination} loading={apiTokensQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

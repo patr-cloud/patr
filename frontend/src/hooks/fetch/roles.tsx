@@ -25,6 +25,7 @@ export const useRolesQuery = (page: Accessor<string | undefined>, count: Accesso
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			queryFn: async () => {

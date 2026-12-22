@@ -82,13 +82,14 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 					when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
 					fallback={<EmptyState title="No deployments on this runner" />}
 				>
-					<div class="md:hidden flex flex-col gap-2">
+					<div class="md:hidden flex flex-col gap-2" data-stale={deploymentsQuery.isPlaceholderData}>
 						<For each={deploymentsQuery.data?.deployments || []}>
 							{(item) => <DeploymentCard item={item} />}
 						</For>
 					</div>
 					<div class="hidden md:block">
 						<Table
+							stale={deploymentsQuery.isPlaceholderData}
 							column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
 							rows={deploymentsQuery.data?.deployments || []}
 							headings={["ID", "Name", "Status", "Image"]}
@@ -122,7 +123,7 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 							)}
 						/>
 					</div>
-					<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+					<Pagination state={pagination} loading={deploymentsQuery.isPlaceholderData} />
 				</Show>
 			</Show>
 		</ErrorBoundary>

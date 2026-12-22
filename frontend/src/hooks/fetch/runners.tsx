@@ -10,7 +10,7 @@ import {
 
 import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
+import { keepPreviousPagesWithin, keepPreviousWithin, runnerKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
@@ -139,6 +139,7 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
@@ -184,6 +185,7 @@ export const useRunnerDeploymentsQuery = (
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!rid,
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {

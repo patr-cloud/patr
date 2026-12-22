@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
 import { Title } from "@solidjs/meta";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, Show, Suspense } from "solid-js";
@@ -8,6 +9,8 @@ import {
 	RoleBindingGrant,
 	UpdateServiceAccountRequest,
 	UpdateServiceAccountResponse,
+	ServiceAccount,
+	WithId,
 } from "~/bindings";
 import {
 	AccessRow,
@@ -31,6 +34,7 @@ import {
 	PageContainerHead,
 	UnsavedChangesGuard,
 	useToast,
+	fadeNextPage,
 } from "~/components";
 import type { Binding } from "~/components/binding-rows";
 import { createAuthenticatedAction, createFormAction, useGetPermissions, useIsAllowed, useIsMounted } from "~/hooks";
@@ -394,6 +398,14 @@ const ServiceAccountDetail = () => {
 
 	const permissions = useGetPermissions("serviceAccount", () => params().id);
 	const serviceAccountQuery = useServiceAccountQuery(() => params().id);
+	// Not read while it's pending, which would suspend the whole page.
+	const serviceAccount = () => (serviceAccountQuery.isPending ? undefined : serviceAccountQuery.data);
+	const isMissing = () => serviceAccountQuery.isError && !serviceAccount();
+	const cachedRow = useCachedRow<WithId<ServiceAccount>>(
+		(wsId) => [...serviceAccountKeys.all(wsId), "list"],
+		"serviceAccounts",
+		() => params().id
+	);
 
 	const { execute: deleteServiceAccount, isLoading: isDeleting } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {
@@ -409,6 +421,7 @@ const ServiceAccountDetail = () => {
 
 			setIsDeleteModalOpen(false);
 			toast("Service account deleted successfully", "success");
+			fadeNextPage();
 			// Leave first, so the invalidation below doesn't refetch the deleted account.
 			await navigate({ to: "/workspace/service-accounts" });
 			queryClient.invalidateQueries({ queryKey: serviceAccountKeys.all(wsId) });
@@ -442,7 +455,9 @@ const ServiceAccountDetail = () => {
 					breadcrumbs={[
 						{ label: "Workspace Settings", url: "/workspace" },
 						{ label: "Service Accounts", url: "/workspace/service-accounts" },
-						{ label: serviceAccountQuery.data?.name || "Loading..." },
+						...(isMissing()
+							? []
+							: [{ label: serviceAccount()?.name ?? cachedRow()?.name, morphId: params().id }]),
 					]}
 					subText={
 						permissions().edit
@@ -455,11 +470,11 @@ const ServiceAccountDetail = () => {
 					}
 					actions={() => (
 						<div class="flex items-center gap-sm">
-							<Show when={serviceAccountQuery.data && permissions().regenerateToken}>
+							<Show when={serviceAccount() && permissions().regenerateToken}>
 								<RegenerateModal
 									title="Regenerate Service Account Token"
 									message="The current token stops working immediately. Anything using it, such as a CI pipeline, fails until you give it the new one."
-									resourceName={serviceAccountQuery.data?.name || ""}
+									resourceName={serviceAccount()?.name ?? ""}
 									isOpen={isRegenerateModalOpen}
 									setIsOpen={setIsRegenerateModalOpen}
 									isLoading={isRegenerating()}
@@ -478,12 +493,12 @@ const ServiceAccountDetail = () => {
 									)}
 								/>
 							</Show>
-							<Show when={serviceAccountQuery.data && permissions().delete}>
+							<Show when={serviceAccount() && permissions().delete}>
 								<DeleteModal
 									isLoading={isDeleting()}
 									title="Do You Really Want to Delete This Service Account?"
 									message="Its token stops working immediately and its role bindings are removed. This can't be undone."
-									resourceName={serviceAccountQuery.data?.name || ""}
+									resourceName={serviceAccount()?.name ?? ""}
 									isOpen={isDeleteModalOpen}
 									setIsOpen={setIsDeleteModalOpen}
 									onClickDelete={(e) => {
@@ -516,7 +531,7 @@ const ServiceAccountDetail = () => {
 							fallback={<LoadingState label="Loading service account..." />}
 						>
 							<Show
-								when={serviceAccountQuery.data}
+								when={serviceAccount()}
 								fallback={
 									<div class="flex flex-col items-center justify-center gap-4 py-16 animate-fade-in">
 										<p class="text-error text-sm">

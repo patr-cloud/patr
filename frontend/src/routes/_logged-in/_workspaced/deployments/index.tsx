@@ -20,6 +20,7 @@ import {
 	Pagination,
 	StatusChip,
 	Table,
+	morphTarget,
 } from "~/components";
 import { useDeploymentsQuery, useRunnersQuery } from "~/hooks/fetch";
 import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
@@ -44,8 +45,10 @@ const DeploymentCard = (props: { item: WithId<Deployment>; runnerName: string })
 			link={linkOptions({ to: "/deployments/$id", params: { id: props.item.id }, search: { tab: "metrics" } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
-				<StatusChip status={props.item.status} resourceType="deployment" />
+				<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0">
+					{props.item.name}
+				</h3>
+				<StatusChip morphId={props.item.id} status={props.item.status} resourceType="deployment" />
 			</div>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-grey">
 				<dt>Runner</dt>
@@ -72,10 +75,12 @@ const DeploymentListRow = (props: { item: WithId<Deployment>; runnerName: string
 			link={linkOptions({ to: "/deployments/$id", params: { id: props.item.id }, search: { tab: "metrics" } })}
 		>
 			<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-				<span class="truncate font-medium text-white">{props.item.name}</span>
+				<span data-morph={morphTarget("name", props.item.id)} class="truncate font-medium text-white">
+					{props.item.name}
+				</span>
 			</td>
 			<td role="cell" class="flex-2 flex items-center justify-center min-w-0">
-				<StatusChip status={props.item.status} resourceType="deployment" />
+				<StatusChip morphId={props.item.id} status={props.item.status} resourceType="deployment" />
 			</td>
 			<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
 				<RunnerLink runnerId={props.item.runner} runnerName={props.runnerName} />
@@ -180,7 +185,10 @@ const ListDeploymentsPage = () => {
 									/>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div
+									class="md:hidden flex flex-col gap-2"
+									data-stale={deploymentsQuery.isPlaceholderData}
+								>
 									<For each={deploymentsQuery.data?.deployments || []}>
 										{(item) => (
 											<DeploymentCard
@@ -192,6 +200,7 @@ const ListDeploymentsPage = () => {
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={deploymentsQuery.isPlaceholderData}
 										column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
 										rows={deploymentsQuery.data?.deployments || []}
 										headings={["Name", "Status", "Runner", "ID"]}
@@ -203,7 +212,7 @@ const ListDeploymentsPage = () => {
 										)}
 									/>
 								</div>
-								<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+								<Pagination state={pagination} loading={deploymentsQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

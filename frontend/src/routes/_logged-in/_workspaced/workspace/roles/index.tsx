@@ -15,6 +15,7 @@ import {
 	Pagination,
 	Table,
 	useToast,
+	morphTarget,
 } from "~/components";
 import { Color } from "~/utils/color";
 import { useNavigate } from "@tanstack/solid-router";
@@ -72,7 +73,9 @@ const RoleRow = (props: { role: WithId<Role>; canDelete: boolean; onDeleted: () 
 			{/* Inner flex ratios below must stay in sync with the parent Table's column_grids. */}
 			<td role="cell" class="w-full">
 				<div class="flex-3 flex items-center justify-start min-w-0">
-					<span class="truncate font-medium text-white">{props.role.name}</span>
+					<span data-morph={morphTarget("name", props.role.id)} class="truncate font-medium text-white">
+						{props.role.name}
+					</span>
 				</div>
 				<div class="flex-5 flex items-center justify-start min-w-0">
 					<span class={props.role.description ? "truncate" : "truncate text-grey italic"}>
@@ -189,6 +192,7 @@ const ManageRoles = () => {
 							}
 						>
 							<Table
+								stale={rolesQuery.isPlaceholderData}
 								column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
 								headings={["Role Name", "Description", "Actions", "", ""]}
 								rows={rolesQuery.data?.roles || []}
@@ -196,7 +200,7 @@ const ManageRoles = () => {
 									<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />
 								)}
 							/>
-							<Pagination state={pagination} loading={rolesQuery.isFetching} />
+							<Pagination state={pagination} loading={rolesQuery.isPlaceholderData} />
 						</Show>
 					</Suspense>
 				</PageContainerBody>

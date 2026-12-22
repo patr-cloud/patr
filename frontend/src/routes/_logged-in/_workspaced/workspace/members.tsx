@@ -363,7 +363,7 @@ const ManageWorkspace = () => {
 											</div>
 										}
 									>
-										<ul class="flex flex-col gap-2 p-2">
+										<ul class="flex flex-col gap-2 p-2" data-stale={membersQuery.isPlaceholderData}>
 											<For each={people()}>
 												{(row) => {
 													const isSelected = () => selectedKey() === row.key;
@@ -602,7 +602,11 @@ const ManageWorkspace = () => {
 							</div>
 						</div>
 					</div>
-					<Pagination state={pagination} loading={membersQuery.isFetching} pinnedCount={pinnedCount()} />
+					<Pagination
+						state={pagination}
+						loading={membersQuery.isPlaceholderData}
+						pinnedCount={pinnedCount()}
+					/>
 				</PageContainerBody>
 			</PageContainer>
 		</>

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { CompleteSignUpRequest, CompleteSignUpResponse, ResendOtpRequest } from "~/bindings";
 import {
 	Alert,
@@ -23,6 +23,7 @@ import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { searchString, validatePassword } from "~/utils/validation";
+import { setTypedEmail, typedEmail } from "../-components/typed-email";
 
 const ConfirmSignUp = () => {
 	const navigate = useNavigate();
@@ -40,7 +41,7 @@ const ConfirmSignUp = () => {
 	// Track if the email was pre-filled (from URL or navigation state)
 	const emailWasPreFilled = !!initialEmail;
 
-	const [email, setEmail] = createSignal(initialEmail);
+	const [email, setEmail] = createSignal(initialEmail || untrack(typedEmail));
 	const [emailError, setEmailError] = createSignal("");
 	const [otpDigits, setOtpDigits] = createSignal<string[]>(
 		initialOtp
@@ -186,11 +187,14 @@ const ConfirmSignUp = () => {
 				method="post"
 				noValidate
 				onSubmit={onSubmit}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
-					<h1 class="font-bold text-2xl text-white">Confirm Sign Up</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Confirm Sign Up
+					</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Already verified?</div>
 						<Link class="text-primary font-thin text-sm hover:underline" to="/login">
@@ -200,24 +204,27 @@ const ConfirmSignUp = () => {
 				</div>
 
 				{/* Password managers need the email in a real field to know whose password this is */}
-				<Input
-					type={InputType.Text}
-					placeholder="Email"
-					required={true}
-					autocomplete="username"
-					name="email"
-					id="email"
-					value={email}
-					readonly={emailWasPreFilled}
-					onInput={(e) => {
-						setEmail(e.currentTarget.value);
-						setEmailError("");
-						setCodeSentAt(0);
-						setHasResent(false);
-					}}
-					styleVariant="medium"
-				/>
-				<FieldError message={emailError()} for="email" />
+				<div data-morph="email">
+					<Input
+						type={InputType.Text}
+						placeholder="Email"
+						required={true}
+						autocomplete="username"
+						name="email"
+						id="email"
+						value={email}
+						readonly={emailWasPreFilled}
+						onInput={(e) => {
+							setEmail(e.currentTarget.value);
+							setTypedEmail(e.currentTarget.value);
+							setEmailError("");
+							setCodeSentAt(0);
+							setHasResent(false);
+						}}
+						styleVariant="medium"
+					/>
+					<FieldError message={emailError()} for="email" />
+				</div>
 
 				<Collapse when={!signUpInThisTab()}>
 					<div class="pt-8">
@@ -228,6 +235,7 @@ const ConfirmSignUp = () => {
 						</p>
 						<div
 							ref={setPasswordAnchor}
+							data-morph="password"
 							onFocusIn={() => setShowPasswordStrength(true)}
 							onFocusOut={(e) => {
 								if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -255,7 +263,7 @@ const ConfirmSignUp = () => {
 				</Collapse>
 
 				{/* OTP Input - 6 digits */}
-				<div class="mt-8">
+				<div data-morph="otp" class="mt-8">
 					<p class="text-grey text-sm mb-3">Enter the 6-digit code we emailed you.</p>
 					<OtpInput inputVariant="medium" otpDigits={otpDigits} setOtpDigits={setOtpDigits} />
 				</div>
@@ -301,16 +309,18 @@ const ConfirmSignUp = () => {
 							{secondsUntilResend() > 0 ? `Resend Code in ${resendCountdown()}` : "Resend Code"}
 						</button>
 					</div>
-					<Button
-						loading={isLoading}
-						loadingContent={() => <span>Confirming...</span>}
-						variant={ButtonVariant.Contained}
-						class="py-4 text-base font-semibold px-8"
-						type="submit"
-						disabled={(IS_CLOUD && !turnstileToken()) || otpDigits().some((d) => d === "")}
-					>
-						Confirm
-					</Button>
+					<div data-morph="submit">
+						<Button
+							loading={isLoading}
+							loadingContent={() => <span>Confirming...</span>}
+							variant={ButtonVariant.Contained}
+							class="py-4 text-base font-semibold px-8"
+							type="submit"
+							disabled={(IS_CLOUD && !turnstileToken()) || otpDigits().some((d) => d === "")}
+						>
+							Confirm
+						</Button>
+					</div>
 				</div>
 			</form>
 

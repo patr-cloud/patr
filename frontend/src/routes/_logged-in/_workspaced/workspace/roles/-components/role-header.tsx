@@ -22,7 +22,8 @@ const RoleHeader = (props: RoleHeaderProps) => {
 					url: "/workspace/roles",
 				},
 				{
-					label: props.roleName || "Loading...",
+					label: props.roleName,
+					morphId: params().roleId,
 				},
 			]}
 			subText={`Manage the ${props.roleName || ""} role settings, permissions, and assigned users.`}

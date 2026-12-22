@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
 import type { SocialLoginCallbackResponse } from "~/bindings";
-import { useToast } from "~/components";
+import { morphCard, useToast } from "~/components";
 import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
@@ -33,7 +33,7 @@ const GithubCallback = () => {
 
 		if (!resp.ok) {
 			if (resp.data?.error === "inviteRequired") {
-				setIsInviteRequired(true);
+				morphCard(() => setIsInviteRequired(true));
 				return;
 			}
 
@@ -74,7 +74,10 @@ const GithubCallback = () => {
 			<Title>GitHub Sign-In | Patr</Title>
 
 			<Show when={!isInviteRequired()} fallback={<GithubInviteRequired />}>
-				<div class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium text-center">
+				<div
+					data-card
+					class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium text-center"
+				>
 					<p class="text-gray-300 text-base">Signing in with GitHub...</p>
 				</div>
 			</Show>

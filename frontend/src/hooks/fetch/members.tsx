@@ -4,7 +4,7 @@ import { ListUsersInWorkspaceResponse } from "~/bindings/ListUsersInWorkspaceRes
 
 import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { memberKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, memberKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 export type WorkspaceMember = {
@@ -31,8 +31,10 @@ export const useMembersQuery = (page: Accessor<string | undefined>, count: Acces
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = memberKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: memberKeys.list(wsId ?? "", p, c),
+			queryKey,
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch members" },
 			queryFn: async () => {

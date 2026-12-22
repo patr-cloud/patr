@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
 import { useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, createSignal, For, Show, Suspense } from "solid-js";
-import { GetApiTokenInfoResponse, UpdateApiTokenRequest } from "~/bindings";
+import { GetApiTokenInfoResponse, UpdateApiTokenRequest, UserApiToken, WithId } from "~/bindings";
 import {
 	canonicalPermissions,
 	PermissionGrant,
@@ -22,6 +23,8 @@ import {
 	PageContainerHead,
 	Presence,
 	useToast,
+	fadeNextPage,
+	ErrorState,
 } from "~/components";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createAsyncAction, useAuthState } from "~/hooks";
@@ -51,7 +54,13 @@ const ApiTokenInfo = () => {
 	const apiTokenInfoQuery = useApiTokenInfoQuery(() => params().id);
 	const workspacesQuery = useWorkspacesQuery();
 
-	const apiTokenInfo = () => apiTokenInfoQuery.data;
+	// Not read while it's pending, which would suspend the whole page.
+	const apiTokenInfo = () => (apiTokenInfoQuery.isPending ? undefined : apiTokenInfoQuery.data);
+	const cachedRow = useCachedRow<WithId<UserApiToken>>(
+		() => [...apiTokenKeys.all(), "list"],
+		"tokens",
+		() => params().id
+	);
 
 	// Token-name draft. Seeded once from the query when data arrives; user
 	// edits drive the input. Saving sends the full token object (see saveToken).
@@ -148,6 +157,7 @@ const ApiTokenInfo = () => {
 		}
 
 		toast("API Token deleted successfully", "success");
+		fadeNextPage();
 		navigate({ to: "/profile/api-tokens" });
 	};
 
@@ -267,7 +277,15 @@ const ApiTokenInfo = () => {
 		<>
 			<Title>API Token Details | Patr</Title>
 			<PageContainer>
-				<Suspense fallback={<LoadingState label="Loading API Token Info..." />}>
+				<Show
+					when={apiTokenInfo() || !apiTokenInfoQuery.isError}
+					fallback={
+						<ErrorState
+							message={`Error loading API token: ${apiTokenInfoQuery.error?.message}`}
+							onRetry={() => apiTokenInfoQuery.refetch()}
+						/>
+					}
+				>
 					<PageContainerHead
 						breadcrumbs={[
 							{
@@ -275,114 +293,121 @@ const ApiTokenInfo = () => {
 								url: "/profile/api-tokens",
 							},
 							{
-								label: apiTokenInfo()?.name || "",
+								label: apiTokenInfo()?.name ?? cachedRow()?.name,
+								morphId: params().id,
 							},
 						]}
 						subText="Manage API Token here"
 						actions={() => (
-							<div class="flex gap-2 px-2">
-								<RegenerateModal
-									title="Regenerate API Token"
-									onClickRegenerate={onClickRegenerate}
-									resourceName={apiTokenInfo()?.name || ""}
-									isOpen={isRegenerateModalOpen}
-									setIsOpen={setIsRegenerateModalOpen}
-								/>
-								<DeleteModal
-									title="Delete API Token"
-									onClickDelete={onClickDelete}
-									resourceName={apiTokenInfo()?.name || ""}
-									isOpen={isDeleteModalOpen}
-									setIsOpen={setIsDeleteModalOpen}
-								/>
-							</div>
+							<Show when={apiTokenInfo()}>
+								<div class="flex gap-2 px-2">
+									<RegenerateModal
+										title="Regenerate API Token"
+										onClickRegenerate={onClickRegenerate}
+										resourceName={apiTokenInfo()?.name || ""}
+										isOpen={isRegenerateModalOpen}
+										setIsOpen={setIsRegenerateModalOpen}
+									/>
+									<DeleteModal
+										title="Delete API Token"
+										onClickDelete={onClickDelete}
+										resourceName={apiTokenInfo()?.name || ""}
+										isOpen={isDeleteModalOpen}
+										setIsOpen={setIsDeleteModalOpen}
+									/>
+								</div>
+							</Show>
 						)}
 					/>
 					<PageContainerBody class="flex flex-col gap-8">
-						<div class="flex flex-col gap-4 items-start w-full">
-							<InputWithLabel for="token-id" label="ID">
-								<Input
-									value={apiTokenInfo()?.id || ""}
-									disabled={true}
-									id="token-id"
-									name="token-id"
-									placeholder="Token ID"
-									type={InputType.Text}
-								/>
-							</InputWithLabel>
-
-							<form
-								onSubmit={(e) => {
-									e.preventDefault();
-									if (isDirty() && !isSaving()) saveToken();
-								}}
-								class="w-full"
-							>
-								<InputWithLabel for="token-name" label="Name">
+						<Show when={apiTokenInfo()} fallback={<LoadingState label="Loading API Token Info..." />}>
+							<div class="flex flex-col gap-4 items-start w-full">
+								<InputWithLabel for="token-id" label="ID">
 									<Input
-										value={tokenName() ?? ""}
-										class="w-full"
-										id="token-name"
-										name="token-name"
-										placeholder="Token Name"
+										value={apiTokenInfo()?.id || ""}
+										disabled={true}
+										id="token-id"
+										name="token-id"
+										placeholder="Token ID"
 										type={InputType.Text}
-										onInput={(e) => setTokenName(e.currentTarget.value)}
 									/>
 								</InputWithLabel>
-							</form>
-						</div>
 
-						{/* Workspace Permissions Section */}
-						<Suspense fallback={<LoadingState label="Loading workspaces..." size="inline" />}>
-							<Show when={initialized()}>
-								<div class="flex flex-col gap-4 items-start w-full">
-									<h3 class="text-lg text-white">Workspace Permissions</h3>
+								<form
+									onSubmit={(e) => {
+										e.preventDefault();
+										if (isDirty() && !isSaving()) saveToken();
+									}}
+									class="w-full"
+								>
+									<InputWithLabel for="token-name" label="Name">
+										<Input
+											value={tokenName() ?? ""}
+											class="w-full"
+											id="token-name"
+											name="token-name"
+											placeholder="Token Name"
+											type={InputType.Text}
+											onInput={(e) => setTokenName(e.currentTarget.value)}
+										/>
+									</InputWithLabel>
+								</form>
+							</div>
 
-									<p class="text-grey text-sm">
-										<span class="text-white">This token can never do more than you can.</span>{" "}
-										Whatever you select here is checked against your own permissions each time the
-										token is used — if you lose access to something, so does the token.
-									</p>
+							{/* Workspace Permissions Section */}
+							<Suspense fallback={<LoadingState label="Loading workspaces..." size="inline" />}>
+								<Show when={initialized()}>
+									<div class="flex flex-col gap-4 items-start w-full">
+										<h3 class="text-lg text-white">Workspace Permissions</h3>
 
-									<For
-										each={workspacesQuery.data?.workspaces || []}
-										fallback={<div class="text-gray-400">No workspaces available</div>}
-									>
-										{(ws) => (
-											<TokenGrantsItem
-												workspace={ws}
-												isSuperAdmin={userInfo()?.id === ws.superAdminId}
-												enabled={enabledWorkspaces().has(ws.id)}
-												superAdmin={superAdminWorkspaces().has(ws.id)}
-												grants={workspaceGrants()[ws.id] ?? []}
-												onToggle={handleWorkspaceToggle}
-												onSuperAdminChange={handleSuperAdminChange}
-												onGrantsChange={handleGrantsChange}
-											/>
-										)}
-									</For>
-								</div>
-							</Show>
-						</Suspense>
+										<p class="text-grey text-sm">
+											<span class="text-white">This token can never do more than you can.</span>{" "}
+											Whatever you select here is checked against your own permissions each time
+											the token is used — if you lose access to something, so does the token.
+										</p>
 
-						<div class="flex items-center justify-end gap-3">
-							<Presence when={isDirty()}>
-								<span class="text-grey text-sm">Unsaved changes</span>
-							</Presence>
-							<Button
-								variant={ButtonVariant.Contained}
-								onClick={saveToken}
-								loading={isSaving()}
-								done={isSaved()}
-								disabled={
-									!isDirty() || enabledWorkspaces().size === 0 || (tokenName() ?? "").trim() === ""
-								}
-							>
-								Save Changes
-							</Button>
-						</div>
+										<For
+											each={workspacesQuery.data?.workspaces || []}
+											fallback={<div class="text-gray-400">No workspaces available</div>}
+										>
+											{(ws) => (
+												<TokenGrantsItem
+													workspace={ws}
+													isSuperAdmin={userInfo()?.id === ws.superAdminId}
+													enabled={enabledWorkspaces().has(ws.id)}
+													superAdmin={superAdminWorkspaces().has(ws.id)}
+													grants={workspaceGrants()[ws.id] ?? []}
+													onToggle={handleWorkspaceToggle}
+													onSuperAdminChange={handleSuperAdminChange}
+													onGrantsChange={handleGrantsChange}
+												/>
+											)}
+										</For>
+									</div>
+								</Show>
+							</Suspense>
+
+							<div class="flex items-center justify-end gap-3">
+								<Presence when={isDirty()}>
+									<span class="text-grey text-sm">Unsaved changes</span>
+								</Presence>
+								<Button
+									variant={ButtonVariant.Contained}
+									onClick={saveToken}
+									loading={isSaving()}
+									done={isSaved()}
+									disabled={
+										!isDirty() ||
+										enabledWorkspaces().size === 0 ||
+										(tokenName() ?? "").trim() === ""
+									}
+								>
+									Save Changes
+								</Button>
+							</div>
+						</Show>
 					</PageContainerBody>
-				</Suspense>
+				</Show>
 
 				<ApiTokenModal
 					isOpen={isApiTokenModalOpen}

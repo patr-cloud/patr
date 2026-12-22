@@ -3,7 +3,7 @@ import { ListManagedURLResponse, ManagedUrl, WithId } from "~/bindings";
 
 import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { managedUrlKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, managedUrlKeys } from "~/hooks/query-keys";
 import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
@@ -26,6 +26,7 @@ export const useManagedUrlsQuery = (
 		return {
 			queryKey,
 			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!dId,
 			meta: { errorMessage: "Failed to fetch managed URLs" },
 			queryFn: async () => {
