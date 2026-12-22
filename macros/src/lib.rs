@@ -7,8 +7,6 @@
 
 use proc_macro::TokenStream;
 
-/// A derive macro that turns a struct into a command of the CLI.
-mod command;
 /// The proc macro for declaring an API endpoint.
 mod declare_api_endpoint;
 /// The proc macro for declaring a registry endpoint.
@@ -19,8 +17,6 @@ mod declare_stream_endpoint;
 /// A macro to generate email templates. This is used to generate the email
 /// templates to send in the background worker.
 mod email_template;
-/// A derive macro that turns an enum into a group of inputs of the CLI.
-mod group;
 /// A derive macro for the `HasHeaders` trait.
 mod has_headers;
 /// A derive macro to generate an enum of all fields and a search struct
@@ -35,6 +31,9 @@ mod optionalize;
 mod query;
 /// A macro to generate a recursive enum iterator.
 mod recursive_enum_iter;
+/// The derive macros of the CLI's commands and their inputs: `Command`,
+/// `TuiGroup` and `TuiStruct`.
+mod tui;
 /// A macro to verify if a given string is a valid regex at compile time.
 mod verify_regex;
 /// A macro to get the current crate version.
@@ -214,8 +213,8 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
 /// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
-/// X`, `map`, `list(<kind>)` or `group`, with the modifiers `positional`, `short =
-/// 'c'`, `alias = "…"`, `scope = <field>`, `env = "…"`, `default = <expr>`,
+/// X`, `map`, `list(<kind>)`, `group` or `struct`, with the modifiers `positional`,
+/// `short = 'c'`, `alias = "…"`, `scope = <field>`, `env = "…"`, `default = <expr>`,
 /// `validate = <fn>` and `separator = 'c'`. A field is required unless its
 /// type is an `Option`, a `bool` or a map.
 ///
@@ -231,7 +230,9 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// and which is completed to the paths that exist as it is typed on the form.
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
-/// `KEY=VALUE`, or with the `separator` in place of the `=`.
+/// `KEY=VALUE`, or with the `separator` in place of the `=`. A `map(file)`
+/// field is one whose values are `PathBuf`s, which are asked for on the form
+/// as a `file` is, after the key.
 ///
 /// A `list(<kind>)` field is a `Vec` of what `<kind>` holds, which is `text`
 /// or `search = X`. Its flag is given once per item, or once with the items
@@ -245,6 +246,14 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// Its flag takes the variant, and every field of the variants is a flag of
 /// the command as well. It can't be `positional`, and has no `default`. On the
 /// form the inputs of the variant that is picked are listed under it.
+///
+/// A `struct` field is a struct with `#[derive(TuiStruct)]`, or an `Option` of
+/// one. It has no flag of its own: every field of the struct is a flag of the
+/// command, with the name of the `struct` field before its own, and `--help`
+/// lists them under the field's doc comment. It takes no modifiers. An
+/// `Option` of one is `None` when none of its flags was given, and with any of
+/// them the required fields of the struct are required inputs of the command.
+/// On the form the fields are listed under it.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
 /// It is given by name or ID, or picked from a list on the form. `scope =
@@ -278,7 +287,7 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// command.
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
-	command::parse(input)
+	tui::command(input)
 }
 
 /// A derive macro that turns an enum into a group of inputs of the CLI: a
@@ -338,8 +347,58 @@ pub fn command(input: TokenStream) -> TokenStream {
 /// command names the three by adding to the name of the field's type, so they
 /// have to be in scope wherever the enum is.
 #[proc_macro_derive(TuiGroup, attributes(tui))]
-pub fn group(input: TokenStream) -> TokenStream {
-	group::parse(input)
+pub fn tui_group(input: TokenStream) -> TokenStream {
+	tui::tui_group(input)
+}
+
+/// A derive macro that turns a struct into a struct of inputs of the CLI: a
+/// few inputs that are taken together. A command takes one with a
+/// `#[tui(struct)]` field, and can take the same struct in several fields.
+///
+/// Each field of the struct has a `#[tui(<kind>, …)]` as on a command, and is
+/// a flag of the command that is named after the command's field and then
+/// after it: the `port` of a `startup_probe` is `--startup-probe-port`. The
+/// field's doc comment is the flag's help. A `flag` with a `--no-` form gets
+/// it before the prefix, as `--no-startup-probe-…`.
+///
+/// A field can't be a `map`, a `list`, a `group` or a `struct`, and can't be
+/// `positional` or have a `short`, an `alias`, a `scope` or an `env`. A
+/// `secret` in one is kept out of the `Debug` of the generated args, as it is
+/// on a command. Every `search` in a struct is looked up with the context of
+/// the first one, which the context of the command has to be or deref to.
+///
+/// A field is set when it has a value, or when it has a `default` and its flag
+/// was given. An optional struct is `None` while none of its fields is set,
+/// and once one is, its required fields are required inputs of the command.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// How to check that a deployment is up
+/// #[derive(TuiStruct)]
+/// pub struct Probe {
+///     /// The port to check
+///     #[tui(number)]
+///     pub port: u16,
+///     /// The path to request
+///     #[tui(text)]
+///     pub path: String,
+/// }
+/// ```
+///
+/// This will generate a struct `ProbeArgs` of what was given to the flags,
+/// with `augment` to add them to a clap command under a prefix and
+/// `from_matches` to read them back, and a struct `ProbeInputs` that holds an
+/// input per field while they are filled in, which is what a command's
+/// `prepare` sees. `ProbeInputs::new` builds those from what clap parsed, and
+/// the struct's `TuiStruct` impl is its row on the form, the prompts of that row
+/// and the ones under it, and how the inputs become the struct. The derive of
+/// the command names the two by adding to the name of the field's type, so
+/// they have to be in scope wherever the struct is. For each `struct` field it
+/// also generates the `clap::Args` that carries the prefix, named after the
+/// field (`StartupProbeFlags`).
+#[proc_macro_derive(TuiStruct, attributes(tui))]
+pub fn tui_struct(input: TokenStream) -> TokenStream {
+	tui::tui_struct(input)
 }
 
 /// A derive macro that makes it easy to implement `HasHeader` for every single

@@ -10,7 +10,7 @@ Features usually land without touching the CLI. That is exactly what you're here
 ## What you own
 
 - `cli/src/commands/`, except `apply/` (that's the iaac agent's).
-- The command framework: `cli/src/command.rs`, `cli/src/context/`, `cli/src/tui/` and the derive in `macros/src/command.rs`.
+- The command framework: `cli/src/command.rs`, `cli/src/context/`, `cli/src/tui/` and the derives in `macros/src/tui/`.
 - `cli/src/utils/`: the shared API client and state storage.
 - `cli/tests/`, except `apply/`: wiremock tests that assert on the exact requests a command sends.
 - `CLI_TODO.md`: the backlog (see below).

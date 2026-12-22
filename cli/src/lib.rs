@@ -18,7 +18,7 @@ pub mod utils;
 
 /// A prelude that re-exports commonly used items.
 pub mod prelude {
-	pub use macros::{Command, TuiGroup};
+	pub use macros::{Command, TuiGroup, TuiStruct};
 	pub use models::prelude::*;
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 

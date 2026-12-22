@@ -22,6 +22,8 @@ mod secret;
 mod select;
 /// A line of text
 mod text;
+/// A value that is a few inputs taken together
+mod tui_struct;
 
 pub use self::{
 	file::*,
@@ -36,4 +38,5 @@ pub use self::{
 	secret::*,
 	select::*,
 	text::*,
+	tui_struct::*,
 };

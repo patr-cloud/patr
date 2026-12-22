@@ -122,7 +122,7 @@ impl<T> Input<T> {
 #[derive(Debug, Clone)]
 pub struct Row {
 	/// The input's flag as it's written on the command line
-	pub flag: &'static str,
+	pub flag: String,
 	/// What the input is for. A row without one is shown as its value alone.
 	pub description: &'static str,
 	/// What the input's value is shown as, if it has one
@@ -225,7 +225,7 @@ where
 				flags: missing
 					.into_iter()
 					.map(|(_, _, row)| MissingFlag {
-						flag: row.flag.to_string(),
+						flag: row.flag,
 						description: row.description.to_string(),
 					})
 					.collect(),

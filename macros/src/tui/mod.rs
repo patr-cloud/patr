@@ -1,21 +1,16 @@
-use proc_macro::TokenStream;
+use convert_case::{Case, Casing};
 use proc_macro2::TokenStream as TokenStream2;
-use quote::{ToTokens, format_ident, quote};
+use quote::{format_ident, quote};
 use syn::{
 	Attribute,
-	Data,
-	DataStruct,
-	DeriveInput,
 	Error,
 	Expr,
 	ExprLit,
 	ExprPath,
 	Field,
-	Fields,
 	GenericArgument,
 	Ident,
 	Lit,
-	LitBool,
 	LitChar,
 	LitStr,
 	Meta,
@@ -25,13 +20,25 @@ use syn::{
 	Token,
 	Type,
 	parse::{Parse, ParseStream},
-	parse_macro_input,
 	punctuated::Punctuated,
 	spanned::Spanned,
 };
 
+/// A derive macro that turns a struct into a command of the CLI.
+mod command;
+/// A derive macro that turns an enum into a group of inputs of the CLI.
+mod tui_group;
+/// A derive macro that turns a struct into a struct of inputs of the CLI.
+mod tui_struct;
+
+pub use self::{
+	command::parse as command,
+	tui_group::parse as tui_group,
+	tui_struct::parse as tui_struct,
+};
+
 /// The kind of input a field is
-pub(super) enum Kind {
+enum Kind {
 	/// A line of text
 	Text,
 	/// A number
@@ -48,14 +55,18 @@ pub(super) enum Kind {
 	Search(Path),
 	/// Keys with a value each, given one entry at a time
 	Map,
+	/// Keys with a path each, given one entry at a time
+	FileMap,
 	/// Any number of items, given one or several at a time
 	List(Element),
 	/// One of the variants of a `Group`, with the inputs of that variant
 	Group,
+	/// The fields of a `Struct`, each a flag prefixed with the field's name
+	Struct,
 }
 
 /// The kind of input each item of a list is
-pub(super) enum Element {
+enum Element {
 	/// A line of text
 	Text,
 	/// The ID of a `Searchable`, given by name or ID or picked from a list
@@ -63,25 +74,27 @@ pub(super) enum Element {
 }
 
 /// The code generated for one field
-pub(super) struct Input {
+struct Input {
 	/// The fields it adds to the args struct
-	pub(super) args: TokenStream2,
+	args: TokenStream2,
 	/// The names of those fields
-	pub(super) arg_names: Vec<Ident>,
+	arg_names: Vec<Ident>,
+	/// The items it adds beside the args struct
+	items: Option<TokenStream2>,
 	/// The field it adds to the inputs struct
-	pub(super) field: TokenStream2,
+	field: TokenStream2,
 	/// Turns what was parsed into the input of the field
-	pub(super) given: TokenStream2,
+	given: TokenStream2,
 	/// Its row on the form, if it has one
-	pub(super) row: Option<TokenStream2>,
+	row: Option<TokenStream2>,
 	/// Opens the prompt of its row, and says whether it was answered
-	pub(super) edit: Option<TokenStream2>,
+	edit: Option<TokenStream2>,
 	/// Takes the value of the field out of its input
-	pub(super) finish: TokenStream2,
+	finish: TokenStream2,
 	/// The field whose value scopes the lookup of this one
 	scope: Option<Ident>,
 	/// Whether its value is never shown
-	pub(super) secret: bool,
+	secret: bool,
 }
 
 impl Parse for Input {
@@ -152,6 +165,7 @@ impl Parse for Input {
 		let secret = matches!(kind, Kind::Secret);
 		let select = matches!(kind, Kind::Select);
 		let file = matches!(kind, Kind::File);
+		let file_map = matches!(kind, Kind::FileMap);
 
 		let (args, arg_names, given, edit) = match kind {
 			Kind::Text => (
@@ -360,8 +374,30 @@ impl Parse for Input {
 					Some(quote!(crate::tui::flag(#description, &mut inputs.#ident)?)),
 				)
 			}
-			Kind::Map => {
+			Kind::Map | Kind::FileMap => {
 				let separator = separator.map_or('=', |separator| separator.value());
+				let (row, edit) = if file_map {
+					(
+						quote! {
+							crate::tui::file_map_row(
+								#flag,
+								#description,
+								&inputs.#ident,
+								#separator,
+							)
+						},
+						quote!(crate::tui::file_map(#description, &mut inputs.#ident, child)?),
+					)
+				} else {
+					(
+						quote! {
+							crate::tui::map_row(#flag, #description, &inputs.#ident, #separator)
+						},
+						quote! {
+							crate::tui::map(#description, &mut inputs.#ident, #separator, child)?
+						},
+					)
+				};
 
 				return Ok(Input {
 					args: quote! {
@@ -370,6 +406,7 @@ impl Parse for Input {
 						pub #ident: Vec<String>,
 					},
 					arg_names: vec![ident.clone()],
+					items: None,
 					field: quote! {
 						#(#docs)*
 						pub #ident: crate::tui::Input<#ty>,
@@ -380,12 +417,8 @@ impl Parse for Input {
 								.map_err(|error| error.for_flag(#flag))?,
 						);
 					},
-					row: Some(quote! {
-						crate::tui::map_row(#flag, #description, &inputs.#ident, #separator)
-					}),
-					edit: Some(quote! {
-						crate::tui::map(#description, &mut inputs.#ident, #separator, child)?
-					}),
+					row: Some(row),
+					edit: Some(edit),
 					finish: quote!(__inputs.#ident.into_value().unwrap_or_default()),
 					scope: None,
 					secret: false,
@@ -401,6 +434,7 @@ impl Parse for Input {
 						pub #ident: Vec<String>,
 					},
 					arg_names: vec![ident.clone()],
+					items: None,
 					field: quote! {
 						#(#docs)*
 						pub #ident: crate::tui::Input<#inner>,
@@ -433,6 +467,7 @@ impl Parse for Input {
 						pub #ident: Vec<String>,
 					},
 					arg_names: vec![ident.clone()],
+					items: None,
 					field: quote! {
 						#(#docs)*
 						pub #ident: crate::tui::Input<
@@ -501,6 +536,7 @@ impl Parse for Input {
 						pub #flags: #group_args,
 					},
 					arg_names: vec![ident.clone(), flags.clone()],
+					items: None,
 					field: quote! {
 						#(#docs)*
 						pub #ident: #group_inputs,
@@ -541,6 +577,114 @@ impl Parse for Input {
 								__inputs.#ident,
 								#flag,
 								#description,
+							)?
+						}
+					},
+					scope: None,
+					secret: false,
+				});
+			}
+			Kind::Struct => {
+				let required = option_inner(ty).is_none();
+				let named = |_| Error::new(inner.span(), "a `struct` is named by its path");
+				let struct_args = group_type(inner, "Args").map_err(named)?;
+				let struct_inputs = group_type(inner, "Inputs").map_err(named)?;
+				let flags = format_ident!("{}Flags", name.to_case(Case::Pascal));
+				let flags_doc = format!(" The flags of `{name}`, which all start with `--{long}-`");
+
+				return Ok(Input {
+					args: quote! {
+						#(#docs)*
+						#[command(flatten)]
+						pub #ident: #flags,
+					},
+					arg_names: vec![ident.clone()],
+					items: Some(quote! {
+						#[doc = #flags_doc]
+						#[derive(Debug, Clone)]
+						pub struct #flags(pub #struct_args);
+
+						impl ::clap::FromArgMatches for #flags {
+							fn from_arg_matches(
+								matches: &::clap::ArgMatches,
+							) -> ::core::result::Result<Self, ::clap::Error> {
+								<Self as ::clap::FromArgMatches>::from_arg_matches_mut(
+									&mut matches.clone(),
+								)
+							}
+
+							fn from_arg_matches_mut(
+								matches: &mut ::clap::ArgMatches,
+							) -> ::core::result::Result<Self, ::clap::Error> {
+								::core::result::Result::Ok(Self(#struct_args::from_matches(
+									matches,
+									#long,
+								)))
+							}
+
+							fn update_from_arg_matches(
+								&mut self,
+								matches: &::clap::ArgMatches,
+							) -> ::core::result::Result<(), ::clap::Error> {
+								*self = <Self as ::clap::FromArgMatches>::from_arg_matches(matches)?;
+
+								::core::result::Result::Ok(())
+							}
+						}
+
+						impl ::clap::Args for #flags {
+							fn augment_args(cmd: ::clap::Command) -> ::clap::Command {
+								#struct_args::augment(cmd, #long, #description)
+							}
+
+							fn augment_args_for_update(cmd: ::clap::Command) -> ::clap::Command {
+								#struct_args::augment(cmd, #long, #description)
+							}
+						}
+					}),
+					field: quote! {
+						#(#docs)*
+						pub #ident: #struct_inputs,
+					},
+					given: quote! {
+						let #ident = #struct_inputs::new(&__ctx, #flag, #ident.0).await?;
+					},
+					row: Some(quote! {
+						<#inner as crate::tui::TuiStruct>::row(
+							&inputs.#ident,
+							#flag,
+							#description,
+							#required,
+						)
+					}),
+					edit: Some(quote! {
+						<#inner as crate::tui::TuiStruct>::edit(
+							&mut inputs.#ident,
+							ctx,
+							#description,
+							#required,
+							child,
+							back,
+						)
+						.await?
+					}),
+					finish: if required {
+						quote! {
+							crate::tui::Input::new(<#inner as crate::tui::TuiStruct>::finish(
+								__inputs.#ident,
+								#flag,
+								#description,
+								true,
+							)?)
+							.require(#flag, #description)?
+						}
+					} else {
+						quote! {
+							<#inner as crate::tui::TuiStruct>::finish(
+								__inputs.#ident,
+								#flag,
+								#description,
+								false,
 							)?
 						}
 					},
@@ -590,7 +734,7 @@ impl Parse for Input {
 
 			quote! {
 				crate::tui::Row {
-					flag: #flag,
+					flag: #flag.to_string(),
 					description: #description,
 					value: #value,
 					required: #required,
@@ -611,6 +755,7 @@ impl Parse for Input {
 		Ok(Input {
 			args,
 			arg_names,
+			items: None,
 			field: quote! {
 				#(#docs)*
 				pub #ident: crate::tui::Input<#inner>,
@@ -634,19 +779,19 @@ impl Parse for Input {
 }
 
 /// What `#[tui(…)]` says about a field
-pub(super) struct Tui {
+struct Tui {
 	/// The kind of input the field is
-	pub(super) kind: Kind,
+	kind: Kind,
 	/// Whether the input is given by position instead of by flag
-	pub(super) positional: bool,
+	positional: bool,
 	/// The short version of the flag
 	short: Option<LitChar>,
 	/// Other names the flag goes by
 	aliases: Vec<LitStr>,
 	/// The field whose value scopes the lookup of a `search`
-	pub(super) scope: Option<Ident>,
+	scope: Option<Ident>,
 	/// The environment variable the input is also read from
-	pub(super) env: Option<LitStr>,
+	env: Option<LitStr>,
 	/// The value the input starts with
 	default: Option<Expr>,
 	/// The function that refuses values of a `number`
@@ -670,11 +815,22 @@ impl Parse for Tui {
 		let mut validate = None;
 		let mut separator = None;
 
-		for meta in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
+		let metas = Punctuated::<Meta, Token![,]>::parse_terminated_with(input, |input| {
+			if input.peek(Token![struct]) {
+				return input
+					.parse::<Token![struct]>()
+					.map(|token| Meta::Path(Ident::new("struct", token.span).into()));
+			}
+
+			input.parse::<Meta>()
+		})?;
+
+		for meta in metas {
 			match meta {
 				Meta::Path(path)
 					if [
 						"text", "number", "secret", "flag", "select", "file", "map", "group",
+						"struct",
 					]
 					.iter()
 					.any(|name| path.is_ident(name)) =>
@@ -698,8 +854,10 @@ impl Parse for Tui {
 							Kind::File
 						} else if path.is_ident("map") {
 							Kind::Map
-						} else {
+						} else if path.is_ident("group") {
 							Kind::Group
+						} else {
+							Kind::Struct
 						},
 					);
 				}
@@ -743,6 +901,18 @@ impl Parse for Tui {
 							));
 						}
 					}));
+				}
+				Meta::List(list) if list.path.is_ident("map") => {
+					if kind.is_some() {
+						return Err(Error::new(list.path.span(), "expected a single kind"));
+					}
+
+					kind = Some(match list.parse_args::<Meta>()? {
+						Meta::Path(value) if value.is_ident("file") => Kind::FileMap,
+						value => {
+							return Err(Error::new(value.span(), "`map` supports `file` values"));
+						}
+					});
 				}
 				Meta::Path(path) if path.is_ident("positional") => {
 					positional = Some(path.span());
@@ -828,7 +998,7 @@ impl Parse for Tui {
 			return Err(Error::new(
 				span,
 				"expected a kind: `text`, `number`, `secret`, `flag`, `select`, `file`, `search = \
-				 <type>`, `map`, `list(<kind>)` or `group`",
+				 <type>`, `map`, `list(<kind>)`, `group` or `struct`",
 			));
 		};
 
@@ -859,6 +1029,36 @@ impl Parse for Tui {
 			}
 		}
 
+		if let Kind::Struct = kind {
+			if let Some(span) = positional {
+				return Err(Error::new(span, "a `struct` can't be positional"));
+			}
+			if let Some(default) = &default {
+				return Err(Error::new(
+					default.span(),
+					"a `struct` can't have a `default`",
+				));
+			}
+			if let Some(short) = &short {
+				return Err(Error::new(
+					short.span(),
+					"a `struct` has no flag of its own to give a `short` to",
+				));
+			}
+			if let Some(alias) = aliases.first() {
+				return Err(Error::new(
+					alias.span(),
+					"a `struct` has no flag of its own to give an `alias` to",
+				));
+			}
+			if let Some(env) = &env {
+				return Err(Error::new(
+					env.span(),
+					"a `struct` has no flag of its own to read an `env` from",
+				));
+			}
+		}
+
 		if let Some(scope) = &scope &&
 			!matches!(kind, Kind::Search(_))
 		{
@@ -878,7 +1078,7 @@ impl Parse for Tui {
 		}
 
 		if let Some(separator) = &separator &&
-			!matches!(kind, Kind::Map)
+			!matches!(kind, Kind::Map | Kind::FileMap)
 		{
 			return Err(Error::new(
 				separator.span(),
@@ -915,278 +1115,12 @@ impl Parse for Tui {
 	}
 }
 
-/// Provides a derive macro for the `Command` trait.
-pub fn parse(input: TokenStream) -> TokenStream {
-	let input = parse_macro_input!(input as DeriveInput);
-
-	expand(input)
-		.unwrap_or_else(Error::into_compile_error)
-		.into()
-}
-
-/// Generates the args struct of a command, and how it is run
-fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
-	let DeriveInput {
-		attrs,
-		vis,
-		ident,
-		data,
-		..
-	} = input;
-
-	let Data::Struct(DataStruct {
-		fields: Fields::Named(fields),
-		..
-	}) = data
-	else {
-		return Err(Error::new(
-			ident.span(),
-			"expected a struct with named fields",
-		));
-	};
-
-	let mut submit = None;
-	let mut validate = None;
-	let mut form = true;
-	for attr in attrs.iter().filter(|attr| attr.path().is_ident("command")) {
-		attr.parse_nested_meta(|meta| {
-			if meta.path.is_ident("submit") {
-				submit = Some(meta.value()?.parse::<LitStr>()?.value());
-				return Ok(());
-			}
-			if meta.path.is_ident("validate") {
-				validate = Some(meta.value()?.parse::<Path>()?);
-				return Ok(());
-			}
-			if meta.path.is_ident("form") {
-				form = meta.value()?.parse::<LitBool>()?.value();
-				return Ok(());
-			}
-
-			Err(meta.error("unknown `command` attribute"))
-		})?;
-	}
-	let submit = submit.unwrap_or_else(|| "Submit".to_string());
-	let title = description(&attrs);
-
-	let context = quote!(<#ident as crate::command::Command>::Context);
-
-	let inputs = fields
-		.named
-		.iter()
-		.map(|field| syn::parse2::<Input>(field.to_token_stream()))
-		.collect::<Result<Vec<_>, _>>()?;
-
-	for (index, input) in inputs.iter().enumerate() {
-		let Some(scope) = &input.scope else {
-			continue;
-		};
-
-		let Some((position, field)) = fields
-			.named
-			.iter()
-			.enumerate()
-			.find(|(_, field)| field.ident.as_ref() == Some(scope))
-		else {
-			return Err(Error::new(
-				scope.span(),
-				format!("no field is named `{scope}`"),
-			));
-		};
-
-		if position >= index {
-			return Err(Error::new(
-				scope.span(),
-				"a `scope` has to be declared before the field it scopes",
-			));
-		}
-
-		if option_inner(&field.ty).is_some() {
-			return Err(Error::new(scope.span(), "a `scope` can't be optional"));
-		}
-	}
-
-	let edits = fields
-		.named
-		.iter()
-		.zip(&inputs)
-		.filter_map(|(field, input)| Some((field, input.edit.as_ref()?)))
-		.enumerate()
-		.map(|(index, (field, edit))| {
-			let scoped = fields
-				.named
-				.iter()
-				.zip(&inputs)
-				.filter(|(_, input)| input.scope.is_some() && input.scope == field.ident)
-				.map(|(field, _)| &field.ident)
-				.collect::<Vec<_>>();
-
-			if scoped.is_empty() {
-				return quote! {
-					#index => {
-						#edit;
-					}
-				};
-			}
-
-			quote! {
-				#index => {
-					if #edit {
-						#(inputs.#scoped.clear();)*
-					}
-				}
-			}
-		})
-		.collect::<Vec<_>>();
-
-	let args_ident = format_ident!("{ident}Args");
-	let args_doc = format!(" The flags of [`{ident}`]");
-	let inputs_ident = format_ident!("{ident}Inputs");
-	let inputs_doc = format!(" The inputs of [`{ident}`] while they are being filled in");
-	let arg_fields = inputs.iter().map(|input| &input.args);
-	let arg_names = inputs.iter().flat_map(|input| &input.arg_names);
-	let input_fields = inputs.iter().map(|input| &input.field);
-	let givens = inputs.iter().map(|input| &input.given);
-	let rows = inputs.iter().filter_map(|input| input.row.as_ref());
-	let finishes = inputs.iter().map(|input| &input.finish);
-	let validate = validate.iter();
-	let field_names = fields
-		.named
-		.iter()
-		.map(|field| &field.ident)
-		.collect::<Vec<_>>();
-
-	let (interactive_arg, interactive_name, interactive, command) = if form {
-		(
-			Some(quote! {
-				#[doc = " Open the form to set the inputs, even when they are all provided"]
-				#[arg(long = "interactive")]
-				pub interactive: bool,
-			}),
-			Some(quote!(interactive,)),
-			quote!(interactive),
-			quote!(crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?),
-		)
-	} else {
-		(
-			None,
-			None,
-			quote!(false),
-			quote!(<#ident as crate::tui::Form>::finish(__inputs)?),
-		)
-	};
-
-	let debug_interactive = form.then(|| quote!(.field("interactive", &self.interactive)));
-	let (derives, debug) = args_debug(
-		&args_ident,
-		inputs
-			.iter()
-			.flat_map(|input| input.arg_names.iter().map(move |name| (name, input.secret))),
-		quote! {
-			#debug_interactive
-			.field("context_flags", &self.context_flags)
-		},
-	);
-
-	Ok(quote! {
-		#[doc = #args_doc]
-		#[derive(#derives)]
-		#vis struct #args_ident {
-			#(#arg_fields)*
-			#interactive_arg
-			#[doc = " The flags of the command's context"]
-			#[command(flatten)]
-			pub context_flags: <#context as crate::context::Context>::Flags,
-		}
-
-		#debug
-
-		#[doc = #inputs_doc]
-		#[derive(Clone)]
-		#vis struct #inputs_ident {
-			#(#input_fields)*
-		}
-
-		impl crate::tui::Form for #ident {
-			type Inputs = #inputs_ident;
-
-			const TITLE: &'static str = #title;
-			const SUBMIT: &'static str = #submit;
-
-			#[allow(unused_variables)]
-			fn rows(inputs: &Self::Inputs) -> ::std::vec::Vec<crate::tui::Row> {
-				::std::vec![#(#rows,)*]
-			}
-
-			#[allow(unused_variables)]
-			async fn edit(
-				inputs: &mut Self::Inputs,
-				ctx: &#context,
-				index: usize,
-				child: ::core::option::Option<usize>,
-				back: bool,
-			) -> ::core::result::Result<(), crate::error::AppError> {
-				match index {
-					#(#edits)*
-					_ => {}
-				}
-
-				::core::result::Result::Ok(())
-			}
-
-			fn finish(
-				__inputs: Self::Inputs,
-			) -> ::core::result::Result<Self, crate::error::AppError> {
-				let __command = Self { #(#field_names: #finishes,)* };
-
-				#(#validate(&__command)?;)*
-
-				::core::result::Result::Ok(__command)
-			}
-		}
-
-		impl #args_ident {
-			/// Runs the command with these flags
-			pub async fn run(
-				self,
-				global_args: crate::commands::GlobalArgs,
-				state: crate::utils::AppState,
-			) -> ::core::result::Result<
-				crate::command::Output<::serde_json::Value>,
-				crate::error::AppError,
-			> {
-				let Self { #(#arg_names,)* #interactive_name context_flags } = self;
-
-				<<#ident as crate::command::Command>::Output as crate::command::CommandResult>::supports(
-					global_args.output,
-				)?;
-
-				let __ctx = <#context as crate::context::Context>::build(
-					context_flags,
-					crate::context::LocalContext::new(state, global_args.output, #interactive)?,
-				)
-				.await?;
-
-				#(#givens)*
-				let mut __inputs = #inputs_ident { #(#field_names,)* };
-
-				<#ident as crate::command::Command>::prepare(&mut __inputs, &__ctx).await?;
-
-				let __command = #command;
-
-				let __output = crate::command::Command::execute(__command, &__ctx).await?;
-
-				::core::result::Result::Ok(crate::command::CommandResult::into_untyped(__output))
-			}
-		}
-	})
-}
-
-/// What an args struct derives, and the `Debug` it is given in place of the
-/// derived one when any of its fields holds a secret, which shows those as
-/// `***`. `fields` are the fields the inputs add to it, each with whether it
-/// holds a secret, and `rest` adds the fields that never do.
-pub(super) fn args_debug<'a>(
+/// What an args struct derives besides what clap parses it with, and the
+/// `Debug` it is given in place of the derived one when any of its fields
+/// holds a secret, which shows those as `***`. `fields` are the fields the
+/// inputs add to it, each with whether it holds a secret, and `rest` adds the
+/// fields that never do.
+fn args_debug<'a>(
 	args_ident: &Ident,
 	fields: impl Iterator<Item = (&'a Ident, bool)>,
 	rest: TokenStream2,
@@ -1194,7 +1128,7 @@ pub(super) fn args_debug<'a>(
 	let fields = fields.collect::<Vec<_>>();
 
 	if !fields.iter().any(|(_, secret)| *secret) {
-		return (quote!(Debug, Clone, ::clap::Args), None);
+		return (quote!(Debug, Clone), None);
 	}
 
 	let args_name = args_ident.to_string();
@@ -1209,7 +1143,7 @@ pub(super) fn args_debug<'a>(
 	});
 
 	(
-		quote!(Clone, ::clap::Args),
+		quote!(Clone),
 		Some(quote! {
 			impl ::core::fmt::Debug for #args_ident {
 				fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -1224,7 +1158,7 @@ pub(super) fn args_debug<'a>(
 }
 
 /// The first paragraph of a doc comment, on one line
-pub(super) fn description(attrs: &[Attribute]) -> String {
+fn description(attrs: &[Attribute]) -> String {
 	attrs
 		.iter()
 		.filter(|attr| attr.path().is_ident("doc"))

@@ -1,5 +1,6 @@
 //! Tests for the `patr deployment` commands.
 
+pub mod create;
 pub mod list;
 pub mod start;
 pub mod stop;

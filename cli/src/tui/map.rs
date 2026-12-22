@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Display, str::FromStr};
+use std::{collections::BTreeMap, fmt::Display, path::PathBuf, str::FromStr};
 
 use inquire::{Confirm, Text, validator::Validation};
 
@@ -62,10 +62,38 @@ where
 		.map(Some)
 }
 
-/// Builds the row of a map on the form. It says how many entries the map has,
-/// and its entries are nested under it in the order the map holds them,
-/// written as they are on the command line, with a row after them that adds
-/// one.
+/// Builds the row of a map on the form from what its entries are shown as. It
+/// says how many entries the map has, and its entries are nested under it in
+/// the order the map holds them, with a row after them that adds one.
+fn row(
+	flag: &'static str,
+	description: &'static str,
+	entries: impl Iterator<Item = String>,
+) -> Row {
+	let children = entries
+		.chain([ADD.to_string()])
+		.map(|label| Row {
+			flag: flag.to_string(),
+			description: "",
+			value: Some(label),
+			required: false,
+			needs: None,
+			children: Vec::new(),
+		})
+		.collect::<Vec<_>>();
+
+	Row {
+		flag: flag.to_string(),
+		description,
+		value: (children.len() > 1).then(|| format!("{} set", children.len() - 1)),
+		required: false,
+		needs: None,
+		children,
+	}
+}
+
+/// Builds the row of a map on the form, with its entries nested under it,
+/// written as they are on the command line.
 ///
 /// `#[derive(Command)]` calls it each time the form is drawn.
 pub fn map_row<K, V>(
@@ -78,30 +106,39 @@ where
 	K: Display,
 	V: Display,
 {
-	let children = input
-		.get()
-		.into_iter()
-		.flatten()
-		.map(|(key, value)| format!("{key}{separator}{value}"))
-		.chain([ADD.to_string()])
-		.map(|label| Row {
-			flag,
-			description: "",
-			value: Some(label),
-			required: false,
-			needs: None,
-			children: Vec::new(),
-		})
-		.collect::<Vec<_>>();
-
-	Row {
+	row(
 		flag,
 		description,
-		value: (children.len() > 1).then(|| format!("{} set", children.len() - 1)),
-		required: false,
-		needs: None,
-		children,
-	}
+		input
+			.get()
+			.into_iter()
+			.flatten()
+			.map(|(key, value)| format!("{key}{separator}{value}")),
+	)
+}
+
+/// Builds the row of a map of paths on the form, with its entries nested
+/// under it, written as they are on the command line.
+///
+/// `#[derive(Command)]` calls it each time the form is drawn.
+pub fn file_map_row<K>(
+	flag: &'static str,
+	description: &'static str,
+	input: &Input<BTreeMap<K, PathBuf>>,
+	separator: char,
+) -> Row
+where
+	K: Display,
+{
+	row(
+		flag,
+		description,
+		input
+			.get()
+			.into_iter()
+			.flatten()
+			.map(|(key, path)| format!("{key}{separator}{}", path.display())),
+	)
 }
 
 /// Asks for a change to a map, and says whether it changed.
@@ -152,6 +189,71 @@ where
 
 		let (key, value) = parse_entry(&given, separator)?;
 		entries.insert(key, value);
+	}
+
+	input.set(entries);
+
+	Ok(true)
+}
+
+/// Asks for a change to a map of paths, and says whether it changed.
+///
+/// `#[derive(Command)]` calls it when one of the map's rows is picked on the
+/// form. `child` is the row nested under the map's own that was picked, if it
+/// was one of those, counted as [`file_map_row`] lists them. The row of an
+/// entry asks whether to remove that entry. The map's own row and the row that
+/// adds one both ask for a key and then for its path, as a `file` is asked
+/// for, which replaces any entry with that key.
+pub fn file_map<K>(
+	description: &str,
+	input: &mut Input<BTreeMap<K, PathBuf>>,
+	child: Option<usize>,
+) -> Result<bool, AppError>
+where
+	K: Clone + Display + FromStr + Ord,
+	K::Err: Display,
+{
+	let mut entries = input.get().cloned().unwrap_or_default();
+
+	if let Some(key) = child.and_then(|child| entries.keys().nth(child).cloned()) {
+		if Confirm::new(&format!("Remove `{key}`?"))
+			.with_default(false)
+			.prompt_skippable()? !=
+			Some(true)
+		{
+			return Ok(false);
+		}
+
+		entries.remove(&key);
+	} else {
+		let Some(given) = Text::new(description)
+			.with_help_message("Enter the key. You'll pick its file next")
+			.with_validator(|given: &str| {
+				Ok(match given.parse::<K>() {
+					Ok(_) if !given.is_empty() => Validation::Valid,
+					Ok(_) => Validation::Invalid("Enter a key".into()),
+					Err(error) => Validation::Invalid(error.to_string().into()),
+				})
+			})
+			.prompt_skippable()?
+		else {
+			return Ok(false);
+		};
+
+		let key = given
+			.parse::<K>()
+			.map_err(|error| AppError::InvalidInput(format!("`{given}`: {error}")))?;
+		let mut path = Input::new(entries.get(&key).cloned());
+
+		if !super::file(&format!("{description}: {key}"), &mut path)? {
+			return Ok(false);
+		}
+
+		let Some(path) = path.into_value() else {
+			return Ok(false);
+		};
+
+		entries.insert(key, path);
 	}
 
 	input.set(entries);

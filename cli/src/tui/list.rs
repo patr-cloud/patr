@@ -79,7 +79,7 @@ fn row<'a>(
 		.copied()
 		.chain([ADD])
 		.map(|label| Row {
-			flag,
+			flag: flag.to_string(),
 			description: "",
 			value: Some(label.to_string()),
 			required: false,
@@ -89,7 +89,7 @@ fn row<'a>(
 		.collect::<Vec<_>>();
 
 	Row {
-		flag,
+		flag: flag.to_string(),
 		description,
 		value: (!labels.is_empty()).then(|| labels.join(", ")),
 		required,

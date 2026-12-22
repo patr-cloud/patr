@@ -21,7 +21,7 @@ use syn::{
 	spanned::Spanned,
 };
 
-use crate::command::{Input, Kind, Tui, args_debug, description};
+use super::{Input, Kind, Tui, args_debug, description};
 
 /// A field of a group, which is one flag however many variants declare it
 struct Member {
@@ -134,10 +134,13 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				..
 			} = attr.parse_args::<Tui>()?;
 
-			if matches!(kind, Kind::Map | Kind::List(_) | Kind::Group) {
+			if matches!(
+				kind,
+				Kind::Map | Kind::FileMap | Kind::List(_) | Kind::Group | Kind::Struct
+			) {
 				return Err(Error::new(
 					attr.span(),
-					"a variant of a group can't hold a `map`, a `list` or a `group`",
+					"a variant of a group can't hold a `map`, a `list`, a `group` or a `struct`",
 				));
 			}
 			if positional {
@@ -329,7 +332,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		}
 
 		#[doc = #args_doc]
-		#[derive(#derives)]
+		#[derive(#derives, ::clap::Args)]
 		#vis struct #args_ident {
 			#(#arg_fields,)*
 		}
@@ -385,7 +388,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				required: bool,
 			) -> crate::tui::Row {
 				crate::tui::Row {
-					flag,
+					flag: flag.to_string(),
 					description,
 					value: inputs
 						.variant

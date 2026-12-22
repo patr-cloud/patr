@@ -54,7 +54,7 @@ When a plan assigns you IaaC work:
 
 - Do exactly the tasks the plan gives you, in the current checkout. Follow `cli/CLAUDE.md` conventions.
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
-- `apply` is a `Command` like any other. The framework under it (`cli/src/command.rs`, `context/`, `tui/`, `macros/src/command.rs`) is the cli agent's; don't change it, raise it in your report.
+- `apply` is a `Command` like any other. The framework under it (`cli/src/command.rs`, `context/`, `tui/`, `macros/src/tui/`) is the cli agent's; don't change it, raise it in your report.
 - Add or update tests in `cli/tests/apply/` for everything you change, including that a dry run sends no writes.
 - Add or update the reference files in `assets/iaac/` so every resource and variant you touched has one, and keep them valid against the current schema.
 - Verify with `cargo check -p cli`, `cargo clippy -p cli --no-deps` and `just cli::test`. Run `just bindings` if you touched `models`.
