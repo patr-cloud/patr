@@ -259,6 +259,14 @@ const isResourceTypeName = (type: string): type is ResourceTypeName =>
 const getResourceEndpoint = (type: string): string | undefined =>
 	isResourceTypeName(type) ? (RESOURCE_LIST_ENDPOINTS[type] ?? undefined) : undefined;
 
+/**
+ * The URL a managed URL serves, the way the API names it: the `@` sub-domain
+ * is the domain itself, and the path is left out when it is `/`. Without a
+ * path this is just the host.
+ */
+const managedUrlName = (subDomain: string, domainName: string, path: string = "/"): string =>
+	`${subDomain === "@" ? "" : `${subDomain}.`}${domainName}${path === "/" ? "" : path}`;
+
 const convertFileToBase64 = (file: File): Promise<string> => {
 	return new Promise((resolve, reject) => {
 		const reader = new FileReader();
@@ -366,6 +374,7 @@ export {
 	parseCamelCase,
 	parsePermissionName,
 	getResourceEndpoint,
+	managedUrlName,
 	convertFileToBase64,
 	safelyParseJSON,
 	resourceActionMap,

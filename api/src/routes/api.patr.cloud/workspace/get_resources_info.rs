@@ -8,12 +8,14 @@ use crate::prelude::*;
 /// The handler to resolve a batch of resource IDs into their names and resource
 /// types. Resource names are not stored centrally — each resource type keeps
 /// its name in its own table — so this joins the central `resource` table
-/// against every name-bearing type table and coalesces the name.
+/// against every type table and coalesces the name. A managed URL has no name
+/// column, so its name is the URL it serves: its host, followed by its path
+/// unless the path is `/`.
 ///
 /// The response contains one entry per requested ID. IDs that don't resolve to
 /// a live resource in this workspace (deleted, or belonging to another
-/// workspace) come back as `None` entries. A resolved resource whose type has
-/// no name (e.g. a managed URL) comes back with `name: None`.
+/// workspace) come back as `None` entries, and so does a resource whose type
+/// has no table to take a name from.
 pub async fn get_resources_info(
 	AuthenticatedAppRequest {
 		request:
@@ -52,7 +54,18 @@ pub async fn get_resources_info(
 				secret.name::TEXT,
 				workspace_domain.name || '.' || workspace_domain.tld,
 				runner.name,
-				service_account.name
+				service_account.name,
+				workspace.name::TEXT,
+				role.name,
+				CASE managed_url.sub_domain
+					WHEN '@' THEN ''
+					ELSE managed_url.sub_domain || '.'
+				END ||
+				managed_url_domain.name || '.' || managed_url_domain.tld ||
+				CASE managed_url.path
+					WHEN '/' THEN ''
+					ELSE managed_url.path
+				END
 			) AS "name?"
 		FROM
 			resource
@@ -77,6 +90,18 @@ pub async fn get_resources_info(
 		LEFT JOIN
 			service_account
 			ON service_account.id = resource.id
+		LEFT JOIN
+			workspace
+			ON workspace.id = resource.id
+		LEFT JOIN
+			role
+			ON role.id = resource.id
+		LEFT JOIN
+			managed_url
+			ON managed_url.id = resource.id
+		LEFT JOIN
+			workspace_domain AS managed_url_domain
+			ON managed_url_domain.id = managed_url.domain_id
 		WHERE
 			resource.workspace_id = $1 AND
 			resource.id = ANY($2::UUID[]) AND
@@ -90,9 +115,9 @@ pub async fn get_resources_info(
 	.into_iter()
 	.filter_map(|row| {
 		let resource_type = ResourceType::from_str(&row.resource_type).ok()?;
-		Some((row.id, (row.name, resource_type)))
+		Some((row.id, (row.name?, resource_type)))
 	})
-	.collect::<HashMap<Uuid, (Option<String>, ResourceType)>>();
+	.collect::<HashMap<Uuid, (String, ResourceType)>>();
 
 	let resources = resource_ids
 		.into_iter()

@@ -11,6 +11,7 @@ import { createAuthenticatedAction, createFormAction, useGetPermissions } from "
 import { useApiEnvironmentQuery } from "~/hooks/fetch";
 import { DEPLOYMENT_DOMAIN, IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import { managedUrlName } from "~/utils/func";
 import { EventT } from "~/utils/types";
 import DeploymentOption from "./deployment-option";
 import { domainTypeToTitle } from "./utils";
@@ -84,13 +85,11 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 				<tr class="table-row cursor-auto">
 					<td class="flex-4 flex items-center justify-center">
 						<a
-							href={`https://${props.managedUrl.subDomain}.${props.domainInfo.name}${props.managedUrl.path}`}
+							href={`https://${managedUrlName(props.managedUrl.subDomain, props.domainInfo.name)}${props.managedUrl.path}`}
 							target="_blank"
 							rel="noopener noreferrer"
 						>
-							{props.managedUrl.subDomain}.{props.domainInfo.name}
-							{/* The API stores the root as "/", which would read as a trailing slash. */}
-							{props.managedUrl.path === "/" ? "" : props.managedUrl.path}
+							{managedUrlName(props.managedUrl.subDomain, props.domainInfo.name, props.managedUrl.path)}
 						</a>
 					</td>
 					<td class="flex-4 flex items-center justify-center gap-1 min-w-0">
@@ -138,7 +137,11 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 												<div class="bg-black/30 p-2 rounded text-xs text-gray-400 mb-2">
 													<p>Type: CNAME</p>
 													<p>
-														Name: {props.managedUrl.subDomain}.{props.domainInfo.name || ""}
+														Name:&nbsp;
+														{managedUrlName(
+															props.managedUrl.subDomain,
+															props.domainInfo.name
+														)}
 													</p>
 													<p>Value: {ingressHost()}</p>
 												</div>

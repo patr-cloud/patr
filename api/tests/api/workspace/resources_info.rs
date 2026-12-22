@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use models::{
 	ApiSuccessResponseBody,
-	api::workspace::*,
+	api::workspace::{managed_url::*, *},
 	rbac::ResourceType,
 	utils::{BearerToken, Uuid},
 };
@@ -48,7 +48,7 @@ async fn resolves_name_and_type() {
 	assert_eq!(1, response.resources.len());
 	let resolved = response.resources[0].as_ref().expect("runner not resolved");
 	assert_eq!(runner.id, resolved.id);
-	assert_eq!(Some(runner.name), resolved.name);
+	assert_eq!(runner.name, resolved.name);
 	assert_eq!(ResourceType::Runner, resolved.resource_type);
 }
 
@@ -69,7 +69,7 @@ async fn container_repo_resolves() {
 	assert_eq!(1, response.resources.len());
 	let resolved = response.resources[0].as_ref().expect("repo not resolved");
 	assert_eq!(repo.id, resolved.id);
-	assert_eq!(Some(repo.name), resolved.name);
+	assert_eq!(repo.name, resolved.name);
 	assert_eq!(
 		ResourceType::ContainerRegistryRepository,
 		resolved.resource_type
@@ -92,8 +92,123 @@ async fn service_account_resolves() {
 		.as_ref()
 		.expect("service account not resolved");
 	assert_eq!(sa.id, resolved.id);
-	assert_eq!(Some(sa.name), resolved.name);
+	assert_eq!(sa.name, resolved.name);
 	assert_eq!(ResourceType::ServiceAccount, resolved.resource_type);
+}
+
+/// Create a redirect managed URL on the given sub-domain and path, returning
+/// its ID.
+async fn create_managed_url(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	domain_id: Uuid,
+	sub_domain: &str,
+	path: &str,
+) -> Uuid {
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<CreateManagedURLRequest>::builder()
+				.path(CreateManagedURLPath { workspace_id })
+				.headers(CreateManagedURLRequestHeaders {
+					authorization: token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(CreateManagedURLRequest {
+					sub_domain: sub_domain.to_string(),
+					domain_id,
+					path: path.to_string(),
+					url_type: ManagedUrlType::Redirect {
+						url: "https://example.com".to_string(),
+						permanent_redirect: false,
+						http_only: false,
+					},
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<CreateManagedURLResponse>>()
+		.response
+		.id
+		.id
+}
+
+#[tokio::test]
+async fn workspace_and_role_resolve() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let role = setup
+		.create_test_role(&user.access_token, workspace.id)
+		.await;
+
+	let response = resolve(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		[workspace.id, role.id],
+	)
+	.await;
+
+	assert_eq!(2, response.resources.len());
+
+	let resolved_workspace = response
+		.resources
+		.iter()
+		.flatten()
+		.find(|resource| resource.id == workspace.id)
+		.expect("workspace not resolved");
+	assert_eq!(workspace.name, resolved_workspace.name);
+	assert_eq!(ResourceType::Workspace, resolved_workspace.resource_type);
+
+	let resolved_role = response
+		.resources
+		.iter()
+		.flatten()
+		.find(|resource| resource.id == role.id)
+		.expect("role not resolved");
+	assert_eq!(role.name, resolved_role.name);
+	assert_eq!(ResourceType::Role, resolved_role.resource_type);
+}
+
+#[tokio::test]
+async fn managed_url_resolves_to_the_url_it_serves() {
+	// A managed URL has no name column, so its name is its host followed by its
+	// path. The apex sub-domain `@` and the root path `/` are both left out.
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let domain = setup
+		.create_test_domain(&user.access_token, workspace.id)
+		.await;
+	setup.mark_test_domain_verified(domain.id).await;
+
+	for (sub_domain, path, name) in [
+		("app", "/api", format!("app.{}/api", domain.domain)),
+		("www", "/", format!("www.{}", domain.domain)),
+		("@", "/docs", format!("{}/docs", domain.domain)),
+		("@", "/", domain.domain.clone()),
+	] {
+		let managed_url_id = create_managed_url(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			domain.id,
+			sub_domain,
+			path,
+		)
+		.await;
+
+		let response = resolve(&setup, &user.access_token, workspace.id, [managed_url_id]).await;
+
+		assert_eq!(1, response.resources.len());
+		let resolved = response.resources[0]
+			.as_ref()
+			.expect("managed URL not resolved");
+		assert_eq!(managed_url_id, resolved.id);
+		assert_eq!(name, resolved.name);
+		assert_eq!(ResourceType::ManagedURL, resolved.resource_type);
+	}
 }
 
 #[tokio::test]

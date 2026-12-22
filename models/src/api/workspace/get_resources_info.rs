@@ -9,14 +9,14 @@ use crate::{prelude::*, rbac::ResourceType};
 /// correspond to a live resource in this workspace (deleted, or owned by
 /// another workspace) is represented by a `None` entry in the response list
 /// rather than by null fields here, so a `ResourceInfo` always carries a real
-/// `resource_type`. `name` stays optional because some resource types are
-/// genuinely nameless (e.g. a managed URL has no name column).
+/// `name` and `resource_type`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceInfo {
-	/// The human-readable name of the resource. `None` when the resource type
-	/// has no name (e.g. a managed URL).
-	pub name: Option<String>,
+	/// The human-readable name of the resource. A managed URL has no name of
+	/// its own, so its name is the URL it serves: its host, followed by its
+	/// path unless the path is `/` (e.g. `app.example.com/api`).
+	pub name: String,
 	/// The type of the resource.
 	pub resource_type: ResourceType,
 }
