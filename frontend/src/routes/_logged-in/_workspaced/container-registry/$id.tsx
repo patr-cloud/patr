@@ -14,7 +14,7 @@ import {
 	useToast,
 	fadeNextPage,
 } from "~/components";
-import { useAuthState, useIsAllowed } from "~/hooks";
+import { createAsyncAction, useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { useContainerRegistryInfoQuery, useContainerManifestsQuery, useRegistryHost } from "~/hooks/fetch";
 import { containerRegistryKeys } from "~/hooks/query-keys";
@@ -58,13 +58,7 @@ const ContainerRepositoryInfo = () => {
 		}
 	};
 
-	const handleDelete = async (
-		e: MouseEvent & {
-			currentTarget: HTMLButtonElement;
-		}
-	) => {
-		e.preventDefault();
-
+	const { execute: deleteRepository, isLoading: isDeleting } = createAsyncAction(async () => {
 		const auth = authState();
 		const currentWorkspace = workspaceId();
 		const repository = repoInfoQuery.data;
@@ -85,7 +79,7 @@ const ContainerRepositoryInfo = () => {
 		toast("Repository deleted successfully", "success");
 		fadeNextPage();
 		navigate({ to: "/container-registry" });
-	};
+	});
 
 	return (
 		<>
@@ -124,7 +118,11 @@ const ContainerRepositoryInfo = () => {
 										<DeleteModal
 											title="Do You Really Want to Delete This Repository?"
 											resourceName={repoInfo()?.repository.name ?? ""}
-											onClickDelete={handleDelete}
+											isLoading={isDeleting()}
+											onClickDelete={(e) => {
+												e.preventDefault();
+												deleteRepository();
+											}}
 											isOpen={isDeleteModalOpen}
 											setIsOpen={setIsDeleteModalOpen}
 										/>

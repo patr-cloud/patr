@@ -99,7 +99,7 @@ const ToggleSwitch = (rawProps: ToggleSwitchProps) => {
 					class={`
 						${sizeClasses().circle}
 						inline-block rounded-full bg-white shadow-lg
-						transition-[translate] ease-out-quint
+						transition-[translate] ease-out-quint motion-reduce:transition-none
 						${isChecked() ? sizeClasses().translate : ""}
 					`}
 				/>

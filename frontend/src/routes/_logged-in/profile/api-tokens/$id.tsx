@@ -32,7 +32,6 @@ import { useUserInfo } from "~/hooks/state-hooks";
 import { useApiTokenInfoQuery, useWorkspacesQuery } from "~/hooks/fetch";
 import { apiTokenKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
-import { EventT } from "~/utils/types";
 import RegenerateModal from "./-components/regenerate-modal";
 import { RegenerateApiTokenResponse } from "~/bindings/RegenerateApiTokenResponse";
 import ApiTokenModal from "./-components/api-token-modal";
@@ -136,9 +135,7 @@ const ApiTokenInfo = () => {
 		setWorkspaceGrants((prev) => ({ ...prev, [workspaceId]: grants }));
 	};
 
-	const onClickDelete = async (e: EventT<MouseEvent, HTMLButtonElement>) => {
-		e.preventDefault();
-
+	const { execute: deleteToken, isLoading: isDeleting } = createAsyncAction(async () => {
 		const auth = authState();
 
 		if (!auth || auth.type !== "LoggedIn") {
@@ -159,11 +156,9 @@ const ApiTokenInfo = () => {
 		toast("API Token deleted successfully", "success");
 		fadeNextPage();
 		navigate({ to: "/profile/api-tokens" });
-	};
+	});
 
-	const onClickRegenerate = async (e: EventT<MouseEvent, HTMLButtonElement>) => {
-		e.preventDefault();
-
+	const { execute: regenerateToken, isLoading: isRegenerating } = createAsyncAction(async () => {
 		const auth = authState();
 
 		if (!auth || auth.type !== "LoggedIn") {
@@ -188,7 +183,7 @@ const ApiTokenInfo = () => {
 		setNewApiToken(response.data.token);
 		setIsRegenerateModalOpen(false);
 		setIsApiTokenModalOpen(true);
-	};
+	});
 
 	/** The ceiling as currently edited, in wire shape. */
 	const draftPermissions = () =>
@@ -303,14 +298,22 @@ const ApiTokenInfo = () => {
 								<div class="flex gap-2 px-2">
 									<RegenerateModal
 										title="Regenerate API Token"
-										onClickRegenerate={onClickRegenerate}
+										isLoading={isRegenerating()}
+										onClickRegenerate={(e) => {
+											e.preventDefault();
+											regenerateToken();
+										}}
 										resourceName={apiTokenInfo()?.name || ""}
 										isOpen={isRegenerateModalOpen}
 										setIsOpen={setIsRegenerateModalOpen}
 									/>
 									<DeleteModal
 										title="Delete API Token"
-										onClickDelete={onClickDelete}
+										isLoading={isDeleting()}
+										onClickDelete={(e) => {
+											e.preventDefault();
+											deleteToken();
+										}}
 										resourceName={apiTokenInfo()?.name || ""}
 										isOpen={isDeleteModalOpen}
 										setIsOpen={setIsDeleteModalOpen}

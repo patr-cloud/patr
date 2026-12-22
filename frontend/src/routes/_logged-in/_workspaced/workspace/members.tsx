@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createEffect, createMemo, createSignal, For, Show, Suspense } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import {
 	Button,
 	ButtonVariant,
@@ -80,6 +80,9 @@ const ManageWorkspace = () => {
 		() => search().count?.toString()
 	);
 	const invitesQuery = useInvitesQuery();
+	// Not read while they're pending, which would suspend the whole page.
+	const listedMembers = () => (membersQuery.isPending ? undefined : membersQuery.data?.members);
+	const invites = () => (invitesQuery.isPending ? undefined : invitesQuery.data);
 	const canModifyMembers = useIsAllowed("modifyRoles", "edit");
 
 	// An expired invite is still listed for a while so it can be resent, but its
@@ -111,7 +114,7 @@ const ManageWorkspace = () => {
 	const pinnedRows = createMemo<PersonRow[]>(() => {
 		if (!isFirstPage()) return [];
 
-		return (invitesQuery.data ?? []).map((invite): PersonRow => ({
+		return (invites() ?? []).map((invite): PersonRow => ({
 			key: `invite:${invite.id}`,
 			kind: "invite",
 			id: invite.id,
@@ -126,12 +129,12 @@ const ManageWorkspace = () => {
 	});
 
 	/** How many rows sit outside the paginated set, for the range label. */
-	const pinnedCount = createMemo(() => (isFirstPage() ? (invitesQuery.data?.length ?? 0) : 0));
+	const pinnedCount = createMemo(() => (isFirstPage() ? (invites()?.length ?? 0) : 0));
 
 	// Owner, then anyone still pending, then the rest — the list reads top-down
 	// from "runs this workspace" to "hasn't accepted yet" to "already here".
 	const people = createMemo<PersonRow[]>(() => {
-		const listed = membersQuery.data?.members ?? [];
+		const listed = listedMembers() ?? [];
 		return [
 			...listed.filter((member) => member.isOwner).map(toMemberRow),
 			...pinnedRows(),
@@ -193,7 +196,7 @@ const ManageWorkspace = () => {
 	const sentInviteCount = createMemo(() => {
 		const row = selected();
 		if (row?.kind !== "member") return 0;
-		return (invitesQuery.data ?? []).filter((invite) => invite.invitedBy === row.id).length;
+		return (invites() ?? []).filter((invite) => invite.invitedBy === row.id).length;
 	});
 	const [cancelInvites, setCancelInvites] = createSignal(false);
 
@@ -354,7 +357,10 @@ const ManageWorkspace = () => {
 							  scrolls on its own too — a long member list would otherwise be
 							  clipped now that the page doesn't scroll. */}
 							<div class="flex-1 w-full min-h-0 bg-secondary-light rounded-xs overflow-y-auto">
-								<Suspense fallback={<LoadingState label="Loading members..." />}>
+								<Show
+									when={!membersQuery.isLoading && !invitesQuery.isLoading}
+									fallback={<LoadingState label="Loading members..." />}
+								>
 									<Show
 										when={people().length > 0}
 										fallback={
@@ -421,7 +427,7 @@ const ManageWorkspace = () => {
 											</For>
 										</ul>
 									</Show>
-								</Suspense>
+								</Show>
 							</div>
 
 							{/* Wide side: a binding row carries four controls, so it takes

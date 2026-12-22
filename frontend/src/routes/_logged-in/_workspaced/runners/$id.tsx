@@ -11,7 +11,6 @@ import {
 	DeleteModal,
 	ErrorState,
 	HeadTab,
-	LoadingState,
 	Modal,
 	ModalContainer,
 	NoPermissionsPage,

@@ -164,8 +164,9 @@ export const useRolePicker = (boundRoleIds: Accessor<string[]>, workspaceId?: Ac
 	const [search, setSearch] = createSignal("");
 	const rolesQuery = useRolesInfiniteQuery(search, workspaceId);
 
+	// Not read while it's pending, which would suspend the whole page.
 	const options = createMemo(() =>
-		(rolesQuery.data?.pages ?? []).flatMap((page) =>
+		(rolesQuery.isPending ? [] : (rolesQuery.data?.pages ?? [])).flatMap((page) =>
 			page.roles.map((role) => ({ label: role.name, value: role.id }))
 		)
 	);
@@ -190,9 +191,11 @@ export const useRolePicker = (boundRoleIds: Accessor<string[]>, workspaceId?: Ac
 		};
 	});
 
-	/** A role's name, or its id until the name loads. */
+	/** A role's name, or a stand-in until the name loads. */
 	const label = (roleId: string) =>
-		seenNames().get(roleId) ?? unseenRoles.find((query) => query.data?.id === roleId)?.data?.name ?? roleId;
+		seenNames().get(roleId) ??
+		unseenRoles.find((query) => query.data?.id === roleId)?.data?.name ??
+		(rolesQuery.isPending ? "…" : roleId);
 
 	return {
 		options,
