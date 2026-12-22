@@ -2,7 +2,7 @@ import { createFileRoute, linkOptions } from "@tanstack/solid-router";
 import { useNavigate, Link as RouterLink } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { FiLink } from "solid-icons/fi";
-import { createEffect, createMemo, ErrorBoundary, For, Show, Suspense } from "solid-js";
+import { createEffect, ErrorBoundary, For, Show, Suspense } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
 import {
 	ButtonVariant,
@@ -126,7 +126,8 @@ const ListDeploymentsPage = () => {
 		pagination
 	);
 
-	const runnerNameMap = createMemo(() => new Map((runnersQuery.data?.runners || []).map((r) => [r.id, r.name])));
+	// Read by the rows, so that the list waits for the names and not the whole page.
+	const runnerName = (id: string) => runnersQuery.data?.runners.find((runner) => runner.id === id)?.name ?? "Unknown";
 
 	return (
 		<>
@@ -190,12 +191,7 @@ const ListDeploymentsPage = () => {
 									data-stale={deploymentsQuery.isPlaceholderData}
 								>
 									<For each={deploymentsQuery.data?.deployments || []}>
-										{(item) => (
-											<DeploymentCard
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
-											/>
-										)}
+										{(item) => <DeploymentCard item={item} runnerName={runnerName(item.runner)} />}
 									</For>
 								</div>
 								<div class="hidden md:block">
@@ -205,10 +201,7 @@ const ListDeploymentsPage = () => {
 										rows={deploymentsQuery.data?.deployments || []}
 										headings={["Name", "Status", "Runner", "ID"]}
 										renderRow={(item) => (
-											<DeploymentListRow
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
-											/>
+											<DeploymentListRow item={item} runnerName={runnerName(item.runner)} />
 										)}
 									/>
 								</div>

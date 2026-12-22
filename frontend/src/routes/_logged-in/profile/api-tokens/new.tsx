@@ -16,7 +16,7 @@ import {
 	useToast,
 } from "~/components";
 import { httpRequest } from "~/utils/http-request";
-import { useAuthState } from "~/hooks";
+import { createAsyncAction, useAuthState } from "~/hooks";
 import { useUserInfo } from "~/hooks/state-hooks";
 import { useWorkspacesQuery } from "~/hooks/fetch";
 import { CreateApiTokenRequest, CreateApiTokenResponse } from "~/bindings";
@@ -103,8 +103,7 @@ const CreateApiTokens = () => {
 
 	const hasEnabledWorkspaces = () => enabledWorkspaces().size > 0;
 
-	const onSubmit = async (e: Event) => {
-		e.preventDefault();
+	const { execute: createToken, isLoading: isCreating } = createAsyncAction(async () => {
 		const auth = authState();
 		if (!auth || auth.type !== "LoggedIn") {
 			toast("User is not logged in", "error");
@@ -159,6 +158,11 @@ const CreateApiTokens = () => {
 			setOpenCopyModal(true);
 			setApiToken(response.data.token);
 		}
+	});
+
+	const onSubmit = (e: Event) => {
+		e.preventDefault();
+		if (!isCreating()) createToken();
 	};
 
 	return (
@@ -283,7 +287,13 @@ const CreateApiTokens = () => {
 						</div>
 
 						<div class="flex justify-end">
-							<Button type="submit" variant={ButtonVariant.Contained} disabled={!hasEnabledWorkspaces()}>
+							<Button
+								type="submit"
+								variant={ButtonVariant.Contained}
+								loading={isCreating()}
+								loadingContent={() => <span>Creating...</span>}
+								disabled={!hasEnabledWorkspaces()}
+							>
 								Create Token
 							</Button>
 						</div>
