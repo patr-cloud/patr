@@ -55,6 +55,12 @@ import PasswordStrength from "~/components/password-strength";
 import Sidebar from "~/components/sidebar";
 import TopBar from "~/components/top-bar";
 import UnsavedChangesGuard from "~/components/unsaved-changes-guard";
+import CodeEditor, {
+	type CodeEditorCompletions,
+	type CodeEditorError,
+	type CodeEditorHandle,
+	type CodeEditorLineDecoration,
+} from "~/components/code-editor";
 export {
 	Alert,
 	PageContainer,
@@ -115,4 +121,9 @@ export {
 	Sidebar,
 	TopBar,
 	UnsavedChangesGuard,
+	CodeEditor,
+	type CodeEditorCompletions,
+	type CodeEditorError,
+	type CodeEditorHandle,
+	type CodeEditorLineDecoration,
 };
