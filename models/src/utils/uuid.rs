@@ -75,6 +75,13 @@ impl Uuid {
 	pub const fn as_bytes(&self) -> &[u8; 16] {
 		self.0.as_bytes()
 	}
+
+	/// Formats the [`Uuid`] with hyphens. Patr never uses this form itself, so
+	/// it's only for third-party APIs that expect it.
+	#[must_use]
+	pub fn to_hyphenated(&self) -> String {
+		self.0.hyphenated().to_string()
+	}
 }
 
 impl Display for Uuid {
