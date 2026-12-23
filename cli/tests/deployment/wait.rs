@@ -199,7 +199,8 @@ async fn needs_a_deployment_and_a_status_to_wait_for() {
 		matches!(
 			&output,
 			Err(AppError::MissingInput { flags })
-				if matches!(&flags[..], [missing] if missing.flag == "<DEPLOYMENT>")
+				if flags.iter().map(|missing| missing.flag.as_str()).collect::<Vec<_>>() ==
+					["<DEPLOYMENT>", "--for"]
 		),
 		"the wait went ahead without a deployment: {output:?}"
 	);

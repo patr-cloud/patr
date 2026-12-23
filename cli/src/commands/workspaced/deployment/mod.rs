@@ -160,7 +160,6 @@ fn parse_env_file(contents: &str, path: &Path) -> Result<Vec<(String, String)>, 
 				index + 1,
 				path.display()
 			))
-			.for_flag("--env-file")
 		};
 
 		let line = line.trim();
@@ -203,6 +202,16 @@ fn parse_env_file(contents: &str, path: &Path) -> Result<Vec<(String, String)>, 
 	}
 
 	Ok(variables)
+}
+
+/// Reads the variables that a dotenv file holds, as [`parse_env_file`] parses
+/// them
+fn read_env_file(path: &Path) -> Result<Vec<(String, String)>, AppError> {
+	let contents = std::fs::read_to_string(path).map_err(|error| {
+		AppError::InvalidInput(format!("`{}` can't be read: {error}", path.display()))
+	})?;
+
+	parse_env_file(&contents, path)
 }
 
 /// Refuses a scale of no instances

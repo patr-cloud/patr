@@ -5,8 +5,8 @@ use models::api::workspace::{deployment::*, runner::*};
 use super::{
 	check_volume_path,
 	create::{Probe, ProbeArgs, ProbeInputs},
-	parse_env_file,
 	read_config_mount,
+	read_env_file,
 	resolve_env_secret,
 };
 use crate::prelude::*;
@@ -16,7 +16,7 @@ use crate::prelude::*;
 /// Only what is given changes, and the rest of the deployment stays as it
 /// is. Its registry and its image can't change.
 #[derive(Command)]
-#[command(submit = "Update deployment", validate = check)]
+#[command(validate = check, form = false)]
 pub struct UpdateDeployment {
 	/// The deployment to update
 	#[tui(search = Deployment, positional)]
@@ -154,36 +154,30 @@ impl Command for UpdateDeployment {
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
-		if !ctx.interactive &&
-			![
-				inputs.name.is_given(),
-				inputs.tag.is_given(),
-				inputs.runner.is_given(),
-				inputs.min_horizontal_scale.is_given(),
-				inputs.max_horizontal_scale.is_given(),
-				inputs.deploy_on_push.is_given(),
-				inputs.port.is_given(),
-				inputs.env.is_given(),
-				inputs.env_secret.is_given(),
-				inputs.env_file.is_given(),
-				inputs.startup_probe.is_given(),
-				inputs.liveness_probe.is_given(),
-				inputs.config_mount.is_given(),
-				inputs.volume.is_given(),
-			]
-			.contains(&true)
+		if ![
+			inputs.name.is_given(),
+			inputs.tag.is_given(),
+			inputs.runner.is_given(),
+			inputs.min_horizontal_scale.is_given(),
+			inputs.max_horizontal_scale.is_given(),
+			inputs.deploy_on_push.is_given(),
+			inputs.port.is_given(),
+			inputs.env.is_given(),
+			inputs.env_secret.is_given(),
+			inputs.env_file.is_given(),
+			inputs.startup_probe.is_given(),
+			inputs.liveness_probe.is_given(),
+			inputs.config_mount.is_given(),
+			inputs.volume.is_given(),
+		]
+		.contains(&true)
 		{
 			return Err(AppError::InvalidInput(
-				"nothing to update: pass at least one flag, or --interactive to edit it on a form"
-					.to_string(),
+				"nothing to update: pass at least one flag".to_string(),
 			));
 		}
 
-		if !ctx.interactable() {
-			return Ok(());
-		}
-
-		if inputs.deployment.get().is_none() {
+		if ctx.interactable() && inputs.deployment.get().is_none() {
 			crate::tui::search::<Deployment>(
 				ctx,
 				&(),
@@ -193,97 +187,6 @@ impl Command for UpdateDeployment {
 			)
 			.await?;
 		}
-
-		let Some(deployment_id) = inputs.deployment.get().copied() else {
-			return Ok(());
-		};
-
-		let GetDeploymentInfoResponse {
-			deployment,
-			running_details,
-		} = get_deployment(ctx, deployment_id).await?;
-
-		let names = resources_info(
-			ctx,
-			running_details
-				.environment_variables
-				.values()
-				.filter_map(EnvironmentVariableValue::secret_id)
-				.chain([deployment.runner]),
-		)
-		.await?;
-
-		if !inputs.runner.is_given() {
-			match names.get(&deployment.runner) {
-				Some(runner) => inputs
-					.runner
-					.set_labelled(deployment.runner, runner.name.clone()),
-				None => inputs.runner.set(deployment.runner),
-			}
-		}
-
-		inputs.name.fill(deployment.data.name);
-		inputs.tag.fill(deployment.data.image_tag);
-		inputs
-			.min_horizontal_scale
-			.fill(running_details.min_horizontal_scale);
-		inputs
-			.max_horizontal_scale
-			.fill(running_details.max_horizontal_scale);
-		inputs.deploy_on_push.fill(running_details.deploy_on_push);
-		inputs.port.fill(running_details.ports);
-
-		let mut env = BTreeMap::new();
-		let mut env_secret = Vec::new();
-
-		for (key, value) in running_details.environment_variables {
-			if inputs
-				.env_secret
-				.get()
-				.is_some_and(|set| set.contains_key(&key))
-			{
-				continue;
-			}
-
-			match value {
-				EnvironmentVariableValue::String(value) => {
-					env.insert(key, value);
-				}
-				EnvironmentVariableValue::Secret { from_secret } => env_secret.push((
-					key,
-					match names.get(&from_secret) {
-						Some(secret) => format!("from secret `{}`", secret.name),
-						None => format!("from secret ID `{from_secret}`"),
-					},
-				)),
-			}
-		}
-
-		inputs.env.fill(env);
-		inputs.env.fill_current(env_secret);
-
-		if let Some(DeploymentProbe { port, path }) = running_details.startup_probe {
-			inputs.startup_probe.fill(|probe| {
-				probe.port.fill(port);
-				probe.path.fill(path);
-			});
-		}
-		if let Some(DeploymentProbe { port, path }) = running_details.liveness_probe {
-			inputs.liveness_probe.fill(|probe| {
-				probe.port.fill(port);
-				probe.path.fill(path);
-			});
-		}
-
-		inputs.config_mount.fill_current(
-			running_details
-				.config_mounts
-				.into_keys()
-				.map(|path| (path, "current file".to_string())),
-		);
-		inputs
-			.volume
-			.fill(running_details.volumes.into_keys().collect());
 
 		Ok(())
 	}
@@ -382,12 +285,9 @@ impl Command for UpdateDeployment {
 		let mut set = BTreeMap::new();
 
 		if let Some(path) = env_file {
-			let contents = std::fs::read_to_string(&path).map_err(|error| {
-				AppError::InvalidInput(format!("`{}` can't be read: {error}", path.display()))
-					.for_flag("--env-file")
-			})?;
-
-			for (key, value) in parse_env_file(&contents, &path)? {
+			for (key, value) in
+				read_env_file(&path).map_err(|error| error.for_flag("--env-file"))?
+			{
 				if !remove.contains(&key) {
 					set.insert(key, EnvironmentVariableValue::String(value));
 				}

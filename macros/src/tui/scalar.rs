@@ -146,7 +146,7 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 		Kind::Flag if is_bool(ty) && default.is_none() => (
 			vec![spec.arg(quote!(), quote!(bool))],
 			quote!(#ident.then_some(true)),
-			prompt("flag"),
+			Some(quote!(crate::tui::toggle(#target))),
 		),
 		Kind::Flag if is_confirmation(ty) => {
 			let confirmation_flag = short
@@ -207,7 +207,7 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 						#value
 					}
 				},
-				prompt("flag"),
+				Some(quote!(crate::tui::toggle(#target))),
 			)
 		}
 		_ => {

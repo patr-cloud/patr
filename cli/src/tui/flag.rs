@@ -17,3 +17,13 @@ pub fn flag(description: &str, input: &mut Input<bool>) -> Result<bool, AppError
 
 	Ok(true)
 }
+
+/// Flips a switch, and says that it changed.
+///
+/// `#[derive(Command)]` calls it when the row of a `flag` is picked on the
+/// form, so that picking it is all it takes.
+pub fn toggle(input: &mut Input<bool>) -> bool {
+	input.set(!input.get().copied().unwrap_or_default());
+
+	true
+}

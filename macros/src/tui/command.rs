@@ -163,7 +163,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			None,
 			None,
 			quote!(false),
-			quote!(<#ident as crate::tui::Form>::finish(__inputs)?),
+			quote!(crate::tui::finish::<#ident>(__inputs)?),
 		)
 	};
 

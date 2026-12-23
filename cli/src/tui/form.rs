@@ -181,6 +181,33 @@ fn missing(rows: Vec<Row>) -> Vec<(usize, Option<usize>, Row)> {
 		.collect()
 }
 
+/// Turns the inputs of a command into the command without asking for
+/// anything. Required inputs that are missing are an error, which names every
+/// one of them.
+///
+/// `#[derive(Command)]` calls it for a command with `form = false`, in place
+/// of [`form`], which calls it when the command can't prompt.
+pub fn finish<C>(inputs: C::Inputs) -> Result<C, AppError>
+where
+	C: Form,
+{
+	let missing = missing(C::rows(&inputs));
+
+	if !missing.is_empty() {
+		return Err(AppError::MissingInput {
+			flags: missing
+				.into_iter()
+				.map(|(_, _, row)| MissingFlag {
+					flag: row.flag,
+					description: row.description.to_string(),
+				})
+				.collect(),
+		});
+	}
+
+	C::finish(inputs)
+}
+
 /// The terminal's alternate screen, which a form is drawn on so that it leaves
 /// nothing behind. Dropping it goes back to the main screen.
 struct AlternateScreen;
@@ -200,11 +227,10 @@ impl Drop for AlternateScreen {
 	}
 }
 
-/// Fills in the inputs of a command on its form, and turns them into the
-/// command. The form only opens when a required input is missing or
-/// `--interactive` was given, and missing inputs are an error when the command
-/// can't prompt. A single missing input is asked for on its own, without the
-/// form, which still opens if answering it leaves others missing.
+/// Fills in the inputs of a command, and turns them into the command. The
+/// required inputs that are missing are asked for one after another, in the
+/// order they are declared, and are an error when the command can't prompt.
+/// The form, which lists every input, only opens with `--interactive`.
 pub async fn form<C>(
 	mut inputs: C::Inputs,
 	ctx: &C::Context,
@@ -214,38 +240,24 @@ where
 	C: Form,
 {
 	if !local.interactive {
-		let missing = missing(C::rows(&inputs));
-
-		if missing.is_empty() {
-			return C::finish(inputs);
-		}
-
 		if !local.interactable() {
-			return Err(AppError::MissingInput {
-				flags: missing
-					.into_iter()
-					.map(|(_, _, row)| MissingFlag {
-						flag: row.flag,
-						description: row.description.to_string(),
-					})
-					.collect(),
-			});
+			return finish(inputs);
 		}
 
-		if let [(index, child, _)] = missing[..] {
+		loop {
+			let missing = missing(C::rows(&inputs));
+
+			let Some(&(index, child, _)) = missing.first() else {
+				return C::finish(inputs);
+			};
+
 			C::edit(&mut inputs, ctx, index, child, false).await?;
 
-			let missing = self::missing(C::rows(&inputs));
-
-			if missing
+			if self::missing(C::rows(&inputs))
 				.iter()
 				.any(|(at, under, _)| (*at, *under) == (index, child))
 			{
 				return Err(AppError::Aborted);
-			}
-
-			if missing.is_empty() {
-				return C::finish(inputs);
 			}
 		}
 	}
@@ -305,6 +317,9 @@ where
 			continue;
 		}
 
-		C::edit(&mut inputs, ctx, *index, *child, true).await?;
+		match C::edit(&mut inputs, ctx, *index, *child, true).await {
+			Err(AppError::InvalidInput(message)) => help = Some(message),
+			edited => edited?,
+		}
 	}
 }
