@@ -1,6 +1,5 @@
 #[cfg(feature = "cloud")]
 use std::net::IpAddr;
-use std::time::Duration;
 
 use axum::{http::StatusCode, response::IntoResponse};
 use axum_typed_websockets::{Message, WebSocket};
@@ -269,13 +268,7 @@ async fn handle_websocket(
 		return;
 	};
 
-	let ping_interval = if cfg!(debug_assertions) {
-		Duration::from_secs(1)
-	} else {
-		Duration::from_secs(30)
-	};
-
-	let mut sleeper = Box::pin(tokio::time::sleep(ping_interval));
+	let mut sleeper = Box::pin(tokio::time::sleep(constants::WEBSOCKET_PING_INTERVAL));
 
 	loop {
 		// Make sure to check for cancellation
@@ -299,7 +292,7 @@ async fn handle_websocket(
 
 		let Some(reader_writer) = actionable_future.into_left() else {
 			// Reset the sleeper for the next ping interval
-			sleeper = Box::pin(tokio::time::sleep(ping_interval));
+			sleeper = Box::pin(tokio::time::sleep(constants::WEBSOCKET_PING_INTERVAL));
 
 			let Ok(_) = websocket.send(Message::Ping(Default::default())).await else {
 				debug!("Failed to send ping to websocket");

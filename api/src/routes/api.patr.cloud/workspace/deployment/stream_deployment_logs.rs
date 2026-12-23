@@ -11,6 +11,7 @@ use models::{
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use tokio::time::{Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::{Message as RawMessage, client::IntoClientRequest};
 
 use crate::prelude::*;
@@ -121,6 +122,12 @@ pub async fn stream_deployment_logs(
 		.body(GenericResponse(
 			upgrade
 				.on_upgrade(move |mut websocket| async move {
+					let mut ping_interval = tokio::time::interval_at(
+						Instant::now() + constants::WEBSOCKET_PING_INTERVAL,
+						constants::WEBSOCKET_PING_INTERVAL,
+					);
+					ping_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
 					loop {
 						// Watch the browser as well as Loki. When the browser goes
 						// away, stop at once and drop Loki's tail, which otherwise
@@ -132,6 +139,18 @@ pub async fn stream_deployment_logs(
 							message = websocket.recv() => match message {
 								Some(Ok(Message::Close(_)) | Err(_)) | None => break,
 								Some(Ok(_)) => continue,
+							},
+							_ = ping_interval.tick() => {
+								let Ok(()) = websocket
+									.send(Message::Ping(Default::default()))
+									.await
+									.inspect_err(|err| {
+										debug!("Failed to send ping to client: {}", err);
+									})
+								else {
+									break;
+								};
+								continue;
 							},
 						};
 						let Some(data) = data else {
