@@ -567,7 +567,7 @@ export const FileInput = (props: FileInputProps) => {
 			</span>
 			<input
 				type="file"
-				class="sr-only"
+				class="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
 				id={props.id}
 				name={props.name}
 				disabled={get(props.disabled)}
