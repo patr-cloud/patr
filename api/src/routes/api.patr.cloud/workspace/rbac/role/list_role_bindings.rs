@@ -91,7 +91,9 @@ pub async fn list_role_bindings(
 			role_binding.workspace_id = $1 AND
 			role_binding.role_id = $2
 		ORDER BY
-			role_binding.created;
+			role_binding.created,
+			role_binding.actor_id,
+			role_binding.scope_id;
 		"#,
 		workspace_id,
 		role_id,

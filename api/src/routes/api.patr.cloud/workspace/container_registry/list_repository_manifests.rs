@@ -143,9 +143,14 @@ pub async fn list_repository_manifests(
 						1
 					FROM
 						container_registry_manifest_reference child_reference
+					INNER JOIN
+						container_registry_repository_manifest parent_manifest
+					ON
+						parent_manifest.manifest_digest = child_reference.manifest_digest
 					WHERE
 						child_reference.referenced_digest =
-							repository_manifest.manifest_digest
+							repository_manifest.manifest_digest AND
+						parent_manifest.repository_id = repository_manifest.repository_id
 				)
 		)
 		SELECT

@@ -7,7 +7,7 @@ import {
 	WithId,
 } from "~/bindings";
 import { Button, ButtonVariant, Input, InputDropdown, Link, LoadingSpinner, useToast, InfoPopup } from "~/components";
-import { createAuthenticatedAction, createFormAction } from "~/hooks";
+import { createAuthenticatedAction, createFormAction, useGetPermissions } from "~/hooks";
 import { useApiEnvironmentQuery } from "~/hooks/fetch";
 import { DEPLOYMENT_DOMAIN, IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
@@ -32,6 +32,7 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 
 	const toast = useToast();
 	const apiEnvironment = useApiEnvironmentQuery();
+	const permissions = useGetPermissions("managedURL", () => props.managedUrl.id);
 
 	// Cloud points CNAMEs at `ingress.{deployment-domain}`; on self-hosted
 	// the operator's `baseDomain` from /api/info IS the ingress host. Cloud
@@ -170,24 +171,30 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 								</>
 							) : (
 								<>
-									<button
-										onClick={() => {
-											console.log("Edit clicked");
-											setOpenEdit(true);
-										}}
-										class="text-gray-400 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
-									>
-										<FiEdit2 size={18} />
-									</button>
-									<button
-										onClick={(e) => {
-											e.stopPropagation();
-											setShouldDelete(true);
-										}}
-										class="text-red-500 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
-									>
-										<FiTrash size={18} />
-									</button>
+									<Show when={permissions().edit}>
+										<button
+											aria-label="Edit managed URL"
+											onClick={() => {
+												console.log("Edit clicked");
+												setOpenEdit(true);
+											}}
+											class="text-gray-400 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
+										>
+											<FiEdit2 size={18} />
+										</button>
+									</Show>
+									<Show when={permissions().delete}>
+										<button
+											aria-label="Delete managed URL"
+											onClick={(e) => {
+												e.stopPropagation();
+												setShouldDelete(true);
+											}}
+											class="text-red-500 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
+										>
+											<FiTrash size={18} />
+										</button>
+									</Show>
 								</>
 							)}
 						</div>

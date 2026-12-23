@@ -1,11 +1,16 @@
 import { Link } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { FiKey, FiSettings, FiLogOut } from "solid-icons/fi";
-import { useAuthState, useClickOutside } from "~/hooks";
+import { createAsyncAction, useAuthState, useClickOutside } from "~/hooks";
 import CopyableField from "./copyable-field";
+import { LoadingSpinner } from "./loading-spinner";
 import { CopyableFieldVariant } from "~/utils/color";
 import Initials from "./initials";
 import { useUserInfoQuery } from "~/hooks/fetch";
+import { httpRequest } from "~/utils/http-request";
+
+/** How long logging out waits for the server before going ahead without it. */
+const LOGOUT_TIMEOUT_MS = 5000;
 
 const UserDropdown = () => {
 	const [isOpen, setIsOpen] = createSignal(false);
@@ -18,10 +23,23 @@ const UserDropdown = () => {
 
 	const userInfoQuery = useUserInfoQuery();
 
-	const handleLogout = () => {
+	const { execute: logout, isLoading: isLoggingOut } = createAsyncAction(async () => {
+		// A race rather than an abort signal, so the limit also covers renewing an
+		// expired access token, which `httpRequest` does first.
+		const response = await Promise.race([
+			httpRequest(`${import.meta.env.VITE_BASE_URL}/api/auth/sign-out`, { method: "POST" }),
+			new Promise<undefined>((resolve) => setTimeout(resolve, LOGOUT_TIMEOUT_MS)),
+		]);
+		if (!response) {
+			console.error("Timed out ending the session");
+		} else if (!response.ok) {
+			console.error("Failed to end the session:", response.data.error);
+		}
+
+		// Whatever the server said, or nobody could log out while it's down
 		setAuthState({ type: "LoggedOut" });
 		window.location.href = "/login";
-	};
+	});
 
 	const getDisplayName = () => {
 		const user = userInfoQuery.data;
@@ -91,11 +109,14 @@ const UserDropdown = () => {
 
 					<div class="p-2 border-t border-white/10">
 						<button
-							onClick={handleLogout}
+							onClick={() => logout()}
+							disabled={isLoggingOut()}
 							class="w-full flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-red-500/10 transition-colors text-gray-300 hover:text-red-400"
 						>
-							<FiLogOut size={16} />
-							<span class="text-sm">Logout</span>
+							<Show when={isLoggingOut()} fallback={<FiLogOut size={16} />}>
+								<LoadingSpinner size={16} />
+							</Show>
+							<span class="text-sm">{isLoggingOut() ? "Logging out..." : "Logout"}</span>
 						</button>
 					</div>
 				</div>

@@ -53,7 +53,11 @@ pub async fn get_service_account_info(
 		FROM
 			role_binding
 		WHERE
-			actor_id = $1;
+			actor_id = $1
+		ORDER BY
+			created,
+			role_id,
+			scope_id;
 		"#,
 		service_account_id,
 	)

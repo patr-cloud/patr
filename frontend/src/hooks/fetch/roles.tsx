@@ -1,4 +1,4 @@
-import { createInfiniteQuery, createQueries, createQuery, keepPreviousData } from "@tanstack/solid-query";
+import { createInfiniteQuery, createQueries, createQuery } from "@tanstack/solid-query";
 import { Accessor, createMemo, createSignal } from "solid-js";
 import { Role, WithId } from "~/bindings";
 import { GetRoleInfoResponse } from "~/bindings/GetRoleInfoResponse";
@@ -6,7 +6,7 @@ import { ListAllRolesResponse } from "~/bindings/ListAllRolesResponse";
 import { ListRoleBindingsResponse } from "~/bindings/ListRoleBindingsResponse";
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { roleKeys } from "~/hooks/query-keys";
+import { keepPreviousPagesWithin, keepPreviousWithin, roleKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRolesQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
@@ -116,7 +116,7 @@ const useRolesInfiniteQuery = (search: Accessor<string>, workspaceId?: Accessor<
 			queryKey: roleKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the
 			// new ones land, rather than blanking the open picker.
-			placeholderData: keepPreviousData,
+			placeholderData: keepPreviousPagesWithin<RolePage>(roleKeys.all(wsId ?? "")),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			initialPageParam: 0,
@@ -226,7 +226,7 @@ export const useRoleInfoQuery = (roleId: Accessor<string>, workspaceId?: Accesso
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			// Switching the role a binding grants re-keys this query. Without a
 			// placeholder that re-suspends, and the whole editor blanks mid-edit.
-			placeholderData: keepPreviousData,
+			placeholderData: keepPreviousWithin(roleKeys.all(wsId ?? "")),
 			meta: { errorMessage: "Failed to fetch role info" },
 			queryFn: () => fetchRoleInfo(wsId!, id),
 		};

@@ -1,4 +1,4 @@
-import { createInfiniteQuery, createQuery, keepPreviousData } from "@tanstack/solid-query";
+import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import {
 	ContainerRepository,
@@ -13,7 +13,7 @@ import {
 } from "~/bindings";
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { containerRegistryKeys } from "~/hooks/query-keys";
+import { containerRegistryKeys, keepPreviousPagesWithin, keepPreviousWithin } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 export const useContainerRegistriesQuery = (
@@ -84,7 +84,7 @@ export const useContainerRegistriesInfiniteQuery = (search?: Accessor<string>) =
 			queryKey: containerRegistryKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the
 			// new ones land, rather than blanking the open picker.
-			placeholderData: keepPreviousData,
+			placeholderData: keepPreviousPagesWithin<RepositoryPage>(containerRegistryKeys.all(wsId ?? "")),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch container registries" },
 			initialPageParam: 0,
@@ -318,11 +318,7 @@ export const useContainerTagsInfiniteQuery = (repoId: Accessor<string>, search?:
 			// A new search re-keys this. Keep the previous results up until the
 			// new ones land, rather than blanking the open picker, but only for
 			// the same repository: another repository's tags would be wrong.
-			placeholderData: (previous, previousQuery) => {
-				const prefix = containerRegistryKeys.allTags(wsId, id);
-				const sameRepo = prefix.every((part, i) => previousQuery?.queryKey[i] === part);
-				return sameRepo ? keepPreviousData(previous) : undefined;
-			},
+			placeholderData: keepPreviousWithin(containerRegistryKeys.allTags(wsId, id)),
 			initialPageParam: 0,
 			queryFn: ({ pageParam }: { pageParam: number }) =>
 				fetchTagPage(wsId, id, s, pageParam, TAG_PICKER_PAGE_SIZE),

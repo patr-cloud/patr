@@ -322,6 +322,114 @@ async fn list_manifests_pagination() {
 	);
 }
 
+/// An image is left out of the list only when an index in the same repository
+/// names it, since that index's row stands in for it. Manifests are shared by
+/// the whole registry, so an index in another repository names the same image
+/// but has no row in this list.
+#[tokio::test]
+async fn list_manifests_hides_an_image_only_under_its_own_index() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let sibling_repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(workspace.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+
+	let other_user = setup.create_test_user().await;
+	let other_workspace = setup.create_test_workspace(&other_user.access_token).await;
+	let other_repo = setup
+		.create_test_container_repo(&other_user.access_token, other_workspace.id)
+		.await;
+	let other_api_token = setup
+		.create_test_api_token(
+			&other_user.access_token,
+			BTreeMap::from([(other_workspace.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+
+	let listed = || async {
+		setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
+					.path(ListContainerRepositoryManifestsPath {
+						workspace_id: workspace.id,
+						repository_id: repo.id,
+					})
+					.headers(ListContainerRepositoryManifestsRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await
+			.json::<ApiSuccessResponseBody<ListContainerRepositoryManifestsResponse>>()
+			.response
+			.manifests
+			.into_iter()
+			.map(|manifest| manifest.digest)
+			.collect::<Vec<_>>()
+	};
+
+	let image = setup
+		.push_test_image(&api_token.token, &workspace.id, &repo.name, "v1")
+		.await;
+	assert_eq!(vec![image.manifest_digest.clone()], listed().await);
+
+	setup
+		.push_test_index(
+			&api_token.token,
+			&workspace.id,
+			&sibling_repo.name,
+			"multi",
+			&[&image],
+		)
+		.await;
+	assert_eq!(
+		vec![image.manifest_digest.clone()],
+		listed().await,
+		"an index in another repository of the workspace shouldn't hide the image"
+	);
+
+	setup
+		.push_test_index(
+			&other_api_token.token,
+			&other_workspace.id,
+			&other_repo.name,
+			"multi",
+			&[&image],
+		)
+		.await;
+	assert_eq!(
+		vec![image.manifest_digest.clone()],
+		listed().await,
+		"an index in another workspace shouldn't hide the image"
+	);
+
+	let index_digest = setup
+		.push_test_index(
+			&api_token.token,
+			&workspace.id,
+			&repo.name,
+			"multi",
+			&[&image],
+		)
+		.await;
+	assert_eq!(
+		vec![index_digest],
+		listed().await,
+		"an index in the same repository should stand in for the image"
+	);
+}
+
 /// A non-zero page past the end of the manifest list is rejected as out of
 /// bounds.
 #[tokio::test]

@@ -161,7 +161,6 @@ const ManageWorkspace = () => {
 	};
 
 	const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
-	const [pendingDelete, setPendingDelete] = createSignal(false);
 	// Accept links are only returned when an invite is created or resent, so the
 	// "copy link" button only appears for invites touched in this session.
 	const [inviteLinks, setInviteLinks] = createSignal<Record<string, string>>({});
@@ -185,12 +184,23 @@ const ManageWorkspace = () => {
 
 	const selected = createMemo(() => people().find((row) => row.key === selectedKey()) ?? null);
 
+	/**
+	 * Whose access is on screen. The selection also changes without a click, on a
+	 * page change or when the person is removed elsewhere, so anything that would
+	 * act on them is tied to this.
+	 */
+	const personKey = createMemo(() => `${workspaceId() ?? ""}:${selected()?.key ?? ""}`);
+
+	/** Whose removal is waiting for confirmation. */
+	const [deleteRequestedFor, setDeleteRequestedFor] = createSignal<string>();
+	const pendingDelete = () => deleteRequestedFor() === personKey();
+
 	// The selected person's access, edited in place and saved with one button.
 	// The table shows one row per role, so flat grants are grouped.
 	const access = createBindingsDraft(() => {
 		const row = selected();
 		return row ? grantsToBindings(row.grants, workspaceId() ?? "") : [];
-	});
+	}, personKey);
 	const rolePicker = useRolePicker(() => access.draft().map((binding) => binding.subjectId));
 
 	const selectRow = (key: string) => {
@@ -201,7 +211,7 @@ const ManageWorkspace = () => {
 			return;
 		}
 		setSelectedKey(key);
-		setPendingDelete(false);
+		setDeleteRequestedFor();
 	};
 
 	const { execute: saveBindings, isLoading: isSaving } = createAuthenticatedAction(async ({ workspaceId }) => {
@@ -266,7 +276,7 @@ const ManageWorkspace = () => {
 			refetchInvites();
 		}
 
-		setPendingDelete(false);
+		setDeleteRequestedFor();
 		// The person is gone, so is any draft of their access.
 		access.discard();
 		setSelectedKey(null);
@@ -456,7 +466,7 @@ const ManageWorkspace = () => {
 																	? "Revoke invite"
 																	: "Remove member"
 															}
-															onClick={() => setPendingDelete(true)}
+															onClick={() => setDeleteRequestedFor(personKey())}
 															class="text-error border border-border-color hover:bg-white/10 p-2 rounded-xs transition-colors cursor-pointer"
 														>
 															<FiTrash size={16} />
@@ -477,31 +487,36 @@ const ManageWorkspace = () => {
 													<h3 class="text-white text-sm font-medium">Access</h3>
 													<span class="text-grey text-xs">{access.draft().length}</span>
 												</div>
-												<BindingRows
-													workspaceId={workspaceId()!}
-													bindings={access.draft()}
-													onChange={access.setDraft}
-													subjectOptions={rolePicker.options()}
-													subjectLabel={rolePicker.label}
-													onLoadMoreSubjects={rolePicker.onLoadMore}
-													isLoadingMoreSubjects={rolePicker.isLoadingMore}
-													onSearchSubjects={rolePicker.onSearch}
-													subjectPlaceholder="Select a role"
-													scopeRoleId={(roleId) => roleId}
-													addLabel="Add role"
-													emptyText="No roles assigned."
-													readOnly={!canEditAccess()}
-													footer={() => (
-														<a
-															href="/workspace/roles/new"
-															target="_blank"
-															rel="noopener noreferrer"
-															class="text-primary text-xs hover:underline self-start"
-														>
-															or create a new role &rarr;
-														</a>
+												{/* Keyed, so a half-filled row doesn't carry over to the next person. */}
+												<Show when={personKey()} keyed>
+													{(_personKey) => (
+														<BindingRows
+															workspaceId={workspaceId()!}
+															bindings={access.draft()}
+															onChange={access.setDraft}
+															subjectOptions={rolePicker.options()}
+															subjectLabel={rolePicker.label}
+															onLoadMoreSubjects={rolePicker.onLoadMore}
+															isLoadingMoreSubjects={rolePicker.isLoadingMore}
+															onSearchSubjects={rolePicker.onSearch}
+															subjectPlaceholder="Select a role"
+															scopeRoleId={(roleId) => roleId}
+															addLabel="Add role"
+															emptyText="No roles assigned."
+															readOnly={!canEditAccess()}
+															footer={() => (
+																<a
+																	href="/workspace/roles/new"
+																	target="_blank"
+																	rel="noopener noreferrer"
+																	class="text-primary text-xs hover:underline self-start"
+																>
+																	or create a new role &rarr;
+																</a>
+															)}
+														/>
 													)}
-												/>
+												</Show>
 												<Show when={canEditAccess()}>
 													<div class="flex items-center justify-end gap-3">
 														<Show when={access.isDirty()}>
@@ -535,7 +550,7 @@ const ManageWorkspace = () => {
 													<div class="flex gap-2 justify-end">
 														<Button
 															variant={ButtonVariant.Outlined}
-															onClick={() => setPendingDelete(false)}
+															onClick={() => setDeleteRequestedFor()}
 														>
 															Cancel
 														</Button>

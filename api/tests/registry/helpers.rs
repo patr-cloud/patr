@@ -370,4 +370,60 @@ impl TestSetup {
 
 		image
 	}
+
+	/// Push an image index naming `children` as its linux/amd64 images, and
+	/// return its digest. The registry only needs the children to exist, not to
+	/// be in this repository.
+	pub async fn push_test_index(
+		&self,
+		api_token: &str,
+		workspace_id: &Uuid,
+		repo_name: &str,
+		tag: &str,
+		children: &[&TestOciImage],
+	) -> String {
+		let media_type = MediaType::ImageIndex.to_string();
+		let index_bytes = serde_json::to_vec(&serde_json::json!({
+			"schemaVersion": 2,
+			"mediaType": media_type,
+			"manifests": children
+				.iter()
+				.map(|child| {
+					serde_json::json!({
+						"mediaType": MediaType::ImageManifest.to_string(),
+						"digest": child.manifest_digest,
+						"size": child.manifest_bytes.len(),
+						"platform": { "os": "linux", "architecture": "amd64" },
+					})
+				})
+				.collect::<Vec<_>>(),
+		}))
+		.unwrap();
+		let digest = sha256_digest(&index_bytes);
+
+		let response = self
+			.make_registry_call(RegistryUnprocessedApiRequest::<PutManifestPath> {
+				path: PutManifestPath {
+					workspace_id: *workspace_id,
+					repo_name: repo_name.to_string(),
+					reference: tag.to_string(),
+				},
+				query: (),
+				headers: PutManifestRequestHeaders {
+					authorization: BearerToken::from_str(api_token).unwrap(),
+					content_type: parse_content_type(&media_type),
+				},
+				body: Body::from(index_bytes),
+			})
+			.await;
+
+		assert_eq!(
+			response.status_code(),
+			StatusCode::CREATED,
+			"index push failed: {}",
+			std::str::from_utf8(&response.into_bytes()).unwrap_or("<non-utf8>")
+		);
+
+		digest
+	}
 }

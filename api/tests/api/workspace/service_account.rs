@@ -896,6 +896,52 @@ async fn update_service_account_role_bindings_works() {
 	assert_eq!(vec![grant], response.response.role_bindings);
 }
 
+/// Grants saved together share a timestamp, so they come back in a fixed order
+/// rather than whichever the database happens to read first.
+#[tokio::test]
+async fn get_service_account_info_orders_role_bindings() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let mut grants = Vec::new();
+	for _ in 0..6 {
+		grants.push(RoleBindingGrant {
+			role_id: setup
+				.create_test_role(&user.access_token, workspace.id)
+				.await
+				.id,
+			resource_id: workspace.id,
+		});
+	}
+	grants.sort();
+	// Saved in reverse, to tell a sorted response from one in insertion order.
+	let sa = setup
+		.create_test_service_account(
+			&user.access_token,
+			workspace.id,
+			grants.iter().rev().cloned().collect(),
+		)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<GetServiceAccountInfoRequest>::builder()
+				.path(GetServiceAccountInfoPath {
+					workspace_id: workspace.id,
+					service_account_id: sa.id,
+				})
+				.headers(GetServiceAccountInfoRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<GetServiceAccountInfoResponse>>();
+
+	assert_eq!(grants, response.response.role_bindings);
+}
+
 #[tokio::test]
 async fn update_service_account_duplicate_name() {
 	let setup = setup().await.expect("failed to setup test server");

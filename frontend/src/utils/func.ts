@@ -5,7 +5,7 @@ import { ActionTypes, ResourceTypes } from "./types";
 
 const resourceActionMap: Record<ResourceTypes, ActionTypes[]> = {
 	billing: ["view", "edit", "makePayment"],
-	containerRegistryRepository: ["create", "edit", "delete", "view", "push", "pull", "deleteImage"],
+	containerRegistryRepository: ["create", "edit", "delete", "view", "push", "pull", "deleteManifest"],
 	deployment: ["view", "edit", "create", "delete", "start", "stop"],
 	domain: ["view", "add", "verify", "delete"],
 	managedURL: ["view", "edit", "delete", "add", "verify"],
@@ -73,7 +73,7 @@ const userActionTypes = [
 	"delete",
 	"push",
 	"pull",
-	"deleteImage",
+	"deleteManifest",
 	"backup",
 	"restore",
 	"start",

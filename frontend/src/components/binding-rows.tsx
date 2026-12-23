@@ -1,9 +1,10 @@
-import { Accessor, createEffect, createMemo, createSignal, For, JSX, Show, untrack } from "solid-js";
+import { Accessor, createMemo, createSignal, For, JSX, Show } from "solid-js";
 import Button from "./button";
 import Input from "./input";
 import InputDropdown, { InputDropdownOption } from "./input-dropdown";
 import ScopePicker from "./scope-picker";
 import BindingRow, { BINDING_GRID } from "./binding-row";
+import { createDraft } from "~/hooks";
 import { useResourcesInfoQuery } from "~/hooks/fetch";
 import { ButtonVariant } from "~/utils/color";
 import { Scope } from "~/utils/scope";
@@ -25,37 +26,14 @@ const canonicalBindings = (bindings: Binding[]) =>
 			.sort(([a], [b]) => String(a).localeCompare(String(b)))
 	);
 
-/**
- * A draft of a saved binding list, for pages that save it with one button.
- *
- * The draft follows `saved` while it is clean, so refetches land, and is left
- * alone while dirty, so a refetch never wipes an edit in progress.
- */
-export const createBindingsDraft = (saved: Accessor<Binding[]>) => {
-	const [baseline, setBaseline] = createSignal<Binding[]>([]);
-	const [draft, setDraft] = createSignal<Binding[]>([]);
-
-	const isDirty = () => canonicalBindings(draft()) !== canonicalBindings(baseline());
-
-	createEffect(() => {
-		const next = saved();
-		if (untrack(isDirty)) return;
-		setBaseline(next);
-		setDraft(next);
+/** A draft of a saved binding list, for pages that save it with one button. See [createDraft]. */
+export const createBindingsDraft = (saved: Accessor<Binding[]>, key: Accessor<string>) =>
+	createDraft({
+		saved,
+		key,
+		initial: [],
+		isSame: (a, b) => canonicalBindings(a) === canonicalBindings(b),
 	});
-
-	/** Throws the draft away, back to what is saved now. */
-	const discard = () => {
-		const next = untrack(saved);
-		setBaseline(next);
-		setDraft(next);
-	};
-
-	/** Marks the draft as saved, so it is clean until the next edit. */
-	const markSaved = () => setBaseline(draft());
-
-	return { draft, setDraft, isDirty, discard, markSaved };
-};
 
 interface BindingRowsProps {
 	workspaceId: string;
@@ -99,7 +77,8 @@ interface BindingRowsProps {
  * set of resources.
  */
 const BindingRows = (props: BindingRowsProps) => {
-	const [editingIndex, setEditingIndex] = createSignal<number>();
+	// By subject, which is unique in the list: a refetch can move a row.
+	const [editingSubjectId, setEditingSubjectId] = createSignal<string>();
 	const [newSubjectId, setNewSubjectId] = createSignal<string>();
 	const [newScope, setNewScope] = createSignal<Scope>({ scopeType: "workspace" });
 
@@ -156,12 +135,12 @@ const BindingRows = (props: BindingRowsProps) => {
 
 	const replaceAt = (index: number, next: Binding) => {
 		props.onChange(props.bindings.map((binding, i) => (i === index ? next : binding)));
-		setEditingIndex();
+		setEditingSubjectId();
 	};
 
 	const removeAt = (index: number) => {
 		props.onChange(props.bindings.filter((_, i) => i !== index));
-		setEditingIndex();
+		setEditingSubjectId();
 	};
 
 	return (
@@ -222,11 +201,11 @@ const BindingRows = (props: BindingRowsProps) => {
 									onSearchSubjects={props.onSearchSubjects}
 									scopeRoleId={props.scopeRoleId}
 									resourceName={resourceName}
-									editing={editingIndex() === index()}
+									editing={editingSubjectId() === binding.subjectId}
 									readOnly={!!props.readOnly}
-									onEdit={() => setEditingIndex(index())}
+									onEdit={() => setEditingSubjectId(binding.subjectId)}
 									onDone={(next) => replaceAt(index(), next)}
-									onCancel={() => setEditingIndex()}
+									onCancel={() => setEditingSubjectId()}
 									onRemove={() => removeAt(index())}
 								/>
 							)}

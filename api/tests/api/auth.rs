@@ -251,23 +251,85 @@ async fn login_nonexistent_user() {
 // Logout
 // ---------------------------------------------------------------------------
 
+/// Logging out ends the session it came from at once, access token and refresh
+/// token alike, and leaves the user's other sessions alone.
 #[tokio::test]
-#[ignore = "Logout endpoint has a design conflict: both PlainTokenAuthenticator and refresh_token: BearerToken resolve to the Authorization header"]
 async fn logout_works() {
 	let setup = setup().await.expect("failed to setup test server");
 	let user = setup.create_test_user().await;
+	let (other_access, other_refresh) = setup.login_test_user(&user.email, &user.password).await;
+
+	let whoami = |token: BearerToken| {
+		setup.make_web_dashboard_call(
+			ApiRequest::<GetUserInfoRequest>::builder()
+				.headers(GetUserInfoRequestHeaders {
+					authorization: token,
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+	};
+	let renew = |refresh_token: BearerToken| {
+		setup.make_web_dashboard_call(
+			ApiRequest::<RenewAccessTokenRequest>::builder()
+				.headers(RenewAccessTokenRequestHeaders {
+					refresh_token,
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+	};
+
+	assert!(
+		whoami(user.access_token.clone())
+			.await
+			.status_code()
+			.is_success(),
+		"the session should work before it is logged out"
+	);
 
 	setup
 		.make_web_dashboard_call(
 			ApiRequest::<LogoutRequest>::builder()
 				.headers(LogoutRequestHeaders {
-					refresh_token: user.refresh_token.clone(),
+					authorization: user.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
 				.build(),
 		)
 		.await
 		.assert_json(&ApiSuccessResponseBody::new(LogoutResponse));
+
+	assert_eq!(
+		401,
+		whoami(user.access_token.clone())
+			.await
+			.status_code()
+			.as_u16(),
+		"the access token should be rejected after logging out"
+	);
+	assert!(
+		renew(user.refresh_token.clone())
+			.await
+			.status_code()
+			.is_client_error(),
+		"the refresh token should be rejected after logging out"
+	);
+
+	assert!(
+		whoami(BearerToken::from_str(&other_access).unwrap())
+			.await
+			.status_code()
+			.is_success(),
+		"the user's other session should still work"
+	);
+	assert!(
+		renew(BearerToken::from_str(&other_refresh).unwrap())
+			.await
+			.status_code()
+			.is_success(),
+		"the user's other session should still renew"
+	);
 }
 
 /// Deleting a web login from another session logs that session out at once:

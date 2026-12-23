@@ -123,7 +123,11 @@ pub async fn list_users_in_workspace(
 			role_binding.actor_id = workspace_user.actor_id
 		WHERE
 			workspace_user.workspace_id = $1 AND
-			workspace_user.user_id = ANY($2::UUID[]);
+			workspace_user.user_id = ANY($2::UUID[])
+		ORDER BY
+			role_binding.created,
+			role_binding.role_id,
+			role_binding.scope_id;
 		"#,
 		workspace_id,
 		&rows.iter().map(|member| member.user_id).collect::<Vec<_>>() as _,

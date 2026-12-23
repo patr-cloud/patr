@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT role_binding.actor_id, role_binding.scope_id, workspace_actor.actor_type, workspace_user.user_id AS \"user_id?\", \"user\".first_name AS \"first_name?\", \"user\".last_name AS \"last_name?\", \"user\".email AS \"email?\", service_account.name AS \"service_account_name?\", service_account.description AS \"service_account_description?\" FROM role_binding INNER JOIN workspace_actor ON workspace_actor.id = role_binding.actor_id LEFT JOIN workspace_user ON workspace_user.actor_id = role_binding.actor_id LEFT JOIN \"user\" ON \"user\".id = workspace_user.user_id LEFT JOIN service_account ON service_account.id = role_binding.actor_id AND service_account.deleted IS NULL WHERE role_binding.workspace_id = $1 AND role_binding.role_id = $2 ORDER BY role_binding.created;",
+  "query": "SELECT role_binding.actor_id, role_binding.scope_id, workspace_actor.actor_type, workspace_user.user_id AS \"user_id?\", \"user\".first_name AS \"first_name?\", \"user\".last_name AS \"last_name?\", \"user\".email AS \"email?\", service_account.name AS \"service_account_name?\", service_account.description AS \"service_account_description?\" FROM role_binding INNER JOIN workspace_actor ON workspace_actor.id = role_binding.actor_id LEFT JOIN workspace_user ON workspace_user.actor_id = role_binding.actor_id LEFT JOIN \"user\" ON \"user\".id = workspace_user.user_id LEFT JOIN service_account ON service_account.id = role_binding.actor_id AND service_account.deleted IS NULL WHERE role_binding.workspace_id = $1 AND role_binding.role_id = $2 ORDER BY role_binding.created, role_binding.actor_id, role_binding.scope_id;",
   "describe": {
     "columns": [
       {
@@ -137,5 +137,5 @@
       true
     ]
   },
-  "hash": "2005591b63f3761db2a0864ba750d1a99d05b09f0ffcb72dc74b3e705d8679b9"
+  "hash": "acd892e05e70200d01a28aeb3757cd871e16d399f600034f7496d63ddc0fae42"
 }

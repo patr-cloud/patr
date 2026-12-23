@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT workspace_user_invite_role.invite_id, workspace_user_invite_role.role_id, workspace_user_invite_role.scope_id FROM workspace_user_invite_role WHERE workspace_user_invite_role.invite_id = ANY($1::UUID[]);",
+  "query": "SELECT workspace_user.user_id, role_binding.role_id, role_binding.scope_id FROM role_binding INNER JOIN workspace_user ON role_binding.actor_id = workspace_user.actor_id WHERE workspace_user.workspace_id = $1 AND workspace_user.user_id = ANY($2::UUID[]) ORDER BY role_binding.created, role_binding.role_id, role_binding.scope_id;",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "invite_id",
+        "name": "user_id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "workspace_user_invite_role",
-            "name": "invite_id"
+            "table": "workspace_user",
+            "name": "user_id"
           }
         }
       },
@@ -20,7 +20,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "workspace_user_invite_role",
+            "table": "role_binding",
             "name": "role_id"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "workspace_user_invite_role",
+            "table": "role_binding",
             "name": "scope_id"
           }
         }
@@ -39,6 +39,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "UuidArray"
       ]
     },
@@ -48,5 +49,5 @@
       false
     ]
   },
-  "hash": "f309f16c345370c3f4bc63989fcba4c34fc3cffa8ea7ca4343dfd854579acdde"
+  "hash": "c1b63dddbc8e30c2d32b7960bbe2ba65d7e9baccb7d2d3baf86b28d9d0499398"
 }

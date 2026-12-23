@@ -61,7 +61,10 @@ pub async fn list_workspace_invites(
 		FROM
 			workspace_user_invite_role
 		WHERE
-			workspace_user_invite_role.invite_id = ANY($1::UUID[]);
+			workspace_user_invite_role.invite_id = ANY($1::UUID[])
+		ORDER BY
+			workspace_user_invite_role.role_id,
+			workspace_user_invite_role.scope_id;
 		"#,
 		&rows.iter().map(|row| row.id).collect::<Vec<_>>() as _,
 	)

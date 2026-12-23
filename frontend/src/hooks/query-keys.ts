@@ -1,3 +1,34 @@
+import type { InfiniteData, QueryKey } from "@tanstack/solid-query";
+
+const isWithin = (prefix: QueryKey, query: { queryKey: QueryKey } | undefined) =>
+	prefix.every((part, i) => query?.queryKey[i] === part);
+
+/**
+ * A query's `placeholderData` that keeps the previous results up until the new
+ * ones land, but only when both keys start with `prefix`. Pass the workspace's
+ * key, e.g. `roleKeys.all(workspaceId)`, or a workspace switch shows the previous
+ * workspace's data.
+ */
+export const keepPreviousWithin =
+	(prefix: QueryKey) =>
+	<T>(previous: T | undefined, previousQuery: { queryKey: QueryKey } | undefined): T | undefined =>
+		isWithin(prefix, previousQuery) ? previous : undefined;
+
+/**
+ * [keepPreviousWithin] for a picker's paged list. Outside `prefix` the list is
+ * empty rather than missing, because a query with no data at all suspends the page
+ * the picker is on.
+ */
+export const keepPreviousPagesWithin =
+	<TPage>(prefix: QueryKey) =>
+	(
+		previous: InfiniteData<TPage, number> | undefined,
+		previousQuery: { queryKey: QueryKey } | undefined
+	): InfiniteData<TPage, number> | undefined => {
+		if (!previous) return undefined;
+		return isWithin(prefix, previousQuery) ? previous : { pages: [], pageParams: [] };
+	};
+
 export const apiEnvironmentKeys = {
 	all: () => ["apiEnvironment"] as const,
 };
