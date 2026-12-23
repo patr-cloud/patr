@@ -220,6 +220,23 @@ interface InputProps {
 	autofocus?: boolean;
 }
 
+interface FileInputProps {
+	/** The name of the input, used to identify it in a form submission. */
+	name?: string;
+	/** The ID of the input, used to identify it in the DOM. */
+	id?: string;
+	/** Additional classes for the container. */
+	class?: MaybeAccessor<string>;
+	/** Shown when no file has been picked. */
+	placeholder?: string;
+	/** The name of the file the caller holds. */
+	fileName?: MaybeAccessor<string | undefined>;
+	/** Fires when a file is picked. */
+	onChange?: (e: Event & { currentTarget: HTMLInputElement }) => void;
+	/** Whether the input is disabled or not */
+	disabled?: MaybeAccessor<boolean>;
+}
+
 /** How long typing has to pause before the text is reported to `onSearch`. */
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -528,16 +545,38 @@ const Input = (rawProps: InputProps) => {
 	);
 };
 
-export const FileInput = (props: InputProps) => {
+export const FileInput = (props: FileInputProps) => {
+	const fileName = () => get(props.fileName);
+
 	return (
-		<Input
-			innerClass="input-file"
-			startIcon={() => (
-				<p class="w-3/4 h-full p-xs flex items-center justify-center bg-secondary-medium">Choose File</p>
-			)}
-			{...props}
-			type={InputType.File}
-		/>
+		<label
+			class={`relative rounded-xs flex justify-start items-center overflow-hidden border border-secondary-medium
+			transition-all duration-125 focus-within:border-primary focus-within:shadow-md bg-secondary-light ${get(
+				props.class
+			)} ${get(props.disabled) ? "cursor-not-allowed" : "cursor-pointer"}`}
+		>
+			<span class="w-2/5 shrink-0 self-stretch p-xs flex items-center justify-center bg-secondary-medium">
+				Choose File
+			</span>
+			<span
+				class={`overflow-hidden text-ellipsis whitespace-nowrap py-xs px-lg text-sm font-thin ${
+					fileName() ? "text-white" : "text-grey"
+				}`}
+			>
+				{fileName() || props.placeholder || "No file chosen"}
+			</span>
+			<input
+				type="file"
+				class="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+				id={props.id}
+				name={props.name}
+				disabled={get(props.disabled)}
+				onChange={(e) => {
+					props.onChange?.(e);
+					e.currentTarget.value = "";
+				}}
+			/>
+		</label>
 	);
 };
 
