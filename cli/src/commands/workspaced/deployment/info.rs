@@ -218,7 +218,9 @@ impl Command for DeploymentInfo {
 					.environment_variables
 					.iter()
 					.map(|(key, value)| match value {
-						EnvironmentVariableValue::String(value) => format!("{key}={value}"),
+						EnvironmentVariableValue::String(value) => {
+							format!("{key}={}", sanitise(value))
+						}
 						EnvironmentVariableValue::Secret { from_secret } => format!(
 							"{key} ({})",
 							secrets

@@ -269,7 +269,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				let __output = crate::command::Command::execute(__command, &__ctx).await?;
 
-				::core::result::Result::Ok(crate::command::CommandResult::into_untyped(__output))
+				crate::command::CommandResult::print(__output, global_args.output).await
 			}
 		}
 	})

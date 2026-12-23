@@ -20,7 +20,7 @@ async fn main() -> std::process::ExitCode {
 		.unwrap_or_default();
 
 	let output_format = args.output;
-	let Ok(output) = commands::execute(command, args, state)
+	let Ok(_) = commands::execute(command, args, state)
 		.await
 		.map_err(|err| {
 			let error_response = ApiErrorResponseBody {
@@ -50,24 +50,6 @@ async fn main() -> std::process::ExitCode {
 	else {
 		return ExitCode::FAILURE;
 	};
-
-	match output_format {
-		OutputType::Text => {
-			println!("{}", output.text)
-		}
-		OutputType::Json => {
-			println!(
-				"{}",
-				serde_json::to_string(&output.json).expect("Failed to serialize")
-			);
-		}
-		OutputType::PrettyJson => {
-			println!(
-				"{}",
-				serde_json::to_string_pretty(&output.json).expect("Failed to serialize")
-			);
-		}
-	}
 
 	ExitCode::SUCCESS
 }

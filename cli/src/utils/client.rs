@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use futures::{Stream, StreamExt};
 use models::{
 	ApiErrorResponse,
 	ApiErrorResponseBody,
@@ -7,7 +8,7 @@ use models::{
 	ApiSuccessResponseBody,
 	AppResponse,
 	prelude::*,
-	utils::{False, Headers},
+	utils::{False, Headers, WebSocketUpgrade},
 };
 use preprocess::Preprocessable;
 use reqwest::Client;
@@ -131,6 +132,34 @@ where
 			})
 		}
 	}
+}
+
+/// Open a stream endpoint of the API, and hand back the messages the server
+/// sends on it. The stream ends when the server closes it, and with an error
+/// when the connection is lost.
+pub async fn make_stream_request<E, ServerMsg, ClientMsg>(
+	request: ApiRequest<E>,
+) -> Result<impl Stream<Item = Result<ServerMsg, ApiErrorResponse>>, ApiErrorResponse>
+where
+	E: ApiEndpoint<RequestBody = WebSocketUpgrade<ServerMsg, ClientMsg>>,
+	<E::RequestBody as Preprocessable>::Processed: Send,
+	ServerMsg: DeserializeOwned,
+	ClientMsg: Serialize,
+{
+	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
+	Ok(common::utils::client::stream_request(request)
+		.await?
+		.map(|message| {
+			message.map_err(|error| ApiErrorResponse {
+				status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+				body: ApiErrorResponseBody {
+					success: False,
+					error,
+					message: "the connection to the stream was lost".to_string(),
+				},
+			})
+		}))
 }
 
 /// Initialize a reqwest client that can be used across the application to make

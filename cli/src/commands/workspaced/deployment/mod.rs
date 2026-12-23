@@ -8,6 +8,7 @@ pub use self::{
 	delete::DeleteDeploymentArgs,
 	info::DeploymentInfoArgs,
 	list::ListDeploymentsArgs,
+	logs::DeploymentLogsArgs,
 	start::StartDeploymentArgs,
 	stop::StopDeploymentArgs,
 	update::UpdateDeploymentArgs,
@@ -22,6 +23,8 @@ mod delete;
 mod info;
 /// List all deployments in the workspace
 mod list;
+/// Print the logs of a deployment
+mod logs;
 /// Start a deployment
 mod start;
 /// Stop a deployment
@@ -70,6 +73,9 @@ pub enum DeploymentActionCommand {
 	/// The command to stop a deployment
 	#[command(name = "stop", alias = "down")]
 	Stop(StopDeploymentArgs),
+	/// The command to print the logs of a deployment
+	#[command(name = "logs", alias = "log")]
+	Logs(DeploymentLogsArgs),
 	/// The command to delete a deployment
 	#[command(name = "delete", alias = "remove", alias = "rm")]
 	Delete(DeleteDeploymentArgs),
@@ -91,6 +97,7 @@ pub async fn execute(
 		DeploymentCommand::DeploymentAction(Update(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Start(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Stop(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Logs(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Delete(args)) => args.run(global_args, state).await,
 	}
 }

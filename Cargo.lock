@@ -1276,6 +1276,7 @@ dependencies = [
  "open",
  "preprocess",
  "reqwest 0.13.5",
+ "rustls",
  "self-replace",
  "semver",
  "serde",

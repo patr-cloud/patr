@@ -8,6 +8,7 @@ pub use self::{
 	deployments::ListRunnerDeploymentsArgs,
 	info::RunnerInfoArgs,
 	list::ListRunnersArgs,
+	logs::RunnerLogsArgs,
 	rename::RenameRunnerArgs,
 	run::RunRunnerArgs,
 };
@@ -23,6 +24,8 @@ mod deployments;
 mod info;
 /// List all runners
 mod list;
+/// Print the logs of a runner
+mod logs;
 /// Rename a runner
 mod rename;
 /// The command to run a configured runner
@@ -65,6 +68,9 @@ pub enum RunnerActionCommand {
 	/// Print info about a runner in the workspace
 	#[command(alias = "get", alias = "show")]
 	Info(RunnerInfoArgs),
+	/// Print the logs of a runner
+	#[command(alias = "log")]
+	Logs(RunnerLogsArgs),
 	/// Rename a runner
 	Rename(RenameRunnerArgs),
 	/// Delete a runner from the workspace
@@ -93,6 +99,7 @@ pub async fn execute(
 		}
 		RunnerCommand::RunnerAction(Current(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Info(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Logs(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Rename(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Delete(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Deployments(args)) => args.run(global_args, state).await,
