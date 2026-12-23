@@ -1,20 +1,9 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, format_ident, quote};
-use syn::{
-	Data,
-	DataStruct,
-	DeriveInput,
-	Error,
-	Fields,
-	LitBool,
-	LitStr,
-	Path,
-	parse_macro_input,
-	spanned::Spanned,
-};
+use syn::{Data, DataStruct, DeriveInput, Error, Fields, LitBool, LitStr, Path, parse_macro_input};
 
-use super::{Input, args_debug, description, option_inner};
+use super::{Input, args_debug, description, is_patch, option_inner};
 
 /// Provides a derive macro for the `Command` trait.
 pub fn parse(input: TokenStream) -> TokenStream {
@@ -102,7 +91,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			));
 		}
 
-		if option_inner(&field.ty).is_some() {
+		if option_inner(&field.ty).is_some() || is_patch(&field.ty) {
 			return Err(Error::new(scope.span(), "a `scope` can't be optional"));
 		}
 	}
@@ -144,9 +133,9 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let args_doc = format!(" The flags of [`{ident}`]");
 	let inputs_ident = format_ident!("{ident}Inputs");
 	let inputs_doc = format!(" The inputs of [`{ident}`] while they are being filled in");
-	let arg_fields = inputs.iter().map(|input| &input.args);
+	let arg_fields = inputs.iter().flat_map(|input| &input.args);
 	let items = inputs.iter().filter_map(|input| input.items.as_ref());
-	let arg_names = inputs.iter().flat_map(|input| &input.arg_names);
+	let arg_names = inputs.iter().flat_map(Input::arg_names);
 	let input_fields = inputs.iter().map(|input| &input.field);
 	let givens = inputs.iter().map(|input| &input.given);
 	let rows = inputs.iter().filter_map(|input| input.row.as_ref());
@@ -183,7 +172,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		&args_ident,
 		inputs
 			.iter()
-			.flat_map(|input| input.arg_names.iter().map(move |name| (name, input.secret))),
+			.flat_map(|input| input.arg_names().map(move |name| (name, input.secret))),
 		quote! {
 			#debug_interactive
 			.field("context_flags", &self.context_flags)
@@ -196,7 +185,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		#[doc = #args_doc]
 		#[derive(#derives, ::clap::Args)]
 		#vis struct #args_ident {
-			#(#arg_fields)*
+			#(#arg_fields,)*
 			#interactive_arg
 			#[doc = " The flags of the command's context"]
 			#[command(flatten)]

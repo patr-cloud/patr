@@ -16,7 +16,7 @@ pub struct UpdateServiceAccount {
 	pub name: Option<String>,
 	/// The new description of the service account
 	#[tui(text)]
-	pub description: Option<String>,
+	pub description: Patch<String>,
 }
 
 impl Command for UpdateServiceAccount {
@@ -30,9 +30,9 @@ impl Command for UpdateServiceAccount {
 			description,
 		} = self;
 
-		if name.is_none() && description.is_none() {
+		if name.is_none() && description.is_keep() {
 			return Err(AppError::InvalidInput(
-				"nothing to update: pass --name or --description".to_string(),
+				"nothing to update: pass --name, --description or --clear-description".to_string(),
 			));
 		}
 
@@ -56,7 +56,7 @@ impl Command for UpdateServiceAccount {
 				.body(UpdateServiceAccountRequest {
 					service_account: ServiceAccount {
 						name: name.clone(),
-						description: description.or(service_account.data.description),
+						description: description.merge(service_account.data.description),
 					},
 					role_bindings,
 				})

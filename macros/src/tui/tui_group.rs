@@ -8,20 +8,16 @@ use syn::{
 	DataEnum,
 	DeriveInput,
 	Error,
-	Field,
 	Fields,
 	Ident,
 	Path,
-	Token,
 	Type,
-	parse::{ParseStream, Parser},
 	parse_macro_input,
 	parse_quote,
-	punctuated::Punctuated,
 	spanned::Spanned,
 };
 
-use super::{Input, Kind, Tui, args_debug, description};
+use super::{Input, Kind, Tui, args_debug, description, is_patch, refuse, tui_attr};
 
 /// A field of a group, which is one flag however many variants declare it
 struct Member {
@@ -115,17 +111,12 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				return Err(Error::new(field.span(), "expected a named field"));
 			};
 
-			if field_ident == "variant" {
-				return Err(Error::new(
-					field_ident.span(),
-					"`variant` is what the inputs of a group call the variant that is picked",
-				));
-			}
+			refuse(
+				(field_ident == "variant").then_some(field_ident),
+				"`variant` is what the inputs of a group call the variant that is picked",
+			)?;
 
-			let Some(attr) = field.attrs.iter().find(|attr| attr.path().is_ident("tui")) else {
-				return Err(Error::new(field.span(), "expected `#[tui(<kind>)]`"));
-			};
-
+			let attr = tui_attr(field)?;
 			let Tui {
 				kind,
 				positional,
@@ -134,33 +125,30 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				..
 			} = attr.parse_args::<Tui>()?;
 
-			if matches!(
-				kind,
-				Kind::Map | Kind::FileMap | Kind::List(_) | Kind::Group | Kind::Struct
-			) {
-				return Err(Error::new(
-					attr.span(),
-					"a variant of a group can't hold a `map`, a `list`, a `group` or a `struct`",
-				));
-			}
-			if positional {
-				return Err(Error::new(
-					attr.span(),
-					"an input of a variant of a group can't be positional",
-				));
-			}
-			if let Some(scope) = &scope {
-				return Err(Error::new(
-					scope.span(),
-					"an input of a variant of a group can't have a `scope`",
-				));
-			}
-			if let Some(env) = &env {
-				return Err(Error::new(
-					env.span(),
-					"an input of a variant of a group can't have an `env`",
-				));
-			}
+			refuse(
+				is_patch(&field.ty).then_some(&field.ty),
+				"a variant of a group can't hold a patch",
+			)?;
+			refuse(
+				matches!(
+					kind,
+					Kind::Map | Kind::FileMap | Kind::List(_) | Kind::Group | Kind::Struct
+				)
+				.then_some(attr),
+				"a variant of a group can't hold a `map`, a `list`, a `group` or a `struct`",
+			)?;
+			refuse(
+				positional.then_some(attr),
+				"an input of a variant of a group can't be positional",
+			)?;
+			refuse(
+				scope.as_ref(),
+				"an input of a variant of a group can't have a `scope`",
+			)?;
+			refuse(
+				env.as_ref(),
+				"an input of a variant of a group can't have an `env`",
+			)?;
 
 			if let Kind::Search(target) = &kind &&
 				context.is_none()
@@ -226,10 +214,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	}
 
 	let mut arg_fields = Vec::new();
-	let mut arg_names = Vec::new();
-	let mut secrets = Vec::new();
-	let mut input_fields = Vec::new();
-	let mut givens = Vec::new();
+	let mut inputs = Vec::new();
 	let mut misplaced = Vec::new();
 
 	for member in &members {
@@ -242,29 +227,16 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		} = member;
 
 		let help = format!(" {}", help(declared, &names));
-		let Input {
-			args,
-			arg_names: member_arg_names,
-			field,
-			given,
-			secret,
-			..
-		} = syn::parse2::<Input>(quote! {
+		let input = syn::parse2::<Input>(quote! {
 			#[doc = #help]
 			#tui
 			#member_ident: #ty
 		})?;
 
-		let fields = (|input: ParseStream| {
-			Punctuated::<Field, Token![,]>::parse_terminated_with(input, Field::parse_named)
-		})
-		.parse2(args)?;
-
-		for mut field in fields {
-			field
-				.attrs
+		for mut arg in input.args.iter().cloned() {
+			arg.attrs
 				.push(parse_quote!(#[arg(help_heading = #heading)]));
-			arg_fields.push(field);
+			arg_fields.push(arg);
 		}
 
 		if declared.len() < names.len() {
@@ -275,6 +247,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 					.trim_start_matches("r#")
 					.replace('_', "-")
 			);
+			let member_arg_names = input.arg_names();
 			let present = if *flag {
 				quote!([#(#member_arg_names),*].contains(&true))
 			} else {
@@ -293,12 +266,12 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			});
 		}
 
-		secrets.extend(member_arg_names.iter().map(|_| secret));
-		arg_names.extend(member_arg_names);
-		input_fields.push(field);
-		givens.push(given);
+		inputs.push(input);
 	}
 
+	let arg_names = inputs.iter().flat_map(Input::arg_names).collect::<Vec<_>>();
+	let input_fields = inputs.iter().map(|input| &input.field);
+	let givens = inputs.iter().map(|input| &input.given);
 	let context = match context {
 		Some(target) => quote!(<#target as crate::tui::Searchable>::Context),
 		None => quote!(crate::context::LocalContext),
@@ -310,7 +283,9 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 	let (derives, debug) = args_debug(
 		&args_ident,
-		arg_names.iter().zip(secrets.iter().copied()),
+		inputs
+			.iter()
+			.flat_map(|input| input.arg_names().map(move |name| (name, input.secret))),
 		TokenStream2::new(),
 	);
 

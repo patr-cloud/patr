@@ -1,22 +1,29 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
-use quote::{ToTokens, format_ident, quote};
+use quote::{format_ident, quote};
 use syn::{
 	Data,
 	DataStruct,
 	DeriveInput,
 	Error,
-	Field,
 	Fields,
 	Path,
-	Token,
-	parse::{ParseStream, Parser},
 	parse_macro_input,
-	punctuated::Punctuated,
 	spanned::Spanned,
 };
 
-use super::{Input, Kind, Tui, args_debug, description, is_bool, option_inner};
+use super::{
+	Input,
+	Kind,
+	Tui,
+	args_debug,
+	description,
+	is_bool,
+	is_patch,
+	option_inner,
+	refuse,
+	tui_attr,
+};
 
 /// Provides a derive macro for the `TuiStruct` trait.
 pub fn parse(input: TokenStream) -> TokenStream {
@@ -51,7 +58,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let mut context = None::<Path>;
 	let mut field_idents = Vec::new();
 	let mut arg_fields = Vec::new();
-	let mut arg_names = Vec::new();
 	let mut secrets = Vec::new();
 	let mut flags = Vec::new();
 	let mut reads = Vec::new();
@@ -69,10 +75,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			return Err(Error::new(field.span(), "expected a named field"));
 		};
 
-		let Some(attr) = field.attrs.iter().find(|attr| attr.path().is_ident("tui")) else {
-			return Err(Error::new(field.span(), "expected `#[tui(<kind>)]`"));
-		};
-
+		let attr = tui_attr(field)?;
 		let Tui {
 			kind,
 			positional,
@@ -81,58 +84,46 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			scope,
 			env,
 			default,
-			validate,
 			..
 		} = attr.parse_args::<Tui>()?;
-
-		if matches!(
-			kind,
-			Kind::Map | Kind::FileMap | Kind::List(_) | Kind::Group | Kind::Struct
-		) {
-			return Err(Error::new(
-				attr.span(),
-				"a struct of inputs can't hold a `map`, a `list`, a `group` or a `struct`",
-			));
-		}
-		if positional {
-			return Err(Error::new(
-				attr.span(),
-				"an input of a struct of inputs can't be positional",
-			));
-		}
-		if let Some(short) = &short {
-			return Err(Error::new(
-				short.span(),
-				"an input of a struct of inputs can't have a `short`, which can't be prefixed",
-			));
-		}
-		if let Some(alias) = aliases.first() {
-			return Err(Error::new(
-				alias.span(),
-				"an input of a struct of inputs can't have an `alias`",
-			));
-		}
-		if let Some(scope) = &scope {
-			return Err(Error::new(
-				scope.span(),
-				"an input of a struct of inputs can't have a `scope`",
-			));
-		}
-		if let Some(env) = &env {
-			return Err(Error::new(
-				env.span(),
-				"an input of a struct of inputs can't have an `env`",
-			));
-		}
-
 		let ty = &field.ty;
 
-		if matches!(kind, Kind::Flag) && !is_bool(option_inner(ty).unwrap_or(ty)) {
-			return Err(Error::new(
-				ty.span(),
-				"a `flag` of a struct of inputs is a `bool` or an `Option<bool>`",
-			));
-		}
+		refuse(
+			is_patch(ty).then_some(ty),
+			"a struct of inputs can't hold a patch",
+		)?;
+		refuse(
+			matches!(
+				kind,
+				Kind::Map | Kind::FileMap | Kind::List(_) | Kind::Group | Kind::Struct
+			)
+			.then_some(attr),
+			"a struct of inputs can't hold a `map`, a `list`, a `group` or a `struct`",
+		)?;
+		refuse(
+			positional.then_some(attr),
+			"an input of a struct of inputs can't be positional",
+		)?;
+		refuse(
+			short.as_ref(),
+			"an input of a struct of inputs can't have a `short`, which can't be prefixed",
+		)?;
+		refuse(
+			aliases.first(),
+			"an input of a struct of inputs can't have an `alias`",
+		)?;
+		refuse(
+			scope.as_ref(),
+			"an input of a struct of inputs can't have a `scope`",
+		)?;
+		refuse(
+			env.as_ref(),
+			"an input of a struct of inputs can't have an `env`",
+		)?;
+		refuse(
+			(matches!(kind, Kind::Flag) && !is_bool(option_inner(ty).unwrap_or(ty))).then_some(ty),
+			"a `flag` of a struct of inputs is a `bool` or an `Option<bool>`",
+		)?;
 
 		if let Kind::Search(target) = &kind &&
 			context.is_none()
@@ -142,13 +133,14 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 		let Input {
 			args,
-			arg_names: names,
 			field: input_field,
+			given,
 			row,
 			edit,
+			finish,
 			secret,
 			..
-		} = syn::parse2::<Input>(field.to_token_stream())?;
+		} = Input::new(field, true)?;
 
 		let (Some(row), Some(edit)) = (row, edit) else {
 			return Err(Error::new(
@@ -165,13 +157,9 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		let negated = format!("no-{own}");
 		let negated_help = format!("The opposite of `--{own}`");
 
-		let parsed = (|input: ParseStream| {
-			Punctuated::<Field, Token![,]>::parse_terminated_with(input, Field::parse_named)
-		})
-		.parse2(args)?;
-		let pair = parsed.len() > 1;
+		let pair = args.len() > 1;
 
-		for (position, mut arg) in parsed.into_iter().enumerate() {
+		for (position, mut arg) in args.into_iter().enumerate() {
 			arg.attrs.retain(|attr| attr.path().is_ident("doc"));
 
 			let arg_ident = &arg.ident;
@@ -222,51 +210,11 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				});
 			}
 
+			secrets.push(secret);
 			arg_fields.push(arg);
 		}
 
-		let given = match &kind {
-			Kind::Number => match &validate {
-				Some(validate) => quote! {
-					#field_ident
-						.map(|value| #validate(&value).map(|()| value))
-						.transpose()
-						.map_err(|error| error.for_flag(&::std::format!(#own, __flag)))?
-				},
-				None => quote!(#field_ident),
-			},
-			Kind::Search(target) => quote! {
-				match #field_ident {
-					::core::option::Option::Some(value) => ::core::option::Option::Some(
-						crate::tui::resolve::<#target>(__ctx, &(), &value)
-							.await
-							.map_err(|error| error.for_flag(&::std::format!(#own, __flag)))?,
-					),
-					::core::option::Option::None => ::core::option::Option::None,
-				}
-			},
-			Kind::Flag => match names.get(1) {
-				Some(negated) => quote! {
-					if #negated {
-						::core::option::Option::Some(false)
-					} else {
-						#field_ident.then_some(true)
-					}
-				},
-				None => quote!(#field_ident.then_some(true)),
-			},
-			_ => quote!(#field_ident),
-		};
-
-		givens.push(match &default {
-			Some(default) => quote! {
-				let mut #field_ident = crate::tui::Input::new(#given);
-				#field_ident.fill(#default);
-			},
-			None => quote! {
-				let #field_ident = crate::tui::Input::new(#given);
-			},
-		});
+		givens.push(given);
 
 		sets.push(
 			if default.is_some() {
@@ -301,22 +249,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		});
 		edits.push(edit);
 
-		finishes.push(
-			if is_bool(ty) {
-				quote!(#field_ident: __inputs.#field_ident.into_value().unwrap_or_default())
-			} else if option_inner(ty).is_none() {
-				quote! {
-					#field_ident: __inputs
-						.#field_ident
-						.require(&::std::format!(#own, __flag), #help)?
-				}
-			} else {
-				quote!(#field_ident: __inputs.#field_ident.into_value())
-			},
-		);
-
-		secrets.extend(names.iter().map(|_| secret));
-		arg_names.extend(names);
+		finishes.push(quote!(#field_ident: #finish));
 		field_idents.push(field_ident);
 		input_fields.push(input_field);
 		labels.push(label);
@@ -333,9 +266,13 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	};
 	let children = (0..edits.len()).collect::<Vec<_>>();
 
+	let arg_names = arg_fields
+		.iter()
+		.filter_map(|arg| arg.ident.as_ref())
+		.collect::<Vec<_>>();
 	let (derives, debug) = args_debug(
 		&args_ident,
-		arg_names.iter().zip(secrets.iter().copied()),
+		arg_names.iter().copied().zip(secrets),
 		TokenStream2::new(),
 	);
 

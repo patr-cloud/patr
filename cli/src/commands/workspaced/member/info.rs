@@ -32,7 +32,6 @@ impl Command for MemberInfo {
 				kind: "member".to_string(),
 				name: given,
 			})?;
-		let user_id = member.user.id;
 
 		let roles = role_names(ctx).await?;
 		let resources = resource_names(

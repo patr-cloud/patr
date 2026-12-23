@@ -6,6 +6,7 @@ pub use self::{
 	delete::DeleteRoleArgs,
 	info::RoleInfoArgs,
 	list::ListRolesArgs,
+	update::UpdateRoleArgs,
 };
 use crate::prelude::*;
 
@@ -17,6 +18,8 @@ mod delete;
 mod info;
 /// List all roles in the workspace
 mod list;
+/// Change a role
+mod update;
 
 /// All role related commands
 #[derive(Debug, Clone, Subcommand)]
@@ -43,6 +46,9 @@ pub enum RoleActionCommand {
 	/// Print info about a role
 	#[command(alias = "get", alias = "show")]
 	Info(RoleInfoArgs),
+	/// Change a role
+	#[command(alias = "edit")]
+	Update(UpdateRoleArgs),
 	/// Delete a role
 	#[command(alias = "remove", alias = "rm")]
 	Delete(DeleteRoleArgs),
@@ -62,6 +68,7 @@ pub async fn execute(
 		}
 		RoleCommand::RoleAction(Create(args)) => args.run(global_args, state).await,
 		RoleCommand::RoleAction(Info(args)) => args.run(global_args, state).await,
+		RoleCommand::RoleAction(Update(args)) => args.run(global_args, state).await,
 		RoleCommand::RoleAction(Delete(args)) => args.run(global_args, state).await,
 	}
 }

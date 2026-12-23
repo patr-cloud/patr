@@ -255,6 +255,24 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// them the required fields of the struct are required inputs of the command.
 /// On the form the fields are listed under it.
 ///
+/// A field of a patch type is a change to a value instead of the value, for
+/// a command that updates something. The type says so, with no attribute. A
+/// `map` or `map(file)` field that is a `MapPatch<K, V>` also gets
+/// `--remove-<flag>`, which takes the keys to remove. A `list` field that is
+/// a `ListPatch<T>` also gets `--remove-<flag>`, which takes the items to
+/// remove as its own flag takes the ones to add. A `text`, `number`,
+/// `select`, `file`, `search` or `struct` field that is a `Patch<T>` also gets
+/// `--clear-<flag>`, which unsets it. A patch is never
+/// required, a key or an item can't be both given and removed, and
+/// `--clear-<flag>` can't be given with what it clears. On the form
+/// a patch is edited as what it is a patch of, and what is changed there
+/// becomes part of it. `prepare` sees a `MapPatchInput`, a `ListPatchInput`
+/// or a `PatchInput`, whose `fill` shows the current value below what the
+/// flags gave; a map is shown the entries it holds now whose values the
+/// form can't show with `fill_current`. A patch type goes with no other kind, can't be
+/// `positional`, and can't be in a `TuiGroup` or a `TuiStruct`, and a `Patch`
+/// has no `scope` or `default`.
+///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
 /// It is given by name or ID, or picked from a list on the form. `scope =
 /// <field>` names the required field declared before it whose value is the

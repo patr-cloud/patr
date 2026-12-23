@@ -12,6 +12,8 @@ mod list;
 mod map;
 /// A number
 mod number;
+/// A change to a map, a list or a value that can be unset
+mod patch;
 /// Looking up and picking a [`Searchable`]
 mod search;
 /// What can be looked up by name or ID, or picked from a list
@@ -33,6 +35,7 @@ pub use self::{
 	list::*,
 	map::*,
 	number::*,
+	patch::*,
 	search::*,
 	searchable::*,
 	secret::*,

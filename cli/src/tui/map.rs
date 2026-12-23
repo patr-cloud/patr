@@ -65,7 +65,7 @@ where
 /// Builds the row of a map on the form from what its entries are shown as. It
 /// says how many entries the map has, and its entries are nested under it in
 /// the order the map holds them, with a row after them that adds one.
-fn row(
+pub(super) fn row(
 	flag: &'static str,
 	description: &'static str,
 	entries: impl Iterator<Item = String>,
