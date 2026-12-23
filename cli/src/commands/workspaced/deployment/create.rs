@@ -1,8 +1,15 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use models::api::workspace::{container_registry::*, deployment::*, runner::*, secret::*};
+use models::api::workspace::{container_registry::*, deployment::*, runner::*};
 
-use super::{check_volume_path, check_wait, parse_env_file, read_config_mount, wait_for_status};
+use super::{
+	check_volume_path,
+	check_wait,
+	parse_env_file,
+	read_config_mount,
+	resolve_env_secret,
+	wait_for_status,
+};
 use crate::prelude::*;
 
 /// The machine type every deployment is created with, which is the one the
@@ -369,9 +376,7 @@ impl Command for CreateDeployment {
 		);
 
 		for (key, secret) in env_secret {
-			let from_secret = crate::tui::resolve::<Secret>(ctx, &(), &secret)
-				.await
-				.map_err(|error| error.for_flag("--env-secret"))?;
+			let from_secret = resolve_env_secret(ctx, &key, &secret).await?;
 
 			environment_variables.insert(key, EnvironmentVariableValue::Secret { from_secret });
 		}

@@ -75,11 +75,17 @@ pub async fn apply(
 		eprintln!("Domain `{name}` created with ID `{}`", response.body.id.id);
 
 		// Domains are always externally-nameservered now (domain unification), so
-		// they need verification records added at the user's DNS provider.
+		// they need a verification record added at the user's DNS provider. The
+		// API stores the name in lowercase, and the domain commands only find it
+		// by that.
+		let name = name.to_lowercase();
 		eprintln!(
-			"To verify this domain, you need to add the verification records to your DNS provider."
+			"To verify this domain, you need to add the verification record to your DNS provider."
 		);
-		eprintln!("Run `patr domain verify {name}` for verification instructions.",);
+		eprintln!(
+			"Run `patr domain info {name}` for the record to add, then `patr domain verify {name}` \
+			 to check it."
+		);
 	}
 
 	Ok(())

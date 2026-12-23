@@ -39,7 +39,7 @@ impl Command for DeleteWorkspace {
 
 		ctx.confirm(
 			&format!(
-				"Are you sure you want to delete the workspace `{}` (`{workspace_id}`)?",
+				"Are you sure you want to delete the workspace `{}`?",
 				workspace.name
 			),
 			&yes,

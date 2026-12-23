@@ -81,7 +81,7 @@ impl Command for DeleteRole {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted role `{role_id}` successfully"),
+			text: format!("Deleted role `{}` successfully", role.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

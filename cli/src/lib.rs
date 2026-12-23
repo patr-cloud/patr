@@ -41,6 +41,7 @@ pub mod prelude {
 			format_size,
 			make_request,
 			make_stream_request,
+			resources_info,
 			sanitise,
 			wait_for,
 		},

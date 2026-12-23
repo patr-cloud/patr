@@ -62,7 +62,7 @@ impl Command for DeleteRepository {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted repository `{repository_id}` successfully"),
+			text: format!("Deleted repository `{}` successfully", repository.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

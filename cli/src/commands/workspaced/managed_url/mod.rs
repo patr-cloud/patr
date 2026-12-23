@@ -11,7 +11,6 @@ pub use self::{
 	update::UpdateManagedUrlArgs,
 	verify::VerifyManagedUrlArgs,
 };
-use super::role_binding::resources_info;
 use crate::prelude::*;
 
 /// Create a new managed URL

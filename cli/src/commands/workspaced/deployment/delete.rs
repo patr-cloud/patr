@@ -63,7 +63,7 @@ impl Command for DeleteDeployment {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted deployment `{deployment_id}` successfully"),
+			text: format!("Deleted deployment `{}` successfully", deployment.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

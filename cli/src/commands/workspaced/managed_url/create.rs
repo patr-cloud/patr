@@ -1,12 +1,6 @@
 use models::api::workspace::{domain::WorkspaceDomain, managed_url::*};
 
-use super::{
-	super::role_binding::resources_info,
-	UrlType,
-	UrlTypeArgs,
-	UrlTypeInputs,
-	UrlTypeVariant,
-};
+use super::{UrlType, UrlTypeArgs, UrlTypeInputs, UrlTypeVariant};
 use crate::prelude::*;
 
 /// Create a new managed URL

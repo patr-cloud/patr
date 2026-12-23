@@ -128,7 +128,7 @@ async fn timeout_names_every_status_it_waited_for() {
 			"--for",
 			"running",
 			"--for",
-			"image-pull-failed",
+			"image_pull_failed",
 			"--timeout",
 			"1",
 		],
@@ -147,10 +147,10 @@ async fn timeout_names_every_status_it_waited_for() {
 }
 
 #[tokio::test]
-async fn takes_a_status_in_kebab_case() {
+async fn takes_a_status_as_models_spells_it() {
 	let (output, reads) = wait(
 		DeploymentStatus::Observed(ObservedDeploymentStatus::InvalidArchitecture),
-		&["--for", "invalid-architecture"],
+		&["--for", "invalid_architecture"],
 	)
 	.await;
 
@@ -164,7 +164,12 @@ async fn takes_a_status_in_kebab_case() {
 
 #[tokio::test]
 async fn refuses_a_status_a_deployment_cant_be_in() {
-	for status in ["healthy", "unknown", "running,nope"] {
+	for status in [
+		"healthy",
+		"invalid-architecture",
+		"healthCheckFailing",
+		"running,nope",
+	] {
 		let (output, reads) = wait(
 			DeploymentStatus::Observed(ObservedDeploymentStatus::Running),
 			&["--for", status],

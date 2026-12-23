@@ -4,8 +4,17 @@ mod client;
 /// user's API token or access token + refresh token
 mod storage;
 
-use std::time::Duration;
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	time::Duration,
+};
 
+use models::api::workspace::{
+	GetResourcesInfoPath,
+	GetResourcesInfoRequest,
+	GetResourcesInfoRequestHeaders,
+	ResourceInfo,
+};
 use tokio::time::Instant;
 
 pub use self::{client::*, storage::*};
@@ -185,6 +194,42 @@ pub fn sanitise(text: &str) -> String {
 	}
 
 	sanitised
+}
+
+/// Gets the name and the type of each of the resources, by its ID, in one
+/// request. The name of a managed URL is the URL it serves. A resource that
+/// isn't in the workspace any more is left out.
+pub async fn resources_info(
+	ctx: &WorkspaceContext,
+	resource_ids: impl IntoIterator<Item = Uuid>,
+) -> Result<BTreeMap<Uuid, ResourceInfo>, AppError> {
+	let resource_ids = resource_ids.into_iter().collect::<BTreeSet<_>>();
+
+	if resource_ids.is_empty() {
+		return Ok(BTreeMap::new());
+	}
+
+	let response = make_request(
+		ApiRequest::<GetResourcesInfoRequest>::builder()
+			.path(GetResourcesInfoPath {
+				workspace_id: ctx.workspace_id,
+			})
+			.headers(GetResourcesInfoRequestHeaders {
+				authorization: ctx.actor.token().clone(),
+				user_agent: constants::USER_AGENT,
+			})
+			.body(GetResourcesInfoRequest { resource_ids })
+			.build(),
+	)
+	.await?
+	.body;
+
+	Ok(response
+		.resources
+		.into_iter()
+		.flatten()
+		.map(|WithId { id, data }| (id, data))
+		.collect())
 }
 
 /// A line of a log as text: when it was logged, in UTC, and what was logged,

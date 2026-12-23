@@ -82,6 +82,16 @@ impl Command for RevokeServiceAccountRole {
 			&yes,
 		)?;
 
+		// The question can sit unanswered for a while, so the service account is
+		// read again, to send back what it holds now without this binding.
+		let GetServiceAccountInfoResponse {
+			service_account: WithId {
+				data: service_account,
+				..
+			},
+			role_bindings,
+		} = super::get_service_account(ctx, service_account_id).await?;
+
 		make_request(
 			ApiRequest::<UpdateServiceAccountRequest>::builder()
 				.path(UpdateServiceAccountPath {

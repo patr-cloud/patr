@@ -84,6 +84,18 @@ impl Command for RevokeMemberRole {
 			&yes,
 		)?;
 
+		// The question can sit unanswered for a while, so what the member holds
+		// is read again, to send back what is there now without this binding.
+		let role_bindings = super::list_members(ctx)
+			.await?
+			.into_iter()
+			.find(|member| member.user.id == user_id)
+			.ok_or_else(|| AppError::NotFound {
+				kind: "member".to_string(),
+				name: member.user.email.clone(),
+			})?
+			.role_bindings;
+
 		make_request(
 			ApiRequest::<UpdateUserRolesInWorkspaceRequest>::builder()
 				.path(UpdateUserRolesInWorkspacePath {
@@ -95,8 +107,7 @@ impl Command for RevokeMemberRole {
 					user_agent: constants::USER_AGENT,
 				})
 				.body(UpdateUserRolesInWorkspaceRequest {
-					roles: member
-						.role_bindings
+					roles: role_bindings
 						.into_iter()
 						.filter(|existing| *existing != binding)
 						.collect(),

@@ -63,7 +63,7 @@ impl Command for DeleteDomain {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted domain `{domain_id}` successfully"),
+			text: format!("Deleted domain `{}` successfully", domain.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

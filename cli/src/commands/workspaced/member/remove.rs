@@ -18,10 +18,7 @@ impl Command for RemoveMember {
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
-		let Self {
-			member: given,
-			yes,
-		} = self;
+		let Self { member: given, yes } = self;
 
 		let member = super::list_members(ctx)
 			.await?

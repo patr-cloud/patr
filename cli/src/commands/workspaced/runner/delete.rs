@@ -63,7 +63,7 @@ impl Command for DeleteRunner {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted runner `{runner_id}` successfully"),
+			text: format!("Deleted runner `{}` successfully", runner.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

@@ -10,7 +10,8 @@ const ADD: &str = "+ Add";
 
 /// Parses one entry of a map, which is written as its key and its value with
 /// `separator` between them, such as `KEY=VALUE` or `8080:http`. Both the
-/// command line and the form read an entry with this.
+/// command line and the form read an entry with this. An entry that isn't
+/// written that way is left out of the error, since it may hold a secret.
 fn parse_entry<K, V>(given: &str, separator: char) -> Result<(K, V), AppError>
 where
 	K: FromStr,
@@ -23,7 +24,7 @@ where
 		.filter(|(key, _)| !key.is_empty())
 	else {
 		return Err(AppError::InvalidInput(format!(
-			"`{given}` isn't written as KEY{separator}VALUE"
+			"it isn't written as KEY{separator}VALUE"
 		)));
 	};
 
@@ -37,7 +38,8 @@ where
 }
 
 /// Parses everything a map's flag was given on the command line, which is one
-/// entry each time. A map whose flag wasn't given has no value.
+/// entry each time. A map whose flag wasn't given has no value. When there
+/// are several, an error says which one it is about, by its place.
 ///
 /// `#[derive(Command)]` calls it once, when the command starts, to turn the
 /// flag into the map's input.
@@ -55,9 +57,19 @@ where
 		return Ok(None);
 	}
 
+	let count = given.len();
+
 	given
 		.iter()
-		.map(|given| parse_entry(given, separator))
+		.enumerate()
+		.map(|(index, given)| {
+			parse_entry(given, separator).map_err(|error| match error {
+				AppError::InvalidInput(message) if count > 1 => {
+					AppError::InvalidInput(format!("entry {} of {count}: {message}", index + 1))
+				}
+				error => error,
+			})
+		})
 		.collect::<Result<BTreeMap<_, _>, _>>()
 		.map(Some)
 }

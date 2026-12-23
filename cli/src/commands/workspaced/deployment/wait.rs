@@ -3,19 +3,16 @@ use models::api::workspace::deployment::*;
 use super::wait_for_status;
 use crate::prelude::*;
 
-/// The deployment status that `--for` was given, spelled as the API spells
-/// it, or with a `-` for each `_`
+/// The deployment status that `--for` was given, spelled as `models` spells
+/// it (`health_check_failing`)
 fn parse_status(given: &str) -> Result<DeploymentStatus, AppError> {
-	match given.replace('-', "_").parse::<DeploymentStatus>() {
-		Ok(status) if status != DeploymentStatus::Observed(ObservedDeploymentStatus::Unknown) => {
-			Ok(status)
-		}
-		_ => Err(AppError::InvalidInput(format!(
+	given.parse::<DeploymentStatus>().map_err(|_| {
+		AppError::InvalidInput(format!(
 			"`{given}` isn't a deployment status. `patr deployment info` shows the status a \
 			 deployment is in"
 		))
-		.for_flag("--for")),
-	}
+		.for_flag("--for")
+	})
 }
 
 /// Refuses a `--for` that isn't a deployment status
@@ -35,7 +32,7 @@ pub struct WaitForDeployment {
 	#[tui(search = Deployment, positional)]
 	pub deployment: Uuid,
 	/// The statuses to wait for the deployment to be in any one of, such as
-	/// `running`, `stopped` or `crashing`
+	/// `running`, `stopped` or `image_pull_failed`
 	///
 	/// `deployment info` shows the status a deployment is in. It waits
 	/// whatever other status the deployment goes through on the way, for up

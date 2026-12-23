@@ -1,13 +1,13 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use models::api::workspace::{deployment::*, runner::*, secret::*};
+use models::api::workspace::{deployment::*, runner::*};
 
 use super::{
-	super::role_binding::resources_info,
 	check_volume_path,
 	create::{Probe, ProbeArgs, ProbeInputs},
 	parse_env_file,
 	read_config_mount,
+	resolve_env_secret,
 };
 use crate::prelude::*;
 
@@ -88,8 +88,9 @@ pub struct UpdateDeployment {
 	/// The paths in the container to keep on a volume
 	///
 	/// What is written under them survives restarts and new images. A
-	/// deployment with any runs a single instance. Removing one deletes what
-	/// is on it.
+	/// deployment with any runs a single instance. Removing one leaves what is
+	/// on it on the runner, where adding the path again finds it, until the
+	/// deployment is deleted or moved to another runner.
 	#[tui(list(text), alias = "volumes")]
 	pub volume: ListPatch<String>,
 	/// Skip the confirmation
@@ -308,9 +309,29 @@ impl Command for UpdateDeployment {
 		} = self;
 
 		let GetDeploymentInfoResponse {
-			deployment,
-			running_details: current,
+			mut deployment,
+			running_details: mut current,
 		} = get_deployment(ctx, deployment_id).await?;
+
+		if runner.is_some_and(|runner| runner != deployment.data.runner) &&
+			!current.volumes.is_empty()
+		{
+			ctx.confirm(
+				&format!(
+					"Move deployment `{}` in the workspace `{}` to another runner? Its volumes \
+					 on the runner it leaves will be deleted",
+					deployment.data.name, ctx.workspace_name
+				),
+				&yes,
+			)?;
+
+			// The question can sit unanswered for a while, so the deployment is
+			// read again, and what is sent back is merged into what is there now.
+			GetDeploymentInfoResponse {
+				deployment,
+				running_details: current,
+			} = get_deployment(ctx, deployment_id).await?;
+		}
 
 		let name = name.unwrap_or(deployment.data.name);
 		let runner = runner.unwrap_or(deployment.data.runner);
@@ -380,9 +401,7 @@ impl Command for UpdateDeployment {
 		);
 
 		for (key, secret) in env_secret {
-			let from_secret = crate::tui::resolve::<Secret>(ctx, &(), &secret)
-				.await
-				.map_err(|error| error.for_flag("--env-secret"))?;
+			let from_secret = resolve_env_secret(ctx, &key, &secret).await?;
 
 			set.insert(key, EnvironmentVariableValue::Secret { from_secret });
 		}
@@ -400,33 +419,6 @@ impl Command for UpdateDeployment {
 		.merge(current.config_mounts);
 
 		let mut current_volumes = current.volumes;
-
-		let removed = volume
-			.remove
-			.iter()
-			.filter(|path| current_volumes.contains_key(*path))
-			.map(|path| format!("`{path}`"))
-			.collect::<Vec<_>>();
-
-		if !removed.is_empty() {
-			ctx.confirm(
-				&format!(
-					"Remove the volume at {}? What is on it will be deleted",
-					removed.join(", ")
-				),
-				&yes,
-			)?;
-		}
-
-		if runner != deployment.data.runner && !current_volumes.is_empty() {
-			ctx.confirm(
-				&format!(
-					"Move deployment `{name}` to another runner? Its volumes on the runner it \
-					 leaves will be deleted"
-				),
-				&yes,
-			)?;
-		}
 
 		let volumes = volume
 			.merge(current_volumes.keys().cloned().collect())

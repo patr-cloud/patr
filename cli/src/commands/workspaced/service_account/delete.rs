@@ -54,7 +54,10 @@ impl Command for DeleteServiceAccount {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted service account `{service_account_id}` successfully"),
+			text: format!(
+				"Deleted service account `{}` successfully",
+				service_account.name
+			),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

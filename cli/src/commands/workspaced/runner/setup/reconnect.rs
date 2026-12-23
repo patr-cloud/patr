@@ -273,7 +273,16 @@ impl Command for ReconnectRunnerSetup {
 				 Its deployments keep running and nothing is redeployed, but if it uses a private \
 				 tunnel, their URLs are down until it reconnects."
 			);
-			ctx.confirm("Regenerate the runner's token?", &yes)?;
+			ctx.confirm(
+				&match &user {
+					Some(user) => format!(
+						"Regenerate the token of the runner `{name}` in the workspace `{}`?",
+						user.workspace_name
+					),
+					None => format!("Regenerate the token of the runner `{name}`?"),
+				},
+				&yes,
+			)?;
 		}
 
 		let token_only = existing.is_some();

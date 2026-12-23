@@ -63,7 +63,7 @@ impl Command for DeleteSecret {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted secret `{secret_id}` successfully"),
+			text: format!("Deleted secret `{}` successfully", secret.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

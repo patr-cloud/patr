@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use clap::Subcommand;
-use models::api::workspace::deployment::{deploy_history::*, *};
+use models::api::workspace::{
+	deployment::{deploy_history::*, *},
+	secret::Secret,
+};
 
 use self::history::HistoryCommand;
 pub use self::{
@@ -47,6 +50,10 @@ mod wait;
 /// The largest file a config mount can hold, which is the largest the
 /// dashboard takes
 const MAX_CONFIG_MOUNT_SIZE: usize = 1024 * 1024;
+
+/// The fewest characters of an image's digest that point at it in a
+/// deployment's history
+const MIN_DIGEST_LENGTH: usize = 7;
 
 /// The longest path a volume can be mounted at
 const MAX_VOLUME_PATH_LENGTH: usize = 4096;
@@ -351,13 +358,44 @@ async fn list_deploy_history(
 	Ok(deploys)
 }
 
+/// Finds the secret that `--env-secret` sets the variable `key` from, by its
+/// name or its ID. One that isn't found is named by the variable and not by
+/// what was given, which may be a value that was meant for `--env`.
+async fn resolve_env_secret(
+	ctx: &WorkspaceContext,
+	key: &str,
+	secret: &str,
+) -> Result<Uuid, AppError> {
+	crate::tui::resolve::<Secret>(ctx, &(), secret)
+		.await
+		.map_err(|error| {
+			match error {
+				AppError::NotFound { .. } => AppError::InvalidInput(format!(
+					"`{key}` isn't given the name or the ID of a secret in the workspace"
+				)),
+				error => error,
+			}
+			.for_flag("--env-secret")
+		})
+}
+
 /// Finds the image in a deployment's history that `given` points at: its
 /// whole digest, or the start of it, with or without the algorithm, as
-/// `deployment history list` prints it
+/// `deployment history list` prints it. It takes at least
+/// [`MIN_DIGEST_LENGTH`] characters of the digest, so that nothing, or the
+/// algorithm on its own, doesn't point at the only image there is.
 fn find_deploy(
 	deploys: Vec<DeploymentDeployHistory>,
 	given: &str,
 ) -> Result<DeploymentDeployHistory, AppError> {
+	let hash = given.split_once(':').map_or(given, |(_, hash)| hash);
+
+	if hash.len() < MIN_DIGEST_LENGTH {
+		return Err(AppError::InvalidInput(format!(
+			"give at least the first {MIN_DIGEST_LENGTH} characters of the image's digest"
+		)));
+	}
+
 	let mut matches = deploys
 		.into_iter()
 		.filter(|deploy| {

@@ -1,7 +1,7 @@
 use comfy_table::Table;
 use models::api::workspace::managed_url::*;
 
-use super::{super::role_binding::resources_info, NamedManagedUrl, get_managed_url, type_text};
+use super::{NamedManagedUrl, get_managed_url, type_text};
 use crate::prelude::*;
 
 /// Print info about a managed URL

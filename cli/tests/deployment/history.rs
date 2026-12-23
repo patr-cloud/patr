@@ -16,7 +16,7 @@ use crate::{
 /// The image [`DEPLOYMENT_NAME`] runs now.
 const LIVE: &str = "sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 /// An image it ran before, whose digest starts as [`LIVE`]'s does.
-const PREVIOUS: &str = "sha256:a1ffc3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const PREVIOUS: &str = "sha256:a1b2c3d4ffff0718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
 /// Mount [`DEPLOYMENT_NAME`] running [`LIVE`], and its history of [`LIVE`]
 /// and [`PREVIOUS`].
@@ -88,12 +88,12 @@ async fn list_marks_the_image_that_is_live() {
 	let rows = output
 		.text
 		.lines()
-		.filter(|line| line.contains("a1b2c3d4e5f6") || line.contains("a1ffc3d4e5f6"))
+		.filter(|line| line.contains("a1b2c3d4e5f6") || line.contains("a1b2c3d4ffff"))
 		.collect::<Vec<_>>();
 
 	assert_eq!(rows.len(), 2, "{}", output.text);
 	assert!(rows[0].contains("a1b2c3d4e5f6") && rows[0].contains("live"));
-	assert!(rows[1].contains("a1ffc3d4e5f6") && !rows[1].contains("live"));
+	assert!(rows[1].contains("a1b2c3d4ffff") && !rows[1].contains("live"));
 	assert!(!output.text.contains("sha256:"));
 	assert_eq!(output.json["deploys"][0]["imageDigest"], LIVE);
 	assert_eq!(output.json["deploys"][1]["imageDigest"], PREVIOUS);
@@ -118,7 +118,7 @@ async fn revert_takes_the_start_of_a_digest() {
 			"revert",
 			DEPLOYMENT_NAME,
 			"--to",
-			"a1ff",
+			"a1b2c3d4ff",
 			"-y",
 		],
 	)
@@ -146,8 +146,11 @@ async fn revert_refuses_a_digest_it_cant_tell_apart() {
 	mount_history(server, &ids).await;
 
 	for (to, refused) in [
-		("a1", "--to: more than one"),
-		("sha256:a1", "--to: more than one"),
+		("a1b2c3d", "--to: more than one"),
+		("sha256:a1b2c3d", "--to: more than one"),
+		("a1b2c3", "--to: give at least the first 7 characters"),
+		("sha256:", "--to: give at least the first 7 characters"),
+		("", "--to: give at least the first 7 characters"),
 	] {
 		let output = setup::run(
 			setup::state(ids.workspace),
@@ -171,14 +174,14 @@ async fn revert_refuses_a_digest_it_cant_tell_apart() {
 			"revert",
 			DEPLOYMENT_NAME,
 			"--to",
-			"ffff",
+			"fffffff",
 			"-y",
 		],
 	)
 	.await;
 
 	assert!(
-		matches!(&output, Err(AppError::NotFound { name, .. }) if name == "ffff"),
+		matches!(&output, Err(AppError::NotFound { name, .. }) if name == "fffffff"),
 		"an unknown digest wasn't refused: {output:?}"
 	);
 	assert_no_writes(server).await;
@@ -203,7 +206,7 @@ async fn delete_takes_the_start_of_a_digest() {
 			"delete",
 			"-d",
 			DEPLOYMENT_NAME,
-			"sha256:a1ff",
+			"sha256:a1b2c3d4ff",
 			"-y",
 		],
 	)
