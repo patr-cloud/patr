@@ -89,6 +89,15 @@ where
 	}
 }
 
+/// Bytes written to stdout exactly as they are, with nothing added
+#[derive(Debug, Clone)]
+pub struct Bytes<J> {
+	/// What is written when the output is text
+	pub bytes: Vec<u8>,
+	/// What is printed under `-o json` and `-o pretty-json`
+	pub json: J,
+}
+
 /// Something a command can hand back
 pub trait CommandResult {
 	/// Whether there is anything to print for `-o json`
@@ -144,6 +153,40 @@ impl CommandResult for Output<NoJson> {
 	}
 }
 
+impl<J> CommandResult for Bytes<J>
+where
+	J: Serialize,
+{
+	const HAS_JSON: bool = true;
+
+	async fn print(self, output: OutputType) -> Result<Output<Value>, AppError> {
+		let Self { bytes, json } = self;
+
+		Ok(Bytes {
+			bytes,
+			json: json.to_json_value(),
+		}
+		.printed(output))
+	}
+}
+
+impl CommandResult for Bytes<NoJson> {
+	const HAS_JSON: bool = false;
+
+	async fn print(self, output: OutputType) -> Result<Output<Value>, AppError> {
+		let Self {
+			bytes,
+			json: NoJson,
+		} = self;
+
+		Ok(Bytes {
+			bytes,
+			json: Value::Null,
+		}
+		.printed(output))
+	}
+}
+
 impl<T> CommandResult for Stream<T>
 where
 	T: Serialize,
@@ -176,6 +219,35 @@ impl Output<Value> {
 		}
 
 		self
+	}
+}
+
+impl Bytes<Value> {
+	/// Writes the bytes to stdout as they are when the output is text, and
+	/// prints the JSON otherwise. It hands back what it wrote, with the bytes
+	/// as text, where what isn't UTF-8 is replaced. Whatever reads stdout
+	/// going away ends it without an error.
+	fn printed(self, output: OutputType) -> Output<Value> {
+		let Self { bytes, json } = self;
+		let printed = Output {
+			text: String::from_utf8_lossy(&bytes).into_owned(),
+			json,
+		};
+
+		match output {
+			OutputType::Text => {
+				let mut out = std::io::stdout();
+
+				match out.write_all(&bytes).and_then(|()| out.flush()) {
+					Ok(()) => {}
+					Err(err) if err.kind() == ErrorKind::BrokenPipe => {}
+					Err(err) => panic!("failed printing to stdout: {err}"),
+				}
+
+				printed
+			}
+			OutputType::Json | OutputType::PrettyJson => printed.printed(output),
+		}
 	}
 }
 

@@ -11,10 +11,18 @@ use docker::prelude::DockerSettings;
 use inquire::{Password, PasswordDisplayMode, Select, Text};
 use models::api::workspace::runner::*;
 
-use super::{SetupOutput, another_runners_config, confirm_takeover, prompt_settings};
+use super::{
+	RunnerExposure,
+	SettingsFlags,
+	SetupOutput,
+	another_runners_config,
+	confirm_takeover,
+	prompt_settings,
+};
 use crate::{
 	context::{AuthFlags, WorkspaceFlags},
 	prelude::*,
+	tui::Input,
 };
 
 /// Set this host up to run an existing runner
@@ -43,6 +51,31 @@ pub struct ReconnectRunnerSetup {
 	/// `--force`, without asking
 	#[tui(flag, short = 'y')]
 	pub yes: Confirmation,
+	/// The address Docker Swarm listens on for cluster management (defaults to
+	/// `127.0.0.1:2377`)
+	///
+	/// This and the settings after it are for a host that has no config for
+	/// the runner yet. Reconnecting the runner it already runs keeps its
+	/// settings, and they are left out.
+	#[tui(text, alias = "swarm-listen-addr")]
+	pub docker_swarm_listen_addr: Option<String>,
+	/// The port the ingress takes HTTP traffic on (defaults to 80)
+	#[tui(number, alias = "http-port")]
+	pub ingress_http_listen_port: Option<u16>,
+	/// The port the ingress takes HTTPS traffic on (defaults to 443)
+	#[tui(number, alias = "https-port")]
+	pub ingress_https_listen_port: Option<u16>,
+	/// How the deployments will be reachable from the internet
+	#[tui(select, alias = "exposure")]
+	pub runner_exposure_type: Option<RunnerExposure>,
+	/// The public IP addresses of this machine, with `--runner-exposure-type
+	/// public-ip`
+	#[tui(list(text), alias = "ip-addresses")]
+	pub ip_address: Option<Vec<String>>,
+	/// The public DNS name that points to this machine, with
+	/// `--runner-exposure-type public-dns`
+	#[tui(text)]
+	pub dns_name: Option<String>,
 }
 
 impl Command for ReconnectRunnerSetup {
@@ -57,6 +90,12 @@ impl Command for ReconnectRunnerSetup {
 			config,
 			force,
 			yes,
+			docker_swarm_listen_addr,
+			ingress_http_listen_port,
+			ingress_https_listen_port,
+			runner_exposure_type,
+			ip_address,
+			dns_name,
 		} = self;
 
 		let config_path = config.unwrap_or_else(crate::utils::runner_config_path);
@@ -81,7 +120,9 @@ impl Command for ReconnectRunnerSetup {
 			None => {
 				let workspace = match workspace {
 					Some(workspace) => workspace,
-					None => Text::new("Workspace ID:").prompt()?,
+					None if ctx.interactable() => Text::new("Workspace ID:").prompt()?,
+					None => Input::new(None)
+						.require("--workspace", "The ID of the workspace of the runner")?,
 				};
 				workspace.parse::<Uuid>().map_err(|_| {
 					AppError::ParseError(format!(
@@ -111,6 +152,9 @@ impl Command for ReconnectRunnerSetup {
 					"`{runner}` isn't a runner ID. Without logging in, the runner must be given by ID."
 				))
 			})?,
+			(None, _) if !ctx.interactable() => {
+				Input::new(None).require("<RUNNER>", "The runner to reconnect")?
+			}
 			(None, Some(user)) => {
 				let runners = make_request(
 					ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
@@ -180,13 +224,15 @@ impl Command for ReconnectRunnerSetup {
 			(runner_token, _) => {
 				let runner_token = match runner_token {
 					Some(runner_token) => runner_token,
-					None => Password::new("Runner token:")
+					None if ctx.interactable() => Password::new("Runner token:")
 						.with_display_mode(PasswordDisplayMode::Masked)
 						.with_help_message(
 							"Shown once when the runner is created or its token is regenerated",
 						)
 						.without_confirmation()
 						.prompt()?,
+					None => Input::new(None)
+						.require("--runner-token", "The runner's token (`patr_rn_…`)")?,
 				};
 				if !runner_token.starts_with("patr_rn_") {
 					return Err(AppError::ParseError(
@@ -233,7 +279,18 @@ impl Command for ReconnectRunnerSetup {
 		let token_only = existing.is_some();
 		let (database, data) = match existing {
 			Some(existing) => (existing.database, existing.data),
-			None => prompt_settings(&config_path)?,
+			None => prompt_settings(
+				ctx,
+				&config_path,
+				SettingsFlags {
+					docker_swarm_listen_addr,
+					ingress_http_listen_port,
+					ingress_https_listen_port,
+					runner_exposure_type,
+					ip_address,
+					dns_name,
+				},
+			)?,
 		};
 
 		// Regenerated only after every question, so an aborted prompt doesn't

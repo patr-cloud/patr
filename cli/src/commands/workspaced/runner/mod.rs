@@ -11,6 +11,7 @@ pub use self::{
 	logs::RunnerLogsArgs,
 	rename::RenameRunnerArgs,
 	run::RunRunnerArgs,
+	wait::WaitForRunnerArgs,
 };
 use crate::prelude::*;
 
@@ -34,6 +35,8 @@ mod run;
 mod service;
 /// Set this host up to run a new or existing runner
 mod setup;
+/// Wait for a runner to connect or disconnect
+mod wait;
 
 /// A list of all the commands that can be called on a workspace.
 #[derive(Debug, Clone, Subcommand)]
@@ -71,6 +74,8 @@ pub enum RunnerActionCommand {
 	/// Print the logs of a runner
 	#[command(alias = "log")]
 	Logs(RunnerLogsArgs),
+	/// Wait for a runner to connect or disconnect
+	Wait(WaitForRunnerArgs),
 	/// Rename a runner
 	Rename(RenameRunnerArgs),
 	/// Delete a runner from the workspace
@@ -100,6 +105,7 @@ pub async fn execute(
 		RunnerCommand::RunnerAction(Current(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Info(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Logs(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Wait(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Rename(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Delete(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Deployments(args)) => args.run(global_args, state).await,

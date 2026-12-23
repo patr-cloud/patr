@@ -1,36 +1,48 @@
 use std::path::Path;
 
 use clap::Subcommand;
-use models::api::workspace::deployment::*;
+use models::api::workspace::deployment::{deploy_history::*, *};
 
+use self::history::HistoryCommand;
 pub use self::{
+	config_mount::DeploymentConfigMountArgs,
 	create::CreateDeploymentArgs,
 	delete::DeleteDeploymentArgs,
 	info::DeploymentInfoArgs,
 	list::ListDeploymentsArgs,
 	logs::DeploymentLogsArgs,
+	revert::RevertDeploymentArgs,
 	start::StartDeploymentArgs,
 	stop::StopDeploymentArgs,
 	update::UpdateDeploymentArgs,
+	wait::WaitForDeploymentArgs,
 };
-use crate::prelude::*;
+use crate::{prelude::*, tui::Input};
 
+/// Print what a config mount of a deployment holds
+mod config_mount;
 /// Create a new deployment
 mod create;
 /// Delete a deployment
 mod delete;
+/// The images a deployment ran before
+mod history;
 /// Print info about a deployment
 mod info;
 /// List all deployments in the workspace
 mod list;
 /// Print the logs of a deployment
 mod logs;
+/// Revert a deployment to an image it ran before
+mod revert;
 /// Start a deployment
 mod start;
 /// Stop a deployment
 mod stop;
 /// Change a deployment
 mod update;
+/// Wait for a deployment to be in a status
+mod wait;
 
 /// The largest file a config mount can hold, which is the largest the
 /// dashboard takes
@@ -76,6 +88,18 @@ pub enum DeploymentActionCommand {
 	/// The command to print the logs of a deployment
 	#[command(name = "logs", alias = "log")]
 	Logs(DeploymentLogsArgs),
+	/// The commands that can be executed on the images a deployment ran before
+	#[command(subcommand, name = "history", alias = "deploy-history")]
+	History(HistoryCommand),
+	/// The command to revert a deployment to an image it ran before
+	#[command(name = "revert", alias = "rollback")]
+	Revert(RevertDeploymentArgs),
+	/// The command to wait for a deployment to be in a status
+	#[command(name = "wait")]
+	Wait(WaitForDeploymentArgs),
+	/// The command to print what a config mount of a deployment holds
+	#[command(name = "config-mount", alias = "mount")]
+	ConfigMount(DeploymentConfigMountArgs),
 	/// The command to delete a deployment
 	#[command(name = "delete", alias = "remove", alias = "rm")]
 	Delete(DeleteDeploymentArgs),
@@ -98,6 +122,14 @@ pub async fn execute(
 		DeploymentCommand::DeploymentAction(Start(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Stop(args)) => args.run(global_args, state).await,
 		DeploymentCommand::DeploymentAction(Logs(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(History(command)) => {
+			history::execute(command, global_args, state).await
+		}
+		DeploymentCommand::DeploymentAction(Revert(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Wait(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(ConfigMount(args)) => {
+			args.run(global_args, state).await
+		}
 		DeploymentCommand::DeploymentAction(Delete(args)) => args.run(global_args, state).await,
 	}
 }
@@ -210,6 +242,153 @@ fn read_config_mount(file: &Path) -> Result<Base64String, AppError> {
 	}
 
 	Ok(Base64String::from(contents))
+}
+
+/// Refuses a `--timeout` or a `--no-timeout` without the `--wait` it is for,
+/// and the two together
+fn check_wait(
+	wait: &Input<bool>,
+	timeout: &Input<u64>,
+	no_timeout: &Input<bool>,
+) -> Result<(), AppError> {
+	check_timeout(timeout, no_timeout)?;
+
+	if wait.get() != Some(&true) {
+		if timeout.is_given() {
+			return Err(AppError::InvalidInput("it needs --wait".to_string()).for_flag("--timeout"));
+		}
+
+		if no_timeout.get() == Some(&true) {
+			return Err(
+				AppError::InvalidInput("it needs --wait".to_string()).for_flag("--no-timeout")
+			);
+		}
+	}
+
+	Ok(())
+}
+
+/// Waits for a deployment to be in any one of the `targets` statuses, as
+/// [`wait_for`] waits, and hands it back as it was last read
+async fn wait_for_status(
+	ctx: &WorkspaceContext,
+	deployment_id: Uuid,
+	targets: &[DeploymentStatus],
+	timeout: Option<u64>,
+) -> Result<GetDeploymentInfoResponse, AppError> {
+	let shown = |status: DeploymentStatus| status.to_string().replace('_', " ");
+
+	let targets = targets.iter().copied().map(shown).collect::<Vec<_>>();
+
+	wait_for(ctx, &targets, timeout, async || {
+		let response = make_request(
+			ApiRequest::<GetDeploymentInfoRequest>::builder()
+				.path(GetDeploymentInfoPath {
+					workspace_id: ctx.workspace_id,
+					deployment_id,
+				})
+				.headers(GetDeploymentInfoRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.build(),
+		)
+		.await?
+		.body;
+		let name = response.deployment.name.clone();
+		let status = shown(response.deployment.status);
+
+		Ok((response, name, status))
+	})
+	.await
+}
+
+/// The start of an image digest that it is shown as, without its algorithm
+fn short_digest(digest: &str) -> &str {
+	let hash = digest.split_once(':').map_or(digest, |(_, hash)| hash);
+
+	hash.get(..12).unwrap_or(hash)
+}
+
+/// Lists every image a deployment ran before, newest first
+async fn list_deploy_history(
+	ctx: &WorkspaceContext,
+	deployment_id: Uuid,
+) -> Result<Vec<DeploymentDeployHistory>, AppError> {
+	let mut deploys = vec![];
+	let mut start = 0;
+
+	loop {
+		let response = make_request(
+			ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
+				.path(ListDeploymentDeployHistoryPath {
+					workspace_id: ctx.workspace_id,
+					deployment_id,
+				})
+				.headers(ListDeploymentDeployHistoryRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+					search: Default::default(),
+					sort: Default::default(),
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await?;
+
+		start += response.body.deploys.len();
+		deploys.extend(response.body.deploys);
+
+		if start >= response.headers.total_count.0 {
+			break;
+		}
+	}
+
+	Ok(deploys)
+}
+
+/// Finds the image in a deployment's history that `given` points at: its
+/// whole digest, or the start of it, with or without the algorithm, as
+/// `deployment history list` prints it
+fn find_deploy(
+	deploys: Vec<DeploymentDeployHistory>,
+	given: &str,
+) -> Result<DeploymentDeployHistory, AppError> {
+	let mut matches = deploys
+		.into_iter()
+		.filter(|deploy| {
+			deploy.image_digest.starts_with(given) ||
+				deploy
+					.image_digest
+					.split_once(':')
+					.is_some_and(|(_, hash)| hash.starts_with(given))
+		})
+		.collect::<Vec<_>>();
+
+	if let Some(exact) = matches
+		.iter()
+		.position(|deploy| deploy.image_digest == given)
+	{
+		return Ok(matches.swap_remove(exact));
+	}
+
+	let mut matches = matches.into_iter();
+
+	match (matches.next(), matches.next()) {
+		(Some(deploy), None) => Ok(deploy),
+		(None, _) => Err(AppError::NotFound {
+			kind: DeploymentDeployHistory::KIND.to_string(),
+			name: given.to_string(),
+		}),
+		(Some(_), Some(_)) => Err(AppError::InvalidInput(format!(
+			"more than one {} starts with `{given}`, pass more of its digest",
+			DeploymentDeployHistory::KIND
+		))),
+	}
 }
 
 impl Searchable for Deployment {

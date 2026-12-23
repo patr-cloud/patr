@@ -39,7 +39,7 @@ impl Command for RemoveMember {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to remove the member `{}` from the workspace `{}`?",
-				member.user.email, ctx.workspace_id
+				member.user.email, ctx.workspace_name
 			),
 			&yes,
 		)?;

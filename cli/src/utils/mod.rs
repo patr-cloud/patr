@@ -4,7 +4,12 @@ mod client;
 /// user's API token or access token + refresh token
 mod storage;
 
+use std::time::Duration;
+
+use tokio::time::Instant;
+
 pub use self::{client::*, storage::*};
+use crate::{prelude::*, tui::Input};
 
 /// Constants used in the CLI
 pub mod constants {
@@ -193,6 +198,81 @@ pub fn format_log_line(timestamp: time::OffsetDateTime, log: &str) -> String {
 			.unwrap_or_else(|_| timestamp.to_string()),
 		sanitise(log)
 	)
+}
+
+/// How often a command that waits for something reads it again
+pub const WAIT_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Refuses a `--timeout` of no seconds
+pub fn at_least_one_second(timeout: &u64) -> Result<(), AppError> {
+	if *timeout < 1 {
+		return Err(AppError::InvalidInput(
+			"it has to be at least 1 second".to_string(),
+		));
+	}
+
+	Ok(())
+}
+
+/// Refuses a `--timeout` along with a `--no-timeout`
+pub fn check_timeout(timeout: &Input<u64>, no_timeout: &Input<bool>) -> Result<(), AppError> {
+	if timeout.is_given() && no_timeout.get() == Some(&true) {
+		return Err(AppError::InvalidInput(
+			"--timeout and --no-timeout can't be given together".to_string(),
+		));
+	}
+
+	Ok(())
+}
+
+/// Waits for something to be in any one of the `targets` statuses, and hands
+/// it back as it was last read. `read` reads it, along with its name and the status it is
+/// in, and is called every [`WAIT_POLL_INTERVAL`]. Each status it goes
+/// through is printed to stderr when the output is text.
+///
+/// No status ends the wait but one of `targets`, since what gets it there can come
+/// from somewhere else while this waits. Running out of `timeout`, in
+/// seconds, is an error, and without one it waits for as long as that takes.
+pub async fn wait_for<T>(
+	ctx: &LocalContext,
+	targets: &[String],
+	timeout: Option<u64>,
+	read: impl AsyncFn() -> Result<(T, String, String), AppError>,
+) -> Result<T, AppError> {
+	let started = Instant::now();
+	let mut last = None;
+
+	loop {
+		let (item, name, status) = read().await?;
+
+		if targets.contains(&status) {
+			return Ok(item);
+		}
+
+		if last.as_ref() != Some(&status) {
+			if matches!(ctx.output, OutputType::Text) {
+				eprintln!("`{name}` is {status}");
+			}
+
+			last = Some(status.clone());
+		}
+
+		let Some(timeout) = timeout else {
+			tokio::time::sleep(WAIT_POLL_INTERVAL).await;
+
+			continue;
+		};
+		let left = Duration::from_secs(timeout).saturating_sub(started.elapsed());
+
+		if left.is_zero() {
+			return Err(AppError::RunnerError(format!(
+				"`{name}` wasn't {} after {timeout} seconds, and is still {status}",
+				targets.join(" or ")
+			)));
+		}
+
+		tokio::time::sleep(WAIT_POLL_INTERVAL.min(left)).await;
+	}
 }
 
 /// A trait to convert a serde type to a JSON value. This is useful for

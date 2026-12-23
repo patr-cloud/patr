@@ -77,7 +77,7 @@ impl Command for RevokeServiceAccountRole {
 			&format!(
 				"Are you sure you want to revoke {revoked} from the service account `{name}` in \
 				 the workspace `{}`?",
-				ctx.workspace_id
+				ctx.workspace_name
 			),
 			&yes,
 		)?;

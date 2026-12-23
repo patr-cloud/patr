@@ -43,7 +43,7 @@ impl Command for DeleteSecret {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to delete the secret `{}` from the workspace `{}`?",
-				secret.name, ctx.workspace_id
+				secret.name, ctx.workspace_name
 			),
 			&yes,
 		)?;

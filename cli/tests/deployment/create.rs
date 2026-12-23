@@ -199,3 +199,58 @@ async fn names_the_line_of_an_env_file_that_cannot_be_read() {
 	assert!(!message.contains("not a variable"));
 	assert_no_writes(server).await;
 }
+
+#[tokio::test]
+async fn wait_reads_the_status_until_it_is_running() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	Mock::given(method("POST"))
+		.and(path(format!("/workspace/{}/deployment", ids.workspace)))
+		.respond_with(setup::success(CreateDeploymentResponse {
+			id: OnlyId::only_id(ids.deployment),
+		}))
+		.expect(1)
+		.mount(server)
+		.await;
+	mount_status(
+		server,
+		&ids,
+		DeploymentStatus::Observed(ObservedDeploymentStatus::Deploying),
+		Some(1),
+	)
+	.await;
+	mount_status(
+		server,
+		&ids,
+		DeploymentStatus::Observed(ObservedDeploymentStatus::Running),
+		None,
+	)
+	.await;
+
+	assert_eq!(
+		create(&["--wait"]).await.unwrap().text,
+		format!(
+			"Deployment `my-app` created with ID `{}`, and is running",
+			ids.deployment
+		)
+	);
+	assert_eq!(status_reads(server, &ids).await, 2);
+	server.verify().await;
+}
+
+#[tokio::test]
+async fn wait_needs_the_deployment_to_be_started() {
+	let server = setup::reset().await;
+
+	let output = create(&["--wait", "--no-deploy-on-create"]).await;
+
+	assert!(
+		matches!(
+			&output,
+			Err(AppError::InvalidInput(message)) if message.starts_with("--wait: ")
+		),
+		"--wait was taken with --no-deploy-on-create: {output:?}"
+	);
+	assert_no_writes(server).await;
+}

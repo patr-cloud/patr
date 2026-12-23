@@ -54,12 +54,12 @@ impl Command for DeleteRole {
 				format!(
 					"Are you sure you want to delete the role `{}` from the workspace `{}`, and \
 					 take it away from everyone who holds it?",
-					role.name, ctx.workspace_id
+					role.name, ctx.workspace_name
 				)
 			} else {
 				format!(
 					"Are you sure you want to delete the role `{}` from the workspace `{}`?",
-					role.name, ctx.workspace_id
+					role.name, ctx.workspace_name
 				)
 			},
 			&yes,

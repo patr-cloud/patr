@@ -34,7 +34,7 @@ impl Command for RegenerateServiceAccountToken {
 			&format!(
 				"Are you sure you want to replace the token of the service account `{}` in the \
 				 workspace `{}`? The old token stops working at once.",
-				service_account.name, ctx.workspace_id
+				service_account.name, ctx.workspace_name
 			),
 			&yes,
 		)?;

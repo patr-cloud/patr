@@ -79,7 +79,7 @@ impl Command for RevokeMemberRole {
 			&format!(
 				"Are you sure you want to revoke {revoked} from the member `{}` in the workspace \
 				 `{}`?",
-				member.user.email, ctx.workspace_id
+				member.user.email, ctx.workspace_name
 			),
 			&yes,
 		)?;

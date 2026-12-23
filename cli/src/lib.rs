@@ -23,7 +23,7 @@ pub mod prelude {
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 
 	pub use crate::{
-		command::{Command, CommandResult, NoJson, Output, OutputType, Stream},
+		command::{Bytes, Command, CommandResult, NoJson, Output, OutputType, Stream},
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
 		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
 		error::{AppError, MissingFlag},
@@ -33,13 +33,16 @@ pub mod prelude {
 			AuthState,
 			Channel,
 			ToJsonValue,
+			at_least_one_second,
+			check_timeout,
 			clear_screen,
 			constants,
-			format_size,
 			format_log_line,
+			format_size,
 			make_request,
 			make_stream_request,
 			sanitise,
+			wait_for,
 		},
 	};
 }

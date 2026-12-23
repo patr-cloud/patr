@@ -14,7 +14,7 @@ use wiremock::{
 };
 
 use crate::{
-	apply::requests,
+	apply::{assert_no_writes, requests, sole_body},
 	setup::{self, run},
 };
 
@@ -645,4 +645,317 @@ async fn new_refuses_an_unreadable_config() {
 		std::fs::read_to_string(&config_path).unwrap(),
 		"not a runner config"
 	);
+}
+
+/// Run the binary with a null stdin, so nothing can be asked, as `state` and
+/// with `HOME` in `dir`.
+async fn run_without_a_tty(dir: &TempDir, state: AppState, args: &[&str]) -> std::process::Output {
+	let state_path = dir.path().join("cli.json");
+	std::fs::write(&state_path, serde_json::to_string(&state).unwrap())
+		.expect("failed to write the CLI state");
+
+	tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
+		.args(args)
+		.env("HOME", dir.path())
+		.env("CONFIG_PATH", &state_path)
+		.env_remove("XDG_DATA_HOME")
+		.env_remove("PATR_RUNNER_TOKEN")
+		.env_remove("PATR_WORKSPACE")
+		.env_remove("PATR_TOKEN")
+		.stdin(Stdio::null())
+		.output()
+		.await
+		.expect("failed to run patr")
+}
+
+/// Mount `POST /workspace/{id}/runner` creating [`Ids::runner`] with
+/// [`NEW_TOKEN`].
+async fn mount_create_runner(server: &MockServer, ids: &Ids) {
+	Mock::given(method("POST"))
+		.and(path(format!("/workspace/{}/runner", ids.workspace)))
+		.respond_with(setup::success(CreateRunnerResponse {
+			id: OnlyId::only_id(ids.runner),
+			token: NEW_TOKEN.to_string(),
+		}))
+		.mount(server)
+		.await;
+}
+
+/// With every setting given by its flag, nothing is asked, and the config
+/// holds what the flags gave.
+#[tokio::test]
+async fn new_takes_every_setting_from_its_flag() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+
+	mount_workspace(server, &ids).await;
+	mount_create_runner(server, &ids).await;
+
+	let output = run(
+		setup::state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
+			"-c",
+			&config_path,
+			"--docker-swarm-listen-addr",
+			"10.0.0.1:2377",
+			"--ingress-http-listen-port",
+			"8080",
+			"--ingress-https-listen-port",
+			"8443",
+			"--runner-exposure-type",
+			"public-ip",
+			"--ip-address",
+			"203.0.113.7,203.0.113.8",
+		],
+	)
+	.await
+	.expect("setup failed");
+
+	assert_eq!(
+		sole_body::<CreateRunnerRequest>(
+			server,
+			"POST",
+			&format!("/workspace/{}/runner", ids.workspace)
+		)
+		.await,
+		CreateRunnerRequest {
+			name: "test-runner".to_string()
+		}
+	);
+
+	let config = read_config(Path::new(&config_path));
+	assert_eq!(config.runner_id, ids.runner);
+	assert_eq!(config_token(Path::new(&config_path)), NEW_TOKEN);
+	assert_eq!(config.data.docker_swarm_listen_addr, "10.0.0.1:2377");
+	assert_eq!(config.data.ingress_http_listen_port, 8080);
+	assert_eq!(config.data.ingress_https_listen_port, 8443);
+	assert_eq!(
+		config.data.runner_exposure_type,
+		RunnerExposureType::PublicIP {
+			ip_addresses: vec![
+				"203.0.113.7".parse().unwrap(),
+				"203.0.113.8".parse().unwrap()
+			]
+		}
+	);
+	assert!(
+		!output.json.to_string().contains(NEW_TOKEN) && !output.text.contains(NEW_TOKEN),
+		"the output leaks the runner's token"
+	);
+}
+
+/// A setting that goes with another exposure is refused before the runner is
+/// created.
+#[tokio::test]
+async fn new_refuses_a_setting_of_another_exposure() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+
+	mount_workspace(server, &ids).await;
+	mount_create_runner(server, &ids).await;
+
+	let result = run(
+		setup::state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
+			"-c",
+			&config_path,
+			"--exposure",
+			"private",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::InvalidInput(message)) if message.starts_with("--dns-name: ")
+		),
+		"--dns-name was taken with a private runner: {result:?}"
+	);
+	assert_no_writes(server).await;
+	assert!(!Path::new(&config_path).exists());
+}
+
+/// Without a TTY, the settings that have a default take it, and nothing is
+/// asked.
+#[tokio::test]
+async fn new_takes_the_defaults_without_a_tty() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (dir, config_path) = config_dir();
+
+	mount_workspace(server, &ids).await;
+	mount_create_runner(server, &ids).await;
+
+	let output = run_without_a_tty(
+		&dir,
+		setup::state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
+			"-c",
+			&config_path,
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await;
+
+	assert!(
+		output.status.success(),
+		"setup failed: {}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert!(
+		!String::from_utf8_lossy(&output.stdout).contains(NEW_TOKEN) &&
+			!String::from_utf8_lossy(&output.stderr).contains(NEW_TOKEN),
+		"the output leaks the runner's token"
+	);
+
+	let config = read_config(Path::new(&config_path));
+	assert_eq!(config.data.docker_swarm_listen_addr, "127.0.0.1:2377");
+	assert_eq!(config.data.ingress_http_listen_port, 80);
+	assert_eq!(config.data.ingress_https_listen_port, 443);
+	assert_eq!(
+		config.data.runner_exposure_type,
+		RunnerExposureType::PublicDNS {
+			dns_name: "runner.example.com".to_string()
+		}
+	);
+}
+
+/// Without a TTY, a setting with no default is a missing input, named by its
+/// flag, and no runner is created.
+#[tokio::test]
+async fn new_needs_the_exposure_without_a_tty() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (dir, config_path) = config_dir();
+
+	mount_workspace(server, &ids).await;
+	mount_create_runner(server, &ids).await;
+
+	for (given, missing) in [
+		(&[][..], "--runner-exposure-type"),
+		(&["--exposure", "public-ip"][..], "--ip-address"),
+		(&["--exposure", "public-dns"][..], "--dns-name"),
+	] {
+		let output = run_without_a_tty(
+			&dir,
+			setup::state(ids.workspace),
+			&[
+				&[
+					"runner",
+					"setup",
+					"new",
+					"test-runner",
+					"-w",
+					&ids.workspace.to_string(),
+					"-c",
+					&config_path,
+				][..],
+				given,
+			]
+			.concat(),
+		)
+		.await;
+
+		let stderr = String::from_utf8_lossy(&output.stderr);
+		assert!(
+			!output.status.success(),
+			"setup went ahead without {missing}"
+		);
+		assert!(
+			stderr.contains("Missing a required input") && stderr.contains(missing),
+			"setup failed for another reason: {stderr}"
+		);
+	}
+
+	assert_no_writes(server).await;
+	assert!(!Path::new(&config_path).exists());
+}
+
+/// Without a TTY, `patr runner setup` can't ask which of the two to run.
+#[tokio::test]
+async fn setup_needs_new_or_reconnect_without_a_tty() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (dir, _config_path) = config_dir();
+
+	let output = run_without_a_tty(&dir, setup::state(ids.workspace), &["runner", "setup"]).await;
+
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(!output.status.success(), "setup ran without a subcommand");
+	assert!(
+		stderr.contains("Missing a required input") && stderr.contains("new|reconnect"),
+		"setup failed for another reason: {stderr}"
+	);
+	assert!(requests(server).await.is_empty());
+}
+
+/// Without a TTY or a login, each thing `reconnect` would ask for is a
+/// missing input, named by its flag.
+#[tokio::test]
+async fn reconnect_needs_its_inputs_without_a_tty() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (dir, config_path) = config_dir();
+
+	let workspace = ids.workspace.to_string();
+	let runner = ids.runner.to_string();
+
+	for (given, missing) in [
+		(&[][..], "--workspace"),
+		(&["-w", workspace.as_str()][..], "<RUNNER>"),
+		(
+			&[runner.as_str(), "-w", workspace.as_str()][..],
+			"--runner-token",
+		),
+	] {
+		let output = run_without_a_tty(
+			&dir,
+			AppState::default(),
+			&[
+				&["runner", "setup", "reconnect", "-c", &config_path][..],
+				given,
+			]
+			.concat(),
+		)
+		.await;
+
+		let stderr = String::from_utf8_lossy(&output.stderr);
+		assert!(
+			!output.status.success(),
+			"setup went ahead without {missing}"
+		);
+		assert!(
+			stderr.contains("Missing a required input") && stderr.contains(missing),
+			"setup failed for another reason: {stderr}"
+		);
+	}
+
+	assert!(requests(server).await.is_empty());
+	assert!(!Path::new(&config_path).exists());
 }

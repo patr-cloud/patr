@@ -34,7 +34,7 @@ impl Command for DeleteServiceAccount {
 			&format!(
 				"Are you sure you want to delete the service account `{}` from the workspace \
 				 `{}`?",
-				service_account.name, ctx.workspace_id
+				service_account.name, ctx.workspace_name
 			),
 			&yes,
 		)?;

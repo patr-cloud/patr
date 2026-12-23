@@ -1,5 +1,6 @@
 use models::api::workspace::{deployment::*, runner::*};
 
+use super::{check_wait, wait_for_status};
 use crate::prelude::*;
 
 /// Start a deployment
@@ -8,15 +9,35 @@ pub struct StartDeployment {
 	/// The deployment to start
 	#[tui(search = Deployment, positional)]
 	pub deployment: Uuid,
+	/// Wait until the deployment is running
+	///
+	/// It waits whatever status the deployment goes through on the way, for
+	/// up to `--timeout`.
+	#[tui(flag)]
+	pub wait: bool,
+	/// The most seconds `--wait` waits for, after which the command fails
+	/// (defaults to 300)
+	#[tui(number, default = 300, validate = at_least_one_second)]
+	pub timeout: u64,
+	/// Let `--wait` wait for as long as it takes
+	#[tui(flag)]
+	pub no_timeout: bool,
 }
 
 impl Command for StartDeployment {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
+	async fn prepare(inputs: &mut Inputs<Self>, _ctx: &Self::Context) -> Result<(), AppError> {
+		check_wait(&inputs.wait, &inputs.timeout, &inputs.no_timeout)
+	}
+
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {
 			deployment: deployment_id,
+			wait,
+			timeout,
+			no_timeout,
 		} = self;
 
 		let deployment = make_request(
@@ -75,6 +96,29 @@ impl Command for StartDeployment {
 				.build(),
 		)
 		.await?;
+
+		if wait {
+			wait_for_status(
+				ctx,
+				deployment_id,
+				&[DeploymentStatus::Observed(
+					ObservedDeploymentStatus::Running,
+				)],
+				(!no_timeout).then_some(timeout),
+			)
+			.await?;
+
+			return Ok(Output {
+				text: match runner {
+					Some(runner) => format!(
+						"\"{}\" is running on the runner \"{}\".",
+						deployment.name, runner.name
+					),
+					None => format!("\"{}\" is running.", deployment.name),
+				},
+				json: ApiSuccessResponseBody::empty(),
+			});
+		}
 
 		Ok(Output {
 			text: match runner {

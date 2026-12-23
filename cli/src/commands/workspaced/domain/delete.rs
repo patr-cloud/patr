@@ -43,7 +43,7 @@ impl Command for DeleteDomain {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to delete the domain `{}` from the workspace `{}`?",
-				domain.name, ctx.workspace_id
+				domain.name, ctx.workspace_name
 			),
 			&yes,
 		)?;

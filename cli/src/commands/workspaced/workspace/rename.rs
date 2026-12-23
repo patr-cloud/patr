@@ -38,7 +38,7 @@ impl Command for RenameWorkspace {
 		.await?;
 
 		Ok(Output {
-			text: format!("Renamed workspace `{workspace_id}` to `{new_name}`"),
+			text: format!("Renamed the workspace to `{new_name}`"),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

@@ -29,7 +29,7 @@ impl Command for DeleteManagedUrl {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to delete the managed URL `{url}` from the workspace `{}`?",
-				ctx.workspace_id
+				ctx.workspace_name
 			),
 			&yes,
 		)?;

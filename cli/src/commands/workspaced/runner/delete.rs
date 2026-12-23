@@ -43,7 +43,7 @@ impl Command for DeleteRunner {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to delete the runner `{}` from the workspace `{}`?",
-				runner.name, ctx.workspace_id
+				runner.name, ctx.workspace_name
 			),
 			&yes,
 		)?;

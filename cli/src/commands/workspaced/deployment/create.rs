@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use models::api::workspace::{container_registry::*, deployment::*, runner::*, secret::*};
 
-use super::{check_volume_path, parse_env_file, read_config_mount};
+use super::{check_volume_path, check_wait, parse_env_file, read_config_mount, wait_for_status};
 use crate::prelude::*;
 
 /// The machine type every deployment is created with, which is the one the
@@ -124,11 +124,25 @@ pub struct CreateDeployment {
 	/// Start the deployment once it is created
 	#[tui(flag, default = true, env = "PATR_DEPLOYMENT_DEPLOY_ON_CREATE")]
 	pub deploy_on_create: bool,
+	/// Wait until the deployment is running
+	///
+	/// It waits whatever status the deployment goes through on the way, for
+	/// up to `--timeout`.
+	#[tui(flag)]
+	pub wait: bool,
+	/// The most seconds `--wait` waits for, after which the command fails
+	/// (defaults to 300)
+	#[tui(number, default = 300, validate = at_least_one_second)]
+	pub timeout: u64,
+	/// Let `--wait` wait for as long as it takes
+	#[tui(flag)]
+	pub no_timeout: bool,
 }
 
 /// Refuses a maximum scale that is below the minimum, an image that doesn't
 /// go with its registry, a variable that is set twice, a probe of a port that
-/// isn't exposed, and a volume at a path that can't hold one
+/// isn't exposed, a volume at a path that can't hold one, and waiting for a
+/// deployment that isn't started
 fn check(command: &CreateDeployment) -> Result<(), AppError> {
 	if command.max_horizontal_scale < command.min_horizontal_scale {
 		return Err(AppError::InvalidInput(
@@ -195,6 +209,15 @@ fn check(command: &CreateDeployment) -> Result<(), AppError> {
 		check_volume_path(path)?;
 	}
 
+	if command.wait && !command.deploy_on_create {
+		return Err(AppError::InvalidInput(
+			"there is nothing to wait for with --no-deploy-on-create, which leaves the \
+			 deployment stopped"
+				.to_string(),
+		)
+		.for_flag("--wait"));
+	}
+
 	Ok(())
 }
 
@@ -203,6 +226,8 @@ impl Command for CreateDeployment {
 	type Output = Output<CreateDeploymentResponse>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		check_wait(&inputs.wait, &inputs.timeout, &inputs.no_timeout)?;
+
 		if let Some(reference) = inputs.image.get().cloned() {
 			let (image, tag) = match reference.rsplit_once(':') {
 				Some((image, tag)) if !tag.contains('/') => (image, Some(tag)),
@@ -304,6 +329,9 @@ impl Command for CreateDeployment {
 			config_mount,
 			volume,
 			deploy_on_create,
+			wait,
+			timeout,
+			no_timeout,
 		} = self;
 
 		let registry = match (repository, image) {
@@ -393,6 +421,26 @@ impl Command for CreateDeployment {
 		)
 		.await?
 		.body;
+
+		if wait {
+			wait_for_status(
+				ctx,
+				response.id.id,
+				&[DeploymentStatus::Observed(
+					ObservedDeploymentStatus::Running,
+				)],
+				(!no_timeout).then_some(timeout),
+			)
+			.await?;
+
+			return Ok(Output {
+				text: format!(
+					"Deployment `{name}` created with ID `{}`, and is running",
+					response.id.id
+				),
+				json: response,
+			});
+		}
 
 		Ok(Output {
 			text: format!("Deployment `{name}` created with ID `{}`", response.id.id),

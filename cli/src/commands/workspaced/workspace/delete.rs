@@ -67,7 +67,7 @@ impl Command for DeleteWorkspace {
 		}
 
 		Ok(Output {
-			text: format!("Deleted workspace `{workspace_id}` successfully"),
+			text: format!("Deleted workspace `{}` successfully", workspace.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

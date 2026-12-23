@@ -29,6 +29,8 @@ pub struct WorkspaceContext {
 	pub auth: AuthContext,
 	/// The workspace the command works on
 	pub workspace_id: Uuid,
+	/// The name of that workspace, as the API has it when the command starts
+	pub workspace_name: String,
 }
 
 impl Context for WorkspaceContext {
@@ -43,40 +45,40 @@ impl Context for WorkspaceContext {
 		let explicit_token = auth_flags.token.is_some();
 		let auth = AuthContext::build(auth_flags, local).await?;
 
-		let name = match workspace {
-			Some(workspace) => match workspace.parse::<Uuid>() {
-				Ok(workspace_id) => {
-					make_request(
-						ApiRequest::<GetWorkspaceInfoRequest>::builder()
-							.path(GetWorkspaceInfoPath { workspace_id })
-							.headers(GetWorkspaceInfoRequestHeaders {
-								authorization: auth.actor.token().clone(),
-								user_agent: constants::USER_AGENT,
-							})
-							.build(),
-					)
-					.await?;
-
-					return Ok(Self { auth, workspace_id });
-				}
-				Err(_) => Some(workspace),
+		let workspace_id = match &workspace {
+			Some(workspace) => workspace.parse::<Uuid>().ok(),
+			None => match &auth.state.auth {
+				AuthState::LoggedIn {
+					current_workspace, ..
+				} if !explicit_token => *current_workspace,
+				_ => None,
 			},
-			None => {
-				if let AuthState::LoggedIn {
-					current_workspace: Some(workspace_id),
-					..
-				} = &auth.state.auth &&
-					!explicit_token
-				{
-					let workspace_id = *workspace_id;
-
-					return Ok(Self { auth, workspace_id });
-				}
-
-				None
-			}
 		};
 
+		if let Some(workspace_id) = workspace_id {
+			let workspace_name = make_request(
+				ApiRequest::<GetWorkspaceInfoRequest>::builder()
+					.path(GetWorkspaceInfoPath { workspace_id })
+					.headers(GetWorkspaceInfoRequestHeaders {
+						authorization: auth.actor.token().clone(),
+						user_agent: constants::USER_AGENT,
+					})
+					.build(),
+			)
+			.await?
+			.body
+			.workspace
+			.data
+			.name;
+
+			return Ok(Self {
+				auth,
+				workspace_id,
+				workspace_name,
+			});
+		}
+
+		let name = workspace;
 		let is_user = matches!(auth.actor, Actor::User { .. });
 
 		if name.is_some() && !is_user {
@@ -95,7 +97,7 @@ impl Context for WorkspaceContext {
 			});
 		}
 
-		let workspaces = make_request(
+		let mut workspaces = make_request(
 			ApiRequest::<ListUserWorkspacesRequest>::builder()
 				.headers(ListUserWorkspacesRequestHeaders {
 					authorization: auth.actor.token().clone(),
@@ -107,17 +109,14 @@ impl Context for WorkspaceContext {
 		.body
 		.workspaces;
 
-		let workspace_id = match name {
-			Some(name) => {
-				workspaces
-					.into_iter()
-					.find(|workspace| workspace.name == name)
-					.ok_or(AppError::NotFound {
-						kind: "workspace".to_string(),
-						name,
-					})?
-					.id
-			}
+		let workspace = match name {
+			Some(name) => workspaces
+				.into_iter()
+				.find(|workspace| workspace.name == name)
+				.ok_or(AppError::NotFound {
+					kind: "workspace".to_string(),
+					name,
+				})?,
 			None => {
 				if workspaces.is_empty() {
 					return Err(AppError::NoWorkspace);
@@ -133,11 +132,15 @@ impl Context for WorkspaceContext {
 				.raw_prompt()?
 				.index;
 
-				workspaces[index].id
+				workspaces.swap_remove(index)
 			}
 		};
 
-		Ok(Self { auth, workspace_id })
+		Ok(Self {
+			auth,
+			workspace_id: workspace.id,
+			workspace_name: workspace.data.name,
+		})
 	}
 }
 
