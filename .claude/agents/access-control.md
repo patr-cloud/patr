@@ -63,6 +63,7 @@ For the feature in front of you:
    - An owner can never lock themselves out.
    - Leaving or deleting a workspace has to clean up the feature's bindings.
    - The frontend's permission checks have to match, which is the frontend agent's to change. Flag it.
+   - The CLI lists the types of resource a role can be granted on by hand (`--on` and the question behind it, in `cli/src/commands/workspaced/role_binding.rs`), which is the cli agent's to change. Flag it.
    - Default roles are immutable. A new route that writes a role must refuse them (`RoleIsImmutable`).
    - Being a kind of principal is never a permission, or anyone granted it passes as one. A route only a runner may call is `[Runner]`, needs `Runner::Edit` on the runner it names, and checks that `actor_data.id` is that runner and `actor_data.actor` is `ActorData::Runner`.
    - A runner's permissions are fixed in `api/src/models/permissions/runner.rs`, mirrored by its branch of `RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID` and pinned by a parity test. Anything the runner calls with its token, or a CLI command run with it, must list `Runner` in `client_type` and need only a permission in that map.

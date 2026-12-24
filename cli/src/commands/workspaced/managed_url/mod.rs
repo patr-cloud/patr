@@ -404,7 +404,7 @@ async fn list_page(
 
 /// Lists every managed URL in the workspace that matches `search`, each with
 /// its ID and the URL it serves. It takes a request per page, and one more
-/// for the names of their domains.
+/// for the URLs they serve.
 async fn list_managed_urls(
 	ctx: &WorkspaceContext,
 	search: ManagedUrlSearchParams,

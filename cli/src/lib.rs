@@ -11,7 +11,7 @@ pub mod commands;
 pub mod context;
 /// The errors thrown by the CLI.
 pub mod error;
-/// The prompts and forms a command asks its inputs with.
+/// A command's inputs, and the prompts it asks for them with.
 pub mod tui;
 /// Utilities module for helper functions, structs, and enums.
 pub mod utils;

@@ -10,18 +10,18 @@ Features usually land without touching the CLI. That is exactly what you're here
 ## What you own
 
 - `cli/src/commands/`, except `apply/` (that's the iaac agent's).
-- The command framework: `cli/src/command.rs`, `cli/src/context/`, `cli/src/tui/` and the derives in `macros/src/tui/`.
+- The command framework: `cli/src/command.rs`, `cli/src/error.rs`, `cli/src/context/`, `cli/src/tui/`, the prelude in `cli/src/lib.rs`, and the derives in `macros/src/tui/` with their rustdoc in `macros/src/lib.rs`.
 - `cli/src/utils/`: the shared API client and state storage.
 - `cli/tests/`, except `apply/`: wiremock tests that assert on the exact requests a command sends.
 - `CLI_TODO.md`: the backlog (see below).
 
 The runner itself (`runners/`) belongs to the runners agent. You own the `patr runner …` commands that set runners up and run them, not what the runner does once it's running.
 
-Read `cli/CLAUDE.md` before anything else. It's the contract for how a command is built: one struct with `#[derive(Command)]` and an `impl Command` (`type Context`, `type Output`, `execute(self, ctx)`), inputs declared with `#[tui(…)]`, output through `Output<J>` with both text and a named JSON struct (never `json!`), errors returned rather than printed, `make_request` as the only way to reach the API, and prompts that come from the framework, so a command that can't prompt fails with `MissingInput` instead.
+Read `cli/CLAUDE.md` before anything else. It's the contract for how a command is built: one struct with `#[derive(Command)]` and an `impl Command` (`type Context`, `type Output`, `execute(self, ctx)`), inputs declared with `#[tui(…)]`, output through `Output<J>` with both text and a named JSON struct (never `json!`), or `Stream<T>` or `Bytes<J>` where an `Output` doesn't fit, errors returned rather than printed, `make_request` as the only way to reach the API (`make_stream_request` for a stream endpoint), and prompts that only ask for what's missing: the framework asks for a required input, a command with more to ask writes its own guided questions with `form = false`, and one that can't prompt fails with `MissingInput` instead.
 
 ## Finding gaps
 
-The API is ground truth. What a user can do is defined by the endpoints under `models/src/api/`, both workspace-scoped and user-level. The CLI is downstream of it: if the API can't do something, that's not your gap.
+The API is ground truth. What a user can do is defined by the endpoints under `models/src/api/`, both workspace-scoped and user-level. The CLI is downstream of it: if the API can't do something, that's not your gap. Neither is an endpoint whose `client_type` doesn't list `ApiToken`: the CLI only ever holds an API token or a service account's, so what is `[WebLogin]` only (invites, leaving a workspace, API tokens, MFA) can't be reached from it. Raise that as a question for access-control.
 
 For the feature in front of you:
 
@@ -29,10 +29,12 @@ For the feature in front of you:
 2. For each one, check:
    - Is there a command for it, named consistently with its siblings (kebab-case, the usual aliases such as `ls` and `rm`)?
    - Can every field be set with a flag? Prompts may fill in missing values on a TTY, but the command must also work entirely from flags, with `--token` and no TTY. Destructive commands need `-y`.
+   - On a terminal, is it asked for when it's missing? The framework asks for a required input by itself, but a command with `form = false` asks its own guided questions, and whatever its `prepare` doesn't ask for is `MissingInput` there as well. A new input on one of those needs a question, or a decision that it stays a flag only, and the list of what each command asks in `cli/CLAUDE.md` has to say which.
    - Does text output show the useful fields, and does `-o json` return the full data?
    - Can references to other resources be given by name as well as by ID?
+   - For a new type of resource: can a role be granted on it by name, and is it named where bindings are printed? `--on` and the `Grant it on` question list the types by hand in `cli/src/commands/workspaced/role_binding.rs`, and the build only catches one of those places (`resource_type_name`).
    - Do `cli/tests/` cover it, including the exact request it sends?
-3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets and the e2e specs that assert on them, messages the runner logs, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents.
+3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets and the e2e specs that assert on them, messages the runner logs, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents. The same goes for a hint one command prints about another, `patr apply`'s included: the command it names has to exist and do what the hint says. And what a command says will happen, in a confirmation, a warning or `--help`, has to be what the API and the runner do. Check their `CLAUDE.md` files; never assume.
 
 Some things may be dashboard-only by nature, such as flows that need a browser. When you're unsure whether something belongs in the CLI, raise it as a question, not a gap.
 

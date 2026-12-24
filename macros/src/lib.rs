@@ -223,37 +223,38 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// `flag` with one gets a `--no-` form. A `validate` on a `number` is a
 /// function that takes the number and refuses it with an error.
 ///
-/// A `secret` is a line of text that is never shown: not as it is typed, not
-/// on the form, and not when the flags are printed. A `select` field is a
-/// `ValueEnum`, given as one of its values or picked from them on the form. A
-/// `file` field is a `PathBuf`, which the shell is told to complete as a path,
-/// and which is completed to the paths that exist as it is typed on the form.
+/// A `secret` is a line of text that is never shown: not as it is typed, and
+/// not when the flags are printed. A `select` field is a `ValueEnum`, given
+/// as one of its values, or picked from them when it is asked for. A `file`
+/// field is a `PathBuf`, which the shell is told to complete as a path, and
+/// which is completed to the paths that exist as it is typed when it is asked
+/// for.
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
 /// `KEY=VALUE`, or with the `separator` in place of the `=`. A `map(file)`
-/// field is one whose values are `PathBuf`s, which are asked for on the form
-/// as a `file` is, after the key.
+/// field is one whose values are `PathBuf`s. A map is never required, so it
+/// is never asked for.
 ///
 /// A `list(<kind>)` field is a `Vec` of what `<kind>` holds, which is `text`
 /// or `search = X`. Its flag is given once per item, or once with the items
 /// separated by commas, and so is its `env`. A `Vec` is required, so it
 /// needs at least one item, and an `Option<Vec>` is `None` when it was given
-/// none. It can't be `positional`, and has no `scope` or `default`. On the
-/// form its items are listed under it, where each can be removed and more can
-/// be added.
+/// none. It can't be `positional`, and has no `scope` or `default`. A
+/// required one that is asked for is asked for one item.
 ///
 /// A `group` field is an enum with `#[derive(TuiGroup)]`, or an `Option` of one.
 /// Its flag takes the variant, and every field of the variants is a flag of
-/// the command as well. It can't be `positional`, and has no `default`. On the
-/// form the inputs of the variant that is picked are listed under it.
+/// the command as well. It can't be `positional`, and has no `default`. When
+/// it is asked for, the variant is, and then the required inputs of that
+/// variant.
 ///
 /// A `struct` field is a struct with `#[derive(TuiStruct)]`, or an `Option` of
 /// one. It has no flag of its own: every field of the struct is a flag of the
 /// command, with the name of the `struct` field before its own, and `--help`
 /// lists them under the field's doc comment. It takes no modifiers. An
 /// `Option` of one is `None` when none of its flags was given, and with any of
-/// them the required fields of the struct are required inputs of the command.
-/// On the form the fields are listed under it.
+/// them the required fields of the struct are required inputs of the command,
+/// which are asked for one by one.
 ///
 /// A field of a patch type is a change to a value instead of the value, for
 /// a command that updates something. The type says so, with no attribute. A
@@ -264,28 +265,26 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// `select`, `file`, `search` or `struct` field that is a `Patch<T>` also gets
 /// `--clear-<flag>`, which unsets it. A patch is never
 /// required, a key or an item can't be both given and removed, and
-/// `--clear-<flag>` can't be given with what it clears. On the form
-/// a patch is edited as what it is a patch of, and what is changed there
-/// becomes part of it. `prepare` sees a `MapPatchInput`, a `ListPatchInput`
-/// or a `PatchInput`, whose `fill` shows the current value below what the
-/// flags gave; a map is shown the entries it holds now whose values the
-/// form can't show with `fill_current`. A patch type goes with no other kind, can't be
+/// `--clear-<flag>` can't be given with what it clears. A patch is never
+/// asked for. `prepare` sees a `MapPatchInput`, a `ListPatchInput` or a
+/// `PatchInput`, each of which says whether its flags were given, and the
+/// last two take a change that the command asked for itself with `set`. A
+/// patch type goes with no other kind, can't be
 /// `positional`, and can't be in a `TuiGroup` or a `TuiStruct`, and a `Patch`
 /// has no `scope` or `default`.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
-/// It is given by name or ID, or picked from a list on the form. `scope =
+/// It is given by name or ID, or picked from a list when it is asked for. `scope =
 /// <field>` names the required field declared before it whose value is the
 /// `Scope` of `X`, such as the repository of an image. Inputs are resolved in
 /// the order they are declared.
 ///
-/// When a required input wasn't given, or `--interactive` was, the inputs are
-/// set on a form with a row per input. `#[command(submit = "…")]` on the
-/// struct is the text of the row that submits it, and `#[command(validate =
-/// <fn>)]` is a function that takes the finished command and refuses it with
-/// an error, which the form shows. With `#[command(form = false)]` the command
-/// never opens the form and has no `--interactive`, so a required input that
-/// wasn't given is an error.
+/// A required input that wasn't given is asked for on a terminal, with the
+/// prompt of its kind, one after another. `#[command(validate = <fn>)]` on
+/// the struct is a function that takes the finished command and refuses it
+/// with an error. With `#[command(form = false)]` nothing is asked for, so a
+/// required input that wasn't given is an error, unless the command's
+/// `prepare` asks for it itself.
 ///
 /// ## Example usage:
 /// ```rust,ignore
@@ -301,8 +300,8 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
 /// every input optional, and a struct `CreateWorkspaceInputs` that holds them
 /// while they are filled in. The `run` of the args builds the context, calls
-/// the command's `prepare`, opens the form if it has to, and executes the
-/// command.
+/// the command's `prepare`, asks for the required inputs that are still
+/// missing, and executes the command.
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
 	tui::command(input)
@@ -360,8 +359,8 @@ pub fn command(input: TokenStream) -> TokenStream {
 /// struct `UrlTypeInputs` that holds the variant that is picked as `variant`
 /// and an input per field while they are filled in, which is what a command's
 /// `prepare` sees. `UrlTypeInputs::new` builds those from what clap parsed, and
-/// the enum's `Group` impl is its row on the form, the prompts of that row and
-/// the ones under it, and how the inputs become the enum. The derive of the
+/// the enum's `Group` impl is which of its required inputs are missing, how
+/// each is asked for, and how the inputs become the enum. The derive of the
 /// command names the three by adding to the name of the field's type, so they
 /// have to be in scope wherever the enum is.
 #[proc_macro_derive(TuiGroup, attributes(tui))]
@@ -408,8 +407,8 @@ pub fn tui_group(input: TokenStream) -> TokenStream {
 /// `from_matches` to read them back, and a struct `ProbeInputs` that holds an
 /// input per field while they are filled in, which is what a command's
 /// `prepare` sees. `ProbeInputs::new` builds those from what clap parsed, and
-/// the struct's `TuiStruct` impl is its row on the form, the prompts of that row
-/// and the ones under it, and how the inputs become the struct. The derive of
+/// the struct's `TuiStruct` impl is which of its required fields are missing,
+/// how each is asked for, and how the inputs become the struct. The derive of
 /// the command names the two by adding to the name of the field's type, so
 /// they have to be in scope wherever the struct is. For each `struct` field it
 /// also generates the `clap::Args` that carries the prefix, named after the
