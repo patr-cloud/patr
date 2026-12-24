@@ -8,6 +8,7 @@ use crate::prelude::*;
 ///
 /// It shows the roles the member holds, and what they hold them on.
 #[derive(Command)]
+#[command(form = false)]
 pub struct MemberInfo {
 	/// The email or user ID of the member to print info about
 	#[tui(text, positional)]
@@ -17,6 +18,16 @@ pub struct MemberInfo {
 impl Command for MemberInfo {
 	type Context = WorkspaceContext;
 	type Output = Output<WorkspaceMember>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if ctx.interactable() && inputs.member.get().is_none() {
+			inputs
+				.member
+				.set(super::pick_member(ctx, true).await?.user.data.email);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self { member: given } = self;

@@ -1,5 +1,8 @@
+use std::fmt::{self, Display, Formatter};
+
 use clap::Subcommand;
-use models::api::workspace::rbac::role::*;
+use inquire::{MultiSelect, list_option::ListOption, validator::Validation};
+use models::api::workspace::rbac::{Permission, role::*};
 
 pub use self::{
 	create::CreateRoleArgs,
@@ -20,6 +23,63 @@ mod info;
 mod list;
 /// Change a role
 mod update;
+
+/// A permission on the list that a role's permissions are picked from
+struct PermissionChoice {
+	/// The ID of the permission
+	id: Uuid,
+	/// The name of the permission, which is what it is listed as
+	name: String,
+}
+
+impl Display for PermissionChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.name)
+	}
+}
+
+/// Asks which permissions a role grants, on a list of every permission with
+/// the `ticked` ones ticked, which typing narrows down. With `required`, at
+/// least one has to be picked. It hands back each one that is picked with
+/// its name.
+async fn pick_permissions(
+	ctx: &WorkspaceContext,
+	ticked: &[Uuid],
+	required: bool,
+) -> Result<Vec<(Uuid, String)>, AppError> {
+	let choices = Permission::page(ctx, &(), "", 0)
+		.await?
+		.items
+		.into_iter()
+		.map(|(id, permission)| PermissionChoice {
+			id,
+			name: permission.name,
+		})
+		.collect::<Vec<_>>();
+	let ticked = choices
+		.iter()
+		.enumerate()
+		.filter(|(_, choice)| ticked.contains(&choice.id))
+		.map(|(index, _)| index)
+		.collect::<Vec<_>>();
+
+	let mut select = MultiSelect::new("Permissions", choices).with_default(&ticked);
+	if required {
+		select = select.with_validator(|picked: &[ListOption<&PermissionChoice>]| {
+			Ok(if picked.is_empty() {
+				Validation::Invalid("Pick at least one permission".into())
+			} else {
+				Validation::Valid
+			})
+		});
+	}
+
+	Ok(select
+		.prompt()?
+		.into_iter()
+		.map(|PermissionChoice { id, name }| (id, name))
+		.collect())
+}
 
 /// All role related commands
 #[derive(Debug, Clone, Subcommand)]

@@ -115,10 +115,12 @@ struct Input {
 	field: TokenStream2,
 	/// Turns what was parsed into the input of the field
 	given: TokenStream2,
-	/// Its row on the form, if it has one
-	row: Option<TokenStream2>,
-	/// Opens the prompt of its row, and says whether it was answered
-	edit: Option<TokenStream2>,
+	/// Adds it to `__missing` when it is required and has no value, if it
+	/// can be
+	missing: Option<TokenStream2>,
+	/// Asks for it when it is required and has no value, and then returns
+	/// that it did, if it can be
+	ask: Option<TokenStream2>,
 	/// Takes the value of the field out of its input
 	finish: TokenStream2,
 	/// The field whose value scopes the lookup of this one
@@ -325,6 +327,37 @@ impl Spec<'_> {
 		)
 	}
 
+	/// What reports and what asks for a required input that holds a single
+	/// value or a list: the statement that adds it to `__missing` when it has
+	/// none, and the one that then asks for it with `prompt` and returns that
+	/// it did
+	fn required(&self, prompt: TokenStream2) -> (TokenStream2, TokenStream2) {
+		let Self {
+			ident,
+			description,
+			at,
+			..
+		} = self;
+
+		(
+			quote! {
+				if inputs.#ident.get().is_none() {
+					__missing.push(crate::error::MissingFlag {
+						flag: ::std::string::ToString::to_string(#at),
+						description: ::std::string::ToString::to_string(#description),
+					});
+				}
+			},
+			quote! {
+				if inputs.#ident.get().is_none() {
+					#prompt;
+
+					return ::core::result::Result::Ok(true);
+				}
+			},
+		)
+	}
+
 	/// Takes the value of the field out of its input, which has to hold one
 	/// when it is `required`
 	fn finish(&self, required: bool) -> TokenStream2 {
@@ -446,32 +479,6 @@ fn group_type(ty: &Type, suffix: &str) -> Result<Path, Error> {
 	segment.ident = format_ident!("{}{suffix}", segment.ident);
 
 	Ok(path)
-}
-
-/// The prompt of the row of a patch, which changes a copy of what the patch
-/// holds and sets the patch to it when it changed. `copy` is what the copy is
-/// called, and it starts as a clone of `source`. `change` asks for the change
-/// and leaves whether there was one in `__changed`, and `stored` is what the
-/// patch is then set to.
-fn edit_copy(
-	ident: &Ident,
-	copy: TokenStream2,
-	source: TokenStream2,
-	change: TokenStream2,
-	stored: TokenStream2,
-) -> TokenStream2 {
-	quote! {
-		{
-			let mut #copy = ::core::clone::Clone::clone(#source);
-			#change
-
-			if __changed {
-				inputs.#ident.set(#stored);
-			}
-
-			__changed
-		}
-	}
 }
 
 /// The types a type is of, when it is the generic type called `name`: the

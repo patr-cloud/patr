@@ -4,6 +4,7 @@ use crate::prelude::*;
 
 /// Remove a member from the workspace
 #[derive(Command)]
+#[command(form = false)]
 pub struct RemoveMember {
 	/// The email or user ID of the member to remove
 	#[tui(text, positional)]
@@ -16,6 +17,16 @@ pub struct RemoveMember {
 impl Command for RemoveMember {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if ctx.interactable() && inputs.member.get().is_none() {
+			inputs
+				.member
+				.set(super::pick_member(ctx, false).await?.user.data.email);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self { member: given, yes } = self;

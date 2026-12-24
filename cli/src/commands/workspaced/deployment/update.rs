@@ -1,20 +1,27 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+	collections::BTreeMap,
+	fmt::{self, Display, Formatter},
+	path::PathBuf,
+};
 
+use inquire::{Confirm, CustomType, CustomUserError, Select, Text, validator::Validation};
 use models::api::workspace::{deployment::*, runner::*};
 
 use super::{
 	check_volume_path,
 	create::{Probe, ProbeArgs, ProbeInputs},
+	edit_variables,
 	read_config_mount,
 	read_env_file,
 	resolve_env_secret,
 };
-use crate::prelude::*;
+use crate::{prelude::*, tui::Input};
 
 /// Change a deployment
 ///
 /// Only what is given changes, and the rest of the deployment stays as it
-/// is. Its registry and its image can't change.
+/// is. Its registry and its image can't change. On a terminal, a deployment
+/// that is given with nothing to change is asked what to change.
 #[derive(Command)]
 #[command(validate = check, form = false)]
 pub struct UpdateDeployment {
@@ -149,34 +156,436 @@ async fn get_deployment(
 	.body)
 }
 
+/// Confirms moving a deployment that has volumes to another runner, which
+/// deletes them on the runner it leaves
+fn confirm_move(ctx: &WorkspaceContext, name: &str, yes: &Confirmation) -> Result<(), AppError> {
+	ctx.confirm(
+		&format!(
+			"Move deployment `{name}` in the workspace `{}` to another runner? Its volumes on the \
+			 runner it leaves will be deleted",
+			ctx.workspace_name
+		),
+		yes,
+	)
+}
+
+/// Sends a deployment as it is to be from now on, and says that it was
+/// updated
+async fn send_update(
+	ctx: &WorkspaceContext,
+	deployment_id: Uuid,
+	request: UpdateDeploymentRequest,
+) -> Result<Output<ApiSuccessResponseBody<()>>, AppError> {
+	let name = request.name.clone();
+
+	make_request(
+		ApiRequest::<UpdateDeploymentRequest>::builder()
+			.path(UpdateDeploymentPath {
+				workspace_id: ctx.workspace_id,
+				deployment_id,
+			})
+			.headers(UpdateDeploymentRequestHeaders {
+				authorization: ctx.actor.token().clone(),
+				user_agent: constants::USER_AGENT,
+			})
+			.body(request)
+			.build(),
+	)
+	.await?;
+
+	Ok(Output {
+		text: format!("Updated deployment `{name}`"),
+		json: ApiSuccessResponseBody::empty(),
+	})
+}
+
+/// What `deployment update` lists when it asks what to change: the parts of
+/// a deployment that can be changed there, and the two rows that end the
+/// question
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+	/// The name of the deployment
+	Name,
+	/// The tag of its image
+	Tag,
+	/// The runner it runs on
+	Runner,
+	/// The fewest and the most instances it runs
+	Instances,
+	/// The ports it exposes
+	Ports,
+	/// Its environment variables
+	Variables,
+	/// Sends the changes
+	Save,
+	/// Leaves without changing anything
+	Cancel,
+}
+
+/// A row of the list that `deployment update` asks what to change on
+struct SectionChoice {
+	/// What the row is of
+	section: Section,
+	/// What it is listed as: the part with what it holds
+	shown: String,
+}
+
+impl Display for SectionChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.shown)
+	}
+}
+
+/// A row of the list that the ports of a deployment are changed on: the ones
+/// it exposes, and below them what can be done
+#[derive(Clone, Copy, PartialEq)]
+enum PortChoice {
+	/// A port it exposes, which picking asks whether to stop exposing
+	Port(u16),
+	/// Exposes another
+	Add,
+	/// Leaves the list
+	Done,
+}
+
+impl Display for PortChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Port(port) => write!(f, "{port}"),
+			Self::Add => f.write_str("+ Add one"),
+			Self::Done => f.write_str("Done"),
+		}
+	}
+}
+
+/// Refuses an empty answer to a question that needs one
+fn required(given: &str) -> Result<Validation, CustomUserError> {
+	Ok(if given.is_empty() {
+		Validation::Invalid("It can't be empty".into())
+	} else {
+		Validation::Valid
+	})
+}
+
+/// Asks for changes to the ports a deployment exposes, on a list of them: to
+/// stop exposing one, or to expose another. One that is in `probed`, which a
+/// probe checks, can't be taken away.
+fn edit_ports(
+	ports: &mut BTreeMap<StringifiedU16, ExposedPortType>,
+	probed: &[u16],
+) -> Result<(), AppError> {
+	let mut help = None::<String>;
+
+	loop {
+		let mut options = ports
+			.keys()
+			.map(|port| PortChoice::Port(port.value()))
+			.collect::<Vec<_>>();
+		options.extend([PortChoice::Add, PortChoice::Done]);
+		let cursor = options
+			.iter()
+			.position(|option| *option == PortChoice::Add)
+			.unwrap_or_default();
+
+		let mut select = Select::new("Ports", options)
+			.without_filtering()
+			.with_starting_cursor(cursor);
+		if let Some(help) = &help {
+			select = select.with_help_message(help);
+		}
+
+		let picked = select.prompt_skippable()?;
+		help = None;
+
+		match picked {
+			Some(PortChoice::Port(port)) if probed.contains(&port) => {
+				help = Some(format!(
+					"A probe checks {port}. Change the probe first, with its flags"
+				));
+			}
+			Some(PortChoice::Port(port)) => {
+				if Confirm::new(&format!("Stop exposing {port}?"))
+					.with_default(false)
+					.prompt_skippable()? ==
+					Some(true)
+				{
+					ports.remove(&StringifiedU16::new(port));
+				}
+			}
+			Some(PortChoice::Add) => {
+				let exposed = ports.keys().map(StringifiedU16::value).collect::<Vec<_>>();
+
+				let Some(port) = Text::new("HTTP port to expose")
+					.with_validator(move |given: &str| {
+						Ok(match given.parse::<u16>() {
+							Ok(port) if exposed.contains(&port) => {
+								Validation::Invalid("It is exposed already".into())
+							}
+							Ok(_) => Validation::Valid,
+							Err(_) => Validation::Invalid("Enter a port, from 0 to 65535".into()),
+						})
+					})
+					.prompt_skippable()?
+				else {
+					continue;
+				};
+
+				if let Ok(port) = port.parse::<u16>() {
+					ports.insert(StringifiedU16::new(port), ExposedPortType::Http);
+				}
+			}
+			Some(PortChoice::Done) | None => return Ok(()),
+		}
+	}
+}
+
+/// Asks what to change in a deployment, on a list of the parts that can be
+/// changed there with what each holds, until the changes are saved: the
+/// deployment is then sent as it is to be, with everything else as
+/// `deployment` and `current` have it, after the confirmation of a move to
+/// another runner. A save that is refused, by the API or at that
+/// confirmation, goes back to the list and says why. Leaving the list
+/// changes nothing.
+async fn ask_changes(
+	ctx: &WorkspaceContext,
+	deployment_id: Uuid,
+	deployment: &Deployment,
+	current: &DeploymentRunningDetails,
+	yes: &Confirmation,
+) -> Result<Output<ApiSuccessResponseBody<()>>, AppError> {
+	let names = resources_info(
+		ctx,
+		current
+			.environment_variables
+			.values()
+			.filter_map(EnvironmentVariableValue::secret_id)
+			.chain([deployment.runner]),
+	)
+	.await?;
+	let mut secrets = current
+		.environment_variables
+		.values()
+		.filter_map(EnvironmentVariableValue::secret_id)
+		.filter_map(|secret_id| Some((secret_id, names.get(&secret_id)?.name.clone())))
+		.collect::<BTreeMap<_, _>>();
+
+	let mut name = deployment.name.clone();
+	let mut tag = deployment.image_tag.clone();
+	let mut runner = (
+		deployment.runner,
+		names
+			.get(&deployment.runner)
+			.map(|runner| runner.name.clone())
+			.unwrap_or_else(|| deployment.runner.to_string()),
+	);
+	let mut edited = current.clone();
+
+	let probed = [&current.startup_probe, &current.liveness_probe]
+		.into_iter()
+		.flatten()
+		.map(|probe| probe.port)
+		.collect::<Vec<_>>();
+	let mut last = Section::Name;
+	let mut help = None::<String>;
+
+	loop {
+		let row = |section: Section, holds: String, changed: bool| SectionChoice {
+			section,
+			shown: match changed {
+				true => format!("{holds} (changed)"),
+				false => holds,
+			},
+		};
+
+		let mut rows = vec![
+			row(
+				Section::Name,
+				format!("Name: {name}"),
+				name != deployment.name,
+			),
+			row(
+				Section::Tag,
+				format!("Tag: {tag}"),
+				tag != deployment.image_tag,
+			),
+			row(
+				Section::Runner,
+				format!("Runner: {}", runner.1),
+				runner.0 != deployment.runner,
+			),
+			row(
+				Section::Instances,
+				match edited.min_horizontal_scale == edited.max_horizontal_scale {
+					true => format!("Instances: {}", edited.min_horizontal_scale),
+					false => format!(
+						"Instances: {} to {}",
+						edited.min_horizontal_scale, edited.max_horizontal_scale
+					),
+				},
+				edited.min_horizontal_scale != current.min_horizontal_scale ||
+					edited.max_horizontal_scale != current.max_horizontal_scale,
+			),
+			row(
+				Section::Ports,
+				match edited.ports.is_empty() {
+					true => "Ports: none".to_string(),
+					false => format!(
+						"Ports: {}",
+						edited
+							.ports
+							.keys()
+							.map(ToString::to_string)
+							.collect::<Vec<_>>()
+							.join(", ")
+					),
+				},
+				edited.ports != current.ports,
+			),
+			row(
+				Section::Variables,
+				match edited.environment_variables.len() {
+					0 => "Environment variables: none".to_string(),
+					count => format!("Environment variables: {count}"),
+				},
+				edited.environment_variables != current.environment_variables,
+			),
+		];
+
+		let changed = rows.iter().any(|row| row.shown.ends_with(" (changed)"));
+
+		rows.extend([
+			SectionChoice {
+				section: Section::Save,
+				shown: "Save".to_string(),
+			},
+			SectionChoice {
+				section: Section::Cancel,
+				shown: "Cancel".to_string(),
+			},
+		]);
+		let cursor = rows
+			.iter()
+			.position(|row| row.section == last)
+			.unwrap_or_default();
+		let page_size = rows.len();
+
+		let mut select = Select::new("What do you want to change?", rows)
+			.without_filtering()
+			.with_starting_cursor(cursor)
+			.with_page_size(page_size);
+		if let Some(help) = &help {
+			select = select.with_help_message(help);
+		}
+
+		last = select.prompt()?.section;
+		help = None;
+
+		match last {
+			Section::Name => {
+				if let Some(given) = Text::new("Name")
+					.with_initial_value(&name)
+					.with_validator(required)
+					.prompt_skippable()?
+				{
+					name = given;
+				}
+			}
+			Section::Tag => {
+				if let Some(given) = Text::new("Tag")
+					.with_initial_value(&tag)
+					.with_validator(required)
+					.prompt_skippable()?
+				{
+					tag = given;
+				}
+			}
+			Section::Runner => {
+				let mut picked = Input::new(None);
+
+				match crate::tui::search::<Runner>(ctx, &(), "Runner", &mut picked, true).await {
+					Ok(_) => {}
+					Err(AppError::InvalidInput(message)) => help = Some(message),
+					Err(error) => return Err(error),
+				}
+
+				if let Some(picked) = picked.shown().zip(picked.into_value()) {
+					runner = (picked.1, picked.0);
+				}
+			}
+			Section::Instances => {
+				let Some(min) = CustomType::<u16>::new("Fewest instances")
+					.with_default(edited.min_horizontal_scale)
+					.with_error_message("Enter a whole number")
+					.with_validator(|scale: &u16| {
+						Ok(match super::at_least_one(scale) {
+							Ok(()) => Validation::Valid,
+							Err(error) => Validation::Invalid(error.into()),
+						})
+					})
+					.prompt_skippable()?
+				else {
+					continue;
+				};
+				let Some(max) = CustomType::<u16>::new("Most instances")
+					.with_default(edited.max_horizontal_scale.max(min))
+					.with_error_message("Enter a whole number")
+					.with_validator(move |scale: &u16| {
+						Ok(if *scale < min {
+							Validation::Invalid("It can't be less than the fewest".into())
+						} else {
+							Validation::Valid
+						})
+					})
+					.prompt_skippable()?
+				else {
+					continue;
+				};
+
+				edited.min_horizontal_scale = min;
+				edited.max_horizontal_scale = max;
+			}
+			Section::Ports => edit_ports(&mut edited.ports, &probed)?,
+			Section::Variables => {
+				edit_variables(ctx, &mut edited.environment_variables, &mut secrets).await?;
+			}
+			Section::Save if changed => {
+				let saved = async {
+					if runner.0 != deployment.runner && !current.volumes.is_empty() {
+						confirm_move(ctx, &deployment.name, yes)?;
+					}
+
+					send_update(
+						ctx,
+						deployment_id,
+						UpdateDeploymentRequest {
+							name: name.clone(),
+							image_tag: tag.clone(),
+							runner: runner.0,
+							machine_type: deployment.machine_type,
+							running_details: edited.clone(),
+						},
+					)
+					.await
+				}
+				.await;
+
+				match saved {
+					Err(AppError::Aborted) => help = Some("It wasn't saved".to_string()),
+					Err(AppError::ApiError { message, .. }) => help = Some(message),
+					saved => return saved,
+				}
+			}
+			Section::Save => help = Some("Nothing is changed yet".to_string()),
+			Section::Cancel => return Err(AppError::Aborted),
+		}
+	}
+}
+
 impl Command for UpdateDeployment {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
-		if ![
-			inputs.name.is_given(),
-			inputs.tag.is_given(),
-			inputs.runner.is_given(),
-			inputs.min_horizontal_scale.is_given(),
-			inputs.max_horizontal_scale.is_given(),
-			inputs.deploy_on_push.is_given(),
-			inputs.port.is_given(),
-			inputs.env.is_given(),
-			inputs.env_secret.is_given(),
-			inputs.env_file.is_given(),
-			inputs.startup_probe.is_given(),
-			inputs.liveness_probe.is_given(),
-			inputs.config_mount.is_given(),
-			inputs.volume.is_given(),
-		]
-		.contains(&true)
-		{
-			return Err(AppError::InvalidInput(
-				"nothing to update: pass at least one flag".to_string(),
-			));
-		}
-
 		if ctx.interactable() && inputs.deployment.get().is_none() {
 			crate::tui::search::<Deployment>(
 				ctx,
@@ -211,6 +620,35 @@ impl Command for UpdateDeployment {
 			yes,
 		} = self;
 
+		if name.is_none() &&
+			tag.is_none() &&
+			runner.is_none() &&
+			min_horizontal_scale.is_none() &&
+			max_horizontal_scale.is_none() &&
+			deploy_on_push.is_none() &&
+			port.is_empty() &&
+			env.is_empty() &&
+			env_secret.is_empty() &&
+			env_file.is_none() &&
+			startup_probe.is_keep() &&
+			liveness_probe.is_keep() &&
+			config_mount.is_empty() &&
+			volume.is_empty()
+		{
+			if !ctx.interactable() {
+				return Err(AppError::InvalidInput(
+					"nothing to update: pass at least one flag".to_string(),
+				));
+			}
+
+			let GetDeploymentInfoResponse {
+				deployment,
+				running_details,
+			} = get_deployment(ctx, deployment_id).await?;
+
+			return ask_changes(ctx, deployment_id, &deployment.data, &running_details, &yes).await;
+		}
+
 		let GetDeploymentInfoResponse {
 			mut deployment,
 			running_details: mut current,
@@ -219,14 +657,7 @@ impl Command for UpdateDeployment {
 		if runner.is_some_and(|runner| runner != deployment.data.runner) &&
 			!current.volumes.is_empty()
 		{
-			ctx.confirm(
-				&format!(
-					"Move deployment `{}` in the workspace `{}` to another runner? Its volumes \
-					 on the runner it leaves will be deleted",
-					deployment.data.name, ctx.workspace_name
-				),
-				&yes,
-			)?;
+			confirm_move(ctx, &deployment.data.name, &yes)?;
 
 			// The question can sit unanswered for a while, so the deployment is
 			// read again, and what is sent back is merged into what is there now.
@@ -330,40 +761,27 @@ impl Command for UpdateDeployment {
 			})
 			.collect();
 
-		make_request(
-			ApiRequest::<UpdateDeploymentRequest>::builder()
-				.path(UpdateDeploymentPath {
-					workspace_id: ctx.workspace_id,
-					deployment_id,
-				})
-				.headers(UpdateDeploymentRequestHeaders {
-					authorization: ctx.actor.token().clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.body(UpdateDeploymentRequest {
-					name: name.clone(),
-					image_tag: tag.unwrap_or(deployment.data.image_tag),
-					runner,
-					machine_type: deployment.data.machine_type,
-					running_details: DeploymentRunningDetails {
-						deploy_on_push: deploy_on_push.unwrap_or(current.deploy_on_push),
-						min_horizontal_scale,
-						max_horizontal_scale,
-						ports,
-						environment_variables,
-						startup_probe,
-						liveness_probe,
-						config_mounts,
-						volumes,
-					},
-				})
-				.build(),
+		send_update(
+			ctx,
+			deployment_id,
+			UpdateDeploymentRequest {
+				name,
+				image_tag: tag.unwrap_or(deployment.data.image_tag),
+				runner,
+				machine_type: deployment.data.machine_type,
+				running_details: DeploymentRunningDetails {
+					deploy_on_push: deploy_on_push.unwrap_or(current.deploy_on_push),
+					min_horizontal_scale,
+					max_horizontal_scale,
+					ports,
+					environment_variables,
+					startup_probe,
+					liveness_probe,
+					config_mounts,
+					volumes,
+				},
+			},
 		)
-		.await?;
-
-		Ok(Output {
-			text: format!("Updated deployment `{name}`"),
-			json: ApiSuccessResponseBody::empty(),
-		})
+		.await
 	}
 }

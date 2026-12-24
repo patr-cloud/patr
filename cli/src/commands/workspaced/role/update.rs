@@ -1,21 +1,14 @@
-use std::collections::BTreeMap;
+use models::api::workspace::rbac::{Permission, role::*};
 
-use models::api::workspace::rbac::{
-	ListAllPermissionsPath,
-	ListAllPermissionsRequest,
-	ListAllPermissionsRequestHeaders,
-	Permission,
-	role::*,
-};
-
-use crate::prelude::*;
+use crate::{prelude::*, tui::Input};
 
 /// Change a role
 ///
 /// Only what is given changes, and the rest of the role stays as it is. A
-/// built-in role can't be changed.
+/// built-in role can't be changed. On a terminal, a role that is given with
+/// nothing to change is asked what to change.
 #[derive(Command)]
-#[command(submit = "Update role")]
+#[command(form = false)]
 pub struct UpdateRole {
 	/// The role to update
 	#[tui(search = Role, positional)]
@@ -67,18 +60,18 @@ impl Command for UpdateRole {
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
-		if !ctx.interactive &&
-			!inputs.name.is_given() &&
-			!inputs.description.is_given() &&
-			!inputs.permission.is_given()
-		{
-			return Err(AppError::InvalidInput(
-				"nothing to update: pass at least one flag, or --interactive to edit it on a form"
-					.to_string(),
-			));
-		}
+		let given =
+			inputs.name.is_given() || inputs.description.is_given() || inputs.permission.is_given();
 
 		if !ctx.interactable() {
+			if !given {
+				return Err(AppError::InvalidInput(
+					"nothing to update: pass --name, --description, --clear-description, \
+					 --permission or --remove-permission"
+						.to_string(),
+				));
+			}
+
 			return Ok(());
 		}
 
@@ -91,46 +84,55 @@ impl Command for UpdateRole {
 			return Ok(());
 		};
 
-		let GetRoleInfoResponse { role, permissions } = get_role(ctx, role_id).await?;
-
-		let names = make_request(
-			ApiRequest::<ListAllPermissionsRequest>::builder()
-				.path(ListAllPermissionsPath {
-					workspace_id: ctx.workspace_id,
-				})
-				.headers(ListAllPermissionsRequestHeaders {
-					authorization: ctx.actor.token().clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await?
-		.body
-		.permissions
-		.into_iter()
-		.map(|WithId { id, data }| (id, data.name))
-		.collect::<BTreeMap<_, _>>();
-
-		inputs.name.fill(role.data.name);
-		if !role.data.description.is_empty() {
-			inputs
-				.description
-				.fill(|description| description.fill(role.data.description));
+		if given {
+			return Ok(());
 		}
-		inputs.permission.fill(
-			permissions
-				.into_iter()
-				.map(|permission_id| {
-					(
-						permission_id,
-						names
-							.get(&permission_id)
-							.cloned()
-							.unwrap_or_else(|| permission_id.to_string()),
-					)
-				})
-				.collect(),
-		);
+
+		let GetRoleInfoResponse { role, permissions } = get_role(ctx, role_id).await?;
+		let mut changed = false;
+
+		let mut name = Input::new(Some(role.data.name.clone()));
+		if !crate::tui::text("Name", &mut name)? {
+			return Err(AppError::Aborted);
+		}
+		if let Some(name) = name.into_value() &&
+			name != role.data.name
+		{
+			inputs.name.set(name);
+			changed = true;
+		}
+
+		let mut description =
+			Input::new((!role.data.description.is_empty()).then(|| role.data.description.clone()));
+		if !crate::tui::text("Description (empty for none)", &mut description)? {
+			return Err(AppError::Aborted);
+		}
+		if description.get().map(String::as_str).unwrap_or_default() != role.data.description {
+			inputs.description.set(description);
+			changed = true;
+		}
+
+		let current = permissions.into_iter().collect::<Vec<_>>();
+		let picked = super::pick_permissions(ctx, &current, false).await?;
+
+		let remove = current
+			.iter()
+			.filter(|id| !picked.iter().any(|(picked, _)| picked == *id))
+			.map(|id| (*id, id.to_string()))
+			.collect::<Vec<_>>();
+		let add = picked
+			.into_iter()
+			.filter(|(id, _)| !current.contains(id))
+			.collect::<Vec<_>>();
+
+		if !add.is_empty() || !remove.is_empty() {
+			inputs.permission.set(add, remove);
+			changed = true;
+		}
+
+		if !changed {
+			return Err(AppError::InvalidInput("nothing was changed".to_string()));
+		}
 
 		Ok(())
 	}

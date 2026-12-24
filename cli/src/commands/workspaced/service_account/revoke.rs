@@ -4,7 +4,9 @@ use models::api::workspace::{
 };
 
 use super::super::role_binding::{
+	ask_binding_resource,
 	binding_text,
+	pick_binding,
 	resolve_binding_resource,
 	resource_names,
 	role_names,
@@ -14,8 +16,10 @@ use crate::prelude::*;
 /// Revoke a role from a service account
 ///
 /// The role is revoked on the whole workspace or on one resource in it, as it
-/// was granted.
+/// was granted. On a terminal, a service account that is given without the
+/// role and what it is on is asked which of the roles it holds to revoke.
 #[derive(Command)]
+#[command(form = false)]
 pub struct RevokeServiceAccountRole {
 	/// The service account to revoke the role from
 	#[tui(search = ServiceAccount, positional)]
@@ -40,6 +44,62 @@ pub struct RevokeServiceAccountRole {
 impl Command for RevokeServiceAccountRole {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() {
+			return Ok(());
+		}
+
+		if inputs.account.get().is_none() {
+			crate::tui::search::<ServiceAccount>(
+				ctx,
+				&(),
+				"Service account",
+				&mut inputs.account,
+				false,
+			)
+			.await?;
+		}
+
+		let Some(service_account_id) = inputs.account.get().copied() else {
+			return Ok(());
+		};
+
+		match (inputs.role.get().is_some(), inputs.on.get().is_some()) {
+			(true, true) => {}
+			(false, true) => {
+				crate::tui::search::<Role>(ctx, &(), "Role", &mut inputs.role, false).await?;
+			}
+			(true, false) => {
+				inputs
+					.on
+					.set(ask_binding_resource(ctx, "Revoke it on").await?);
+			}
+			(false, false) => {
+				let GetServiceAccountInfoResponse {
+					service_account,
+					role_bindings,
+				} = super::get_service_account(ctx, service_account_id).await?;
+
+				if role_bindings.is_empty() {
+					return Err(AppError::InvalidInput(format!(
+						"the service account `{}` holds no role to revoke",
+						service_account.name
+					)));
+				}
+
+				let RoleBindingGrant {
+					role_id,
+					resource_id,
+				} = pick_binding(ctx, role_bindings).await?;
+
+				inputs.role.set(role_id);
+				inputs.on.set(resource_id.to_string());
+			}
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

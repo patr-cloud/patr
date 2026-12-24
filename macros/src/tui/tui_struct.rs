@@ -64,10 +64,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let mut input_fields = Vec::new();
 	let mut givens = Vec::new();
 	let mut sets = Vec::new();
-	let mut labels = Vec::new();
-	let mut rows = Vec::new();
-	let mut edits = Vec::new();
-	let mut resets = Vec::new();
+	let mut missing = Vec::new();
+	let mut asks = Vec::new();
 	let mut finishes = Vec::new();
 
 	for field in &fields.named {
@@ -135,24 +133,16 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			args,
 			field: input_field,
 			given,
-			row,
-			edit,
+			missing: field_missing,
+			ask,
 			finish,
 			secret,
 			..
 		} = Input::new(field, true)?;
 
-		let (Some(row), Some(edit)) = (row, edit) else {
-			return Err(Error::new(
-				field.span(),
-				"expected an input with a row on the form",
-			));
-		};
-
 		let help = description(&field.attrs);
 		let name = field_ident.to_string().trim_start_matches("r#").to_string();
 		let value_name = name.to_uppercase();
-		let label = name.replace('_', " ");
 		let own = format!("{{}}-{}", name.replace('_', "-"));
 		let negated = format!("no-{own}");
 		let negated_help = format!("The opposite of `--{own}`");
@@ -226,33 +216,12 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			},
 		);
 
-		resets.push(match &default {
-			Some(default) => quote! {
-				inputs.#field_ident = crate::tui::Input::new(::core::option::Option::None);
-				inputs.#field_ident.fill(#default);
-			},
-			None => quote! {
-				inputs.#field_ident.clear();
-			},
-		});
-
-		rows.push(quote! {
-			{
-				let row = #row;
-
-				crate::tui::Row {
-					flag: ::std::format!(#own, flag),
-					required: row.required && (required || set),
-					..row
-				}
-			}
-		});
-		edits.push(edit);
+		missing.extend(field_missing);
+		asks.extend(ask);
 
 		finishes.push(quote!(#field_ident: #finish));
 		field_idents.push(field_ident);
 		input_fields.push(input_field);
-		labels.push(label);
 	}
 
 	let context = match context {
@@ -264,7 +233,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			#(.chain([#sets]))*
 			.any(|set| set)
 	};
-	let children = (0..edits.len()).collect::<Vec<_>>();
 
 	let arg_names = arg_fields
 		.iter()
@@ -342,77 +310,32 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			type Context = #context;
 			type Inputs = #inputs_ident;
 
-			#[allow(unused_variables)]
-			fn row(
+			#[allow(unused_mut, unused_variables)]
+			fn missing(
 				inputs: &Self::Inputs,
-				flag: &'static str,
-				description: &'static str,
-				required: bool,
-			) -> crate::tui::Row {
-				let set = #set;
-				let children = ::std::vec![#(#rows,)*];
+				__flag: &str,
+				__required: bool,
+			) -> ::std::vec::Vec<crate::error::MissingFlag> {
+				let mut __missing = ::std::vec::Vec::new();
 
-				crate::tui::Row {
-					flag: flag.to_string(),
-					description,
-					value: set.then(|| {
-						[#(#labels,)*]
-							.into_iter()
-							.zip(&children)
-							.filter_map(|(label, row): (&str, &crate::tui::Row)| {
-								row.value
-									.as_ref()
-									.map(|value| ::std::format!("{} {}", label, value))
-							})
-							.collect::<::std::vec::Vec<_>>()
-							.join(", ")
-					}),
-					required: false,
-					needs: ::core::option::Option::None,
-					children,
+				if __required || #set {
+					#(#missing)*
 				}
+
+				__missing
 			}
 
 			#[allow(unused_variables)]
-			async fn edit(
+			async fn ask(
 				inputs: &mut Self::Inputs,
 				ctx: &Self::Context,
-				description: &str,
-				required: bool,
-				child: ::core::option::Option<usize>,
-				back: bool,
+				__required: bool,
 			) -> ::core::result::Result<bool, crate::error::AppError> {
-				let ::core::option::Option::Some(child) = child else {
-					if !required && #set {
-						let shown = <Self as crate::tui::TuiStruct>::row(inputs, "", "", required)
-							.value
-							.unwrap_or_default();
-						let mut remove = crate::tui::Input::new(::core::option::Option::None);
-
-						if !crate::tui::flag(&::std::format!("Remove `{}`?", shown), &mut remove)? ||
-							remove.get() != ::core::option::Option::Some(&true)
-						{
-							return ::core::result::Result::Ok(false);
-						}
-
-						#(#resets)*
-
-						return ::core::result::Result::Ok(true);
-					}
-
-					#(
-						if !#edits {
-							return ::core::result::Result::Ok(false);
-						}
-					)*
-
-					return ::core::result::Result::Ok(true);
-				};
-
-				match child {
-					#(#children => ::core::result::Result::Ok(#edits),)*
-					_ => ::core::result::Result::Ok(false),
+				if __required || #set {
+					#(#asks)*
 				}
+
+				::core::result::Result::Ok(false)
 			}
 
 			#[allow(unused_variables)]

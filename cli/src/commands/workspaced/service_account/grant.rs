@@ -4,6 +4,7 @@ use models::api::workspace::{
 };
 
 use super::super::role_binding::{
+	ask_binding_resource,
 	binding_text,
 	resolve_binding_resource,
 	resource_names,
@@ -15,8 +16,9 @@ use crate::prelude::*;
 ///
 /// The role is granted on the whole workspace or on one resource in it. A
 /// service account can hold a role on several resources, each granted on its
-/// own.
+/// own. On a terminal, what isn't given is asked for.
 #[derive(Command)]
+#[command(form = false)]
 pub struct GrantServiceAccountRole {
 	/// The service account to grant the role to
 	#[tui(search = ServiceAccount, positional)]
@@ -38,6 +40,35 @@ pub struct GrantServiceAccountRole {
 impl Command for GrantServiceAccountRole {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() {
+			return Ok(());
+		}
+
+		if inputs.account.get().is_none() {
+			crate::tui::search::<ServiceAccount>(
+				ctx,
+				&(),
+				"Service account",
+				&mut inputs.account,
+				false,
+			)
+			.await?;
+		}
+
+		if inputs.role.get().is_none() {
+			crate::tui::search::<Role>(ctx, &(), "Role", &mut inputs.role, false).await?;
+		}
+
+		if inputs.on.get().is_none() {
+			inputs
+				.on
+				.set(ask_binding_resource(ctx, "Grant it on").await?);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

@@ -1,9 +1,9 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, format_ident, quote};
-use syn::{Data, DataStruct, DeriveInput, Error, Fields, LitBool, LitStr, Path, parse_macro_input};
+use syn::{Data, DataStruct, DeriveInput, Error, Fields, LitBool, Path, parse_macro_input};
 
-use super::{Input, args_debug, description, is_patch, option_inner};
+use super::{Input, args_debug, is_patch, option_inner};
 
 /// Provides a derive macro for the `Command` trait.
 pub fn parse(input: TokenStream) -> TokenStream {
@@ -35,15 +35,10 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		));
 	};
 
-	let mut submit = None;
 	let mut validate = None;
 	let mut form = true;
 	for attr in attrs.iter().filter(|attr| attr.path().is_ident("command")) {
 		attr.parse_nested_meta(|meta| {
-			if meta.path.is_ident("submit") {
-				submit = Some(meta.value()?.parse::<LitStr>()?.value());
-				return Ok(());
-			}
 			if meta.path.is_ident("validate") {
 				validate = Some(meta.value()?.parse::<Path>()?);
 				return Ok(());
@@ -56,8 +51,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			Err(meta.error("unknown `command` attribute"))
 		})?;
 	}
-	let submit = submit.unwrap_or_else(|| "Submit".to_string());
-	let title = description(&attrs);
 
 	let context = quote!(<#ident as crate::command::Command>::Context);
 
@@ -96,39 +89,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		}
 	}
 
-	let edits = fields
-		.named
-		.iter()
-		.zip(&inputs)
-		.filter_map(|(field, input)| Some((field, input.edit.as_ref()?)))
-		.enumerate()
-		.map(|(index, (field, edit))| {
-			let scoped = fields
-				.named
-				.iter()
-				.zip(&inputs)
-				.filter(|(_, input)| input.scope.is_some() && input.scope == field.ident)
-				.map(|(field, _)| &field.ident)
-				.collect::<Vec<_>>();
-
-			if scoped.is_empty() {
-				return quote! {
-					#index => {
-						#edit;
-					}
-				};
-			}
-
-			quote! {
-				#index => {
-					if #edit {
-						#(inputs.#scoped.clear();)*
-					}
-				}
-			}
-		})
-		.collect::<Vec<_>>();
-
 	let args_ident = format_ident!("{ident}Args");
 	let args_doc = format!(" The flags of [`{ident}`]");
 	let inputs_ident = format_ident!("{ident}Inputs");
@@ -138,7 +98,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let arg_names = inputs.iter().flat_map(Input::arg_names);
 	let input_fields = inputs.iter().map(|input| &input.field);
 	let givens = inputs.iter().map(|input| &input.given);
-	let rows = inputs.iter().filter_map(|input| input.row.as_ref());
+	let missing = inputs.iter().filter_map(|input| input.missing.as_ref());
+	let asks = inputs.iter().filter_map(|input| input.ask.as_ref());
 	let finishes = inputs.iter().map(|input| &input.finish);
 	let validate = validate.iter();
 	let field_names = fields
@@ -147,36 +108,18 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		.map(|field| &field.ident)
 		.collect::<Vec<_>>();
 
-	let (interactive_arg, interactive_name, interactive, command) = if form {
-		(
-			Some(quote! {
-				#[doc = " Open the form to set the inputs, even when they are all provided"]
-				#[arg(long = "interactive")]
-				pub interactive: bool,
-			}),
-			Some(quote!(interactive,)),
-			quote!(interactive),
-			quote!(crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?),
-		)
+	let command = if form {
+		quote!(crate::tui::form::<#ident>(__inputs, &__ctx, &__ctx).await?)
 	} else {
-		(
-			None,
-			None,
-			quote!(false),
-			quote!(crate::tui::finish::<#ident>(__inputs)?),
-		)
+		quote!(crate::tui::finish::<#ident>(__inputs)?)
 	};
 
-	let debug_interactive = form.then(|| quote!(.field("interactive", &self.interactive)));
 	let (derives, debug) = args_debug(
 		&args_ident,
 		inputs
 			.iter()
 			.flat_map(|input| input.arg_names().map(move |name| (name, input.secret))),
-		quote! {
-			#debug_interactive
-			.field("context_flags", &self.context_flags)
-		},
+		quote!(.field("context_flags", &self.context_flags)),
 	);
 
 	Ok(quote! {
@@ -186,7 +129,6 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		#[derive(#derives, ::clap::Args)]
 		#vis struct #args_ident {
 			#(#arg_fields,)*
-			#interactive_arg
 			#[doc = " The flags of the command's context"]
 			#[command(flatten)]
 			pub context_flags: <#context as crate::context::Context>::Flags,
@@ -203,28 +145,23 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		impl crate::tui::Form for #ident {
 			type Inputs = #inputs_ident;
 
-			const TITLE: &'static str = #title;
-			const SUBMIT: &'static str = #submit;
+			#[allow(unused_mut, unused_variables)]
+			fn missing(inputs: &Self::Inputs) -> ::std::vec::Vec<crate::error::MissingFlag> {
+				let mut __missing = ::std::vec::Vec::new();
 
-			#[allow(unused_variables)]
-			fn rows(inputs: &Self::Inputs) -> ::std::vec::Vec<crate::tui::Row> {
-				::std::vec![#(#rows,)*]
+				#(#missing)*
+
+				__missing
 			}
 
 			#[allow(unused_variables)]
-			async fn edit(
+			async fn ask(
 				inputs: &mut Self::Inputs,
 				ctx: &#context,
-				index: usize,
-				child: ::core::option::Option<usize>,
-				back: bool,
-			) -> ::core::result::Result<(), crate::error::AppError> {
-				match index {
-					#(#edits)*
-					_ => {}
-				}
+			) -> ::core::result::Result<bool, crate::error::AppError> {
+				#(#asks)*
 
-				::core::result::Result::Ok(())
+				::core::result::Result::Ok(false)
 			}
 
 			fn finish(
@@ -248,7 +185,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 				crate::command::Output<::serde_json::Value>,
 				crate::error::AppError,
 			> {
-				let Self { #(#arg_names,)* #interactive_name context_flags } = self;
+				let Self { #(#arg_names,)* context_flags } = self;
 
 				<<#ident as crate::command::Command>::Output as crate::command::CommandResult>::supports(
 					global_args.output,
@@ -256,7 +193,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				let __ctx = <#context as crate::context::Context>::build(
 					context_flags,
-					crate::context::LocalContext::new(state, global_args.output, #interactive)?,
+					crate::context::LocalContext::new(state, global_args.output),
 				)
 				.await?;
 

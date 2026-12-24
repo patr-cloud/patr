@@ -3,7 +3,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::{Error, parse_quote, spanned::Spanned};
 
-use super::{Input, Spec, edit_copy, group_type, option_inner};
+use super::{Input, Spec, group_type, option_inner};
 
 /// Generates the code of a `group`
 pub(super) fn group(spec: &Spec) -> Result<Input, Error> {
@@ -42,9 +42,13 @@ pub(super) fn group(spec: &Spec) -> Result<Input, Error> {
 		given: quote! {
 			let #ident = #group_inputs::new(&__ctx, #flag, #ident, #flags).await?;
 		},
-		row: Some(quote!(#group::row(&inputs.#ident, #flag, #description, #required))),
-		edit: Some(quote! {
-			#group::edit(&mut inputs.#ident, ctx, #description, child, back).await?
+		missing: Some(quote! {
+			__missing.extend(#group::missing(&inputs.#ident, #flag, #description, #required));
+		}),
+		ask: Some(quote! {
+			if #group::ask(&mut inputs.#ident, ctx, #description, #required).await? {
+				return ::core::result::Result::Ok(true);
+			}
 		}),
 		finish: finish(
 			spec,
@@ -79,11 +83,6 @@ pub(super) fn structure(spec: &Spec) -> Result<Input, Error> {
 	let flags_doc = format!(" The flags of `{name}`, which all start with `--{long}-`");
 
 	let new = quote!(#struct_inputs::new(&__ctx, #flag, #ident.0).await?);
-	let edit = |edited: TokenStream2| {
-		quote! {
-			#tui_struct::edit(#edited, ctx, #description, #required, child, back).await?
-		}
-	};
 	let mut args = vec![parse_quote! {
 		#(#docs)*
 		#[command(flatten)]
@@ -136,10 +135,14 @@ pub(super) fn structure(spec: &Spec) -> Result<Input, Error> {
 			given: quote! {
 				let #ident = #new;
 			},
-			row: Some(quote! {
-				#tui_struct::row(&inputs.#ident, #flag, #description, #required)
+			missing: Some(quote! {
+				__missing.extend(#tui_struct::missing(&inputs.#ident, #flag, #required));
 			}),
-			edit: Some(edit(quote!(&mut inputs.#ident))),
+			ask: Some(quote! {
+				if #tui_struct::ask(&mut inputs.#ident, ctx, #required).await? {
+					return ::core::result::Result::Ok(true);
+				}
+			}),
 			finish: finish(
 				spec,
 				quote!(#tui_struct::finish(__inputs.#ident, #flag, #description, #required)?),
@@ -153,7 +156,6 @@ pub(super) fn structure(spec: &Spec) -> Result<Input, Error> {
 	let clear_doc = format!(" Unset what the `--{long}-…` flags set");
 	let struct_flags = format!("the --{long}-… flags");
 	let fields = quote!(::core::ops::Deref::deref(&inputs.#ident));
-	let edit = edit(quote!(&mut __fields));
 
 	args.push(parse_quote! {
 		#[doc = #clear_doc]
@@ -181,14 +183,20 @@ pub(super) fn structure(spec: &Spec) -> Result<Input, Error> {
 				crate::tui::PatchInput::new(__fields, __set, #clear, #struct_flags, #clear_flag)?
 			};
 		},
-		row: Some(quote!(#tui_struct::row(#fields, #flag, #description, false))),
-		edit: Some(edit_copy(
-			ident,
-			quote!(__fields),
-			fields,
-			quote!(let __changed = #edit;),
-			quote!(__fields),
-		)),
+		missing: Some(quote! {
+			__missing.extend(#tui_struct::missing(#fields, #flag, false));
+		}),
+		ask: Some(quote! {
+			{
+				let mut __fields = ::core::clone::Clone::clone(#fields);
+
+				if #tui_struct::ask(&mut __fields, ctx, false).await? {
+					inputs.#ident.set(__fields);
+
+					return ::core::result::Result::Ok(true);
+				}
+			}
+		}),
 		finish: quote! {
 			__inputs.#ident.finish(|__fields| {
 				#tui_struct::finish(__fields, #flag, #description, false)

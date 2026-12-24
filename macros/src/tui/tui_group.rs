@@ -74,8 +74,8 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 	let mut context = None::<Path>;
 	let mut names = Vec::new();
 	let mut variant_names = Vec::new();
-	let mut row_arms = Vec::new();
-	let mut edit_arms = Vec::new();
+	let mut missing_arms = Vec::new();
+	let mut ask_arms = Vec::new();
 	let mut finish_arms = Vec::new();
 
 	for (index, variant) in variants.iter().enumerate() {
@@ -102,9 +102,9 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 		});
 		names.push(kebab);
 
-		let mut rows = Vec::new();
+		let mut missing = Vec::new();
+		let mut asks = Vec::new();
 		let mut finishes = Vec::new();
-		let mut child = 0usize;
 
 		for field in fields {
 			let Some(field_ident) = &field.ident else {
@@ -189,24 +189,26 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			}
 
 			let Input {
-				row, edit, finish, ..
+				missing: field_missing,
+				ask,
+				finish,
+				..
 			} = syn::parse2::<Input>(field.to_token_stream())?;
 
-			if let (Some(row), Some(edit)) = (row, edit) {
-				rows.push(row);
-				edit_arms.push(quote! {
-					(::core::option::Option::Some(#variant_ident::#name), #child) => {
-						#edit;
-					}
-				});
-				child += 1;
-			}
-
+			missing.extend(field_missing);
+			asks.extend(ask);
 			finishes.push(quote!(#field_ident: #finish));
 		}
 
-		row_arms.push(quote! {
-			::core::option::Option::Some(#variant_ident::#name) => ::std::vec![#(#rows,)*],
+		missing_arms.push(quote! {
+			::core::option::Option::Some(#variant_ident::#name) => {
+				#(#missing)*
+			}
+		});
+		ask_arms.push(quote! {
+			::core::option::Option::Some(#variant_ident::#name) => {
+				#(#asks)*
+			}
 		});
 		finish_arms.push(quote! {
 			#variant_ident::#name => Self::#name { #(#finishes,)* },
@@ -355,51 +357,57 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 			type Context = #context;
 			type Inputs = #inputs_ident;
 
-			#[allow(unused_variables)]
-			fn row(
+			#[allow(unused_mut, unused_variables)]
+			fn missing(
 				inputs: &Self::Inputs,
-				flag: &'static str,
-				description: &'static str,
+				flag: &str,
+				description: &str,
 				required: bool,
-			) -> crate::tui::Row {
-				crate::tui::Row {
-					flag: flag.to_string(),
-					description,
-					value: inputs
-						.variant
-						.get()
-						.and_then(::clap::ValueEnum::to_possible_value)
-						.map(|choice| choice.get_name().to_string()),
-					required: required ||
-						::core::iter::empty::<bool>()
+			) -> ::std::vec::Vec<crate::error::MissingFlag> {
+				let mut __missing = ::std::vec::Vec::new();
+
+				match inputs.variant.get() {
+					#(#missing_arms)*
+					::core::option::Option::None => {
+						let __given = ::core::iter::empty::<bool>()
 							#(.chain([inputs.#member_idents.is_given()]))*
-							.any(|given| given),
-					needs: ::core::option::Option::None,
-					children: match inputs.variant.get() {
-						#(#row_arms)*
-						::core::option::Option::None => ::std::vec::Vec::new(),
-					},
+							.any(|given| given);
+
+						if required || __given {
+							__missing.push(crate::error::MissingFlag {
+								flag: ::std::string::ToString::to_string(flag),
+								description: ::std::string::ToString::to_string(description),
+							});
+						}
+					}
 				}
+
+				__missing
 			}
 
 			#[allow(unused_variables)]
-			async fn edit(
+			async fn ask(
 				inputs: &mut Self::Inputs,
 				ctx: &Self::Context,
 				description: &str,
-				child: ::core::option::Option<usize>,
-				back: bool,
+				required: bool,
 			) -> ::core::result::Result<bool, crate::error::AppError> {
-				let ::core::option::Option::Some(child) = child else {
-					return crate::tui::select(description, &mut inputs.variant);
-				};
+				match inputs.variant.get().copied() {
+					#(#ask_arms)*
+					::core::option::Option::None => {
+						let __given = ::core::iter::empty::<bool>()
+							#(.chain([inputs.#member_idents.is_given()]))*
+							.any(|given| given);
 
-				match (inputs.variant.get().copied(), child) {
-					#(#edit_arms)*
-					_ => {}
+						if required || __given {
+							crate::tui::select(description, &mut inputs.variant)?;
+
+							return ::core::result::Result::Ok(true);
+						}
+					}
 				}
 
-				::core::result::Result::Ok(true)
+				::core::result::Result::Ok(false)
 			}
 
 			#[allow(unused_variables)]

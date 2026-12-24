@@ -49,8 +49,7 @@ fn completions(given: &str) -> Result<Vec<String>, CustomUserError> {
 /// typed to the paths that exist, and says whether it was answered. An empty
 /// line leaves the input unset.
 ///
-/// `#[derive(Command)]` calls it when the row of a `file` is picked on the
-/// form, or when it is the only required input that is missing.
+/// `#[derive(Command)]` calls it for a required `file` that is missing.
 pub fn file(description: &str, input: &mut Input<PathBuf>) -> Result<bool, AppError> {
 	let initial = input
 		.get()

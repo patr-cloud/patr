@@ -2,7 +2,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::{Error, parse_quote, spanned::Spanned};
 
-use super::{Input, Kind, Spec, Tui, edit_copy, is_bool, is_confirmation, option_inner};
+use super::{Input, Kind, Spec, Tui, is_bool, is_confirmation, option_inner};
 
 /// Generates the code of an input that holds a single value: a `text`, a
 /// `number`, a `secret`, a `flag`, a `select`, a `file` or a `search`, or the
@@ -32,19 +32,14 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 	} = tui;
 	let patch = spec.patch.is_some();
 
-	let target = if patch {
-		quote!(&mut __input)
-	} else {
-		quote!(&mut inputs.#ident)
-	};
 	let optional = |extra: TokenStream2| vec![spec.arg(extra, quote!(Option<#inner>))];
 	let prompt = |function: &str| {
 		let function = format_ident!("{function}");
 
-		Some(quote!(crate::tui::#function(#description, #target)?))
+		Some(quote!(crate::tui::#function(#description, &mut inputs.#ident)?))
 	};
 
-	let (mut args, given, edit) = match kind {
+	let (mut args, given, prompt) = match kind {
 		Kind::Text => (optional(quote!()), quote!(#ident), prompt("text")),
 		Kind::Secret => (
 			optional(quote!(, hide_env_values = true)),
@@ -78,7 +73,7 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 			(
 				optional(quote!()),
 				given,
-				Some(quote!(crate::tui::number(#description, #target, #validate)?)),
+				Some(quote!(crate::tui::number(#description, &mut inputs.#ident, #validate)?)),
 			)
 		}
 		Kind::Search(resource) => {
@@ -93,8 +88,14 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 			};
 			let search = |within: TokenStream2| {
 				quote! {
-					crate::tui::search::<#resource>(ctx, #within, #description, #target, back)
-						.await?
+					crate::tui::search::<#resource>(
+						ctx,
+						#within,
+						#description,
+						&mut inputs.#ident,
+						false,
+					)
+					.await?
 				}
 			};
 
@@ -146,7 +147,7 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 		Kind::Flag if is_bool(ty) && default.is_none() => (
 			vec![spec.arg(quote!(), quote!(bool))],
 			quote!(#ident.then_some(true)),
-			Some(quote!(crate::tui::toggle(#target))),
+			None,
 		),
 		Kind::Flag if is_confirmation(ty) => {
 			let confirmation_flag = short
@@ -207,7 +208,7 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 						#value
 					}
 				},
-				Some(quote!(crate::tui::toggle(#target))),
+				None,
 			)
 		}
 		_ => {
@@ -219,49 +220,14 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 	};
 
 	let required = option_inner(ty).is_none() && !is_bool(ty) && !patch;
-	let row = edit.is_some().then(|| {
-		let value = match kind {
-			_ if is_bool(ty) => quote! {
-				::core::option::Option::Some(
-					inputs.#ident.get().copied().unwrap_or_default().to_string(),
-				)
-			},
-			Kind::Secret => quote!(inputs.#ident.get().map(|_| "***".to_string())),
-			Kind::Select => quote! {
-				inputs
-					.#ident
-					.get()
-					.and_then(::clap::ValueEnum::to_possible_value)
-					.map(|choice| choice.get_name().to_string())
-			},
-			Kind::File => quote!(inputs.#ident.get().map(|path| path.display().to_string())),
-			_ => quote!(inputs.#ident.shown()),
-		};
-		let needs = scope
-			.as_ref()
-			.map(|scope| {
-				let scope_name = scope.to_string().replace('_', " ");
-
-				quote!(inputs.#scope.get().is_none().then_some(#scope_name))
-			})
-			.unwrap_or_else(|| quote!(::core::option::Option::None));
-
-		quote! {
-			crate::tui::Row {
-				flag: #flag.to_string(),
-				description: #description,
-				value: #value,
-				required: #required,
-				needs: #needs,
-				children: ::std::vec::Vec::new(),
-			}
-		}
-	});
+	let (missing, ask) = prompt
+		.filter(|_| required)
+		.map(|prompt| spec.required(prompt))
+		.unzip();
 
 	if patch {
 		let (clear, clear_long, clear_flag) = spec.beside("clear");
 		let clear_doc = format!(" Unset `--{long}`");
-		let unsettable = matches!(kind, Kind::Text | Kind::File);
 
 		args.push(parse_quote! {
 			#[doc = #clear_doc]
@@ -280,31 +246,6 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 					crate::tui::PatchInput::new(__input, __set, #clear, #flag, #clear_flag)?
 				};
 			},
-			row,
-			edit: edit.map(|edit| {
-				edit_copy(
-					ident,
-					quote!(__input),
-					quote!(::core::ops::Deref::deref(&inputs.#ident)),
-					quote! {
-						let __unset = if #unsettable || __input.get().is_none() {
-							::core::option::Option::Some(false)
-						} else {
-							crate::tui::unset(#flag)?
-						};
-						let __changed = match __unset {
-							::core::option::Option::Some(true) => {
-								__input.clear();
-
-								true
-							}
-							::core::option::Option::Some(false) => #edit,
-							::core::option::Option::None => false,
-						};
-					},
-					quote!(__input),
-				)
-			}),
 			finish: quote! {
 				__inputs
 					.#ident
@@ -327,8 +268,8 @@ pub(super) fn scalar(spec: &Spec) -> Result<Input, Error> {
 				let #ident = crate::tui::Input::new(#given);
 			},
 		},
-		row,
-		edit,
+		missing,
+		ask,
 		finish: if is_bool(ty) {
 			quote!(__inputs.#ident.into_value().unwrap_or_default())
 		} else {

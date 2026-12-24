@@ -4,8 +4,10 @@ use crate::prelude::*;
 
 /// Create a new service account
 ///
-/// It is created without any roles, and its token is shown once.
+/// It is created without any roles, and its token is shown once. On a
+/// terminal, one that is given without its name is asked for.
 #[derive(Command)]
+#[command(form = false)]
 pub struct CreateServiceAccount {
 	/// The name of the service account
 	#[tui(text, positional)]
@@ -18,6 +20,24 @@ pub struct CreateServiceAccount {
 impl Command for CreateServiceAccount {
 	type Context = WorkspaceContext;
 	type Output = Output<CreateServiceAccountResponse>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() || inputs.name.get().is_some() {
+			return Ok(());
+		}
+
+		if !crate::tui::text("Name", &mut inputs.name)? || inputs.name.get().is_none() {
+			return Err(AppError::Aborted);
+		}
+
+		if !inputs.description.is_given() &&
+			!crate::tui::text("Description (empty for none)", &mut inputs.description)?
+		{
+			return Err(AppError::Aborted);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self { name, description } = self;

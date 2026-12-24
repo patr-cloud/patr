@@ -1,7 +1,11 @@
-use std::collections::BTreeMap;
+use std::{
+	collections::BTreeMap,
+	fmt::{self, Display, Formatter},
+};
 
 use clap::Subcommand;
-use models::api::workspace::{ResourceInfo, deployment::Deployment, managed_url::*};
+use inquire::{Select, Text, validator::Validation};
+use models::api::workspace::{ResourceInfo, deployment::*, managed_url::*};
 
 pub use self::{
 	create::CreateManagedUrlArgs,
@@ -113,6 +117,140 @@ pub enum UrlType {
 		#[tui(flag)]
 		http_only: bool,
 	},
+}
+
+impl Display for UrlTypeVariant {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::ProxyDeployment => "Send requests to a deployment",
+			Self::ProxyUrl => "Send requests to another URL",
+			Self::Redirect => "Redirect to another URL",
+		})
+	}
+}
+
+/// Asks for the URL that a managed URL sends or redirects requests to
+fn ask_url() -> Result<String, AppError> {
+	Ok(Text::new("URL")
+		.with_validator(|given: &str| {
+			Ok(if given.is_empty() {
+				Validation::Invalid("Enter the URL".into())
+			} else {
+				Validation::Valid
+			})
+		})
+		.prompt()?)
+}
+
+/// Asks what a managed URL does: which of the three, unless `--type` says,
+/// and then what that one takes that wasn't given. The deployment is picked
+/// from the workspace's, and its port from the ones it exposes.
+async fn ask_url_type(ctx: &WorkspaceContext, inputs: &mut UrlTypeInputs) -> Result<(), AppError> {
+	let variant = match inputs.variant.get().copied() {
+		Some(variant) => variant,
+		None => {
+			let variant = Select::new(
+				"What should it do?",
+				vec![
+					UrlTypeVariant::ProxyDeployment,
+					UrlTypeVariant::ProxyUrl,
+					UrlTypeVariant::Redirect,
+				],
+			)
+			.without_filtering()
+			.prompt()?;
+
+			inputs.variant.set(variant);
+
+			variant
+		}
+	};
+
+	match variant {
+		UrlTypeVariant::ProxyDeployment => {
+			if inputs.deployment.get().is_none() {
+				crate::tui::search::<Deployment>(
+					ctx,
+					&(),
+					"Deployment",
+					&mut inputs.deployment,
+					false,
+				)
+				.await?;
+			}
+
+			let Some(deployment_id) = inputs.deployment.get().copied() else {
+				return Err(AppError::Aborted);
+			};
+
+			if inputs.port.get().is_none() {
+				let GetDeploymentInfoResponse {
+					deployment,
+					running_details,
+				} = make_request(
+					ApiRequest::<GetDeploymentInfoRequest>::builder()
+						.path(GetDeploymentInfoPath {
+							workspace_id: ctx.workspace_id,
+							deployment_id,
+						})
+						.headers(GetDeploymentInfoRequestHeaders {
+							authorization: ctx.actor.token().clone(),
+							user_agent: constants::USER_AGENT,
+						})
+						.build(),
+				)
+				.await?
+				.body;
+
+				if running_details.ports.is_empty() {
+					return Err(AppError::InvalidInput(format!(
+						"the deployment `{0}` exposes no port to send requests to. Expose one \
+						 with `patr deployment update {0} --port PORT:http`",
+						deployment.name
+					)));
+				}
+
+				inputs.port.set(
+					Select::new(
+						"Port",
+						running_details
+							.ports
+							.keys()
+							.map(StringifiedU16::value)
+							.collect(),
+					)
+					.without_filtering()
+					.prompt()?,
+				);
+			}
+		}
+		UrlTypeVariant::ProxyUrl => {
+			if inputs.url.get().is_none() {
+				inputs.url.set(ask_url()?);
+			}
+
+			if !inputs.http_only.is_given() {
+				inputs.http_only.set(ctx.ask("Is it HTTP only?", false)?);
+			}
+		}
+		UrlTypeVariant::Redirect => {
+			if inputs.url.get().is_none() {
+				inputs.url.set(ask_url()?);
+			}
+
+			if !inputs.permanent_redirect.is_given() {
+				inputs
+					.permanent_redirect
+					.set(ctx.ask("Redirect permanently?", false)?);
+			}
+
+			if !inputs.http_only.is_given() {
+				inputs.http_only.set(ctx.ask("Is it HTTP only?", false)?);
+			}
+		}
+	}
+
+	Ok(())
 }
 
 impl From<UrlType> for ManagedUrlType {

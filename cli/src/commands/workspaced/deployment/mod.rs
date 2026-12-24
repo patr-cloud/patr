@@ -1,6 +1,11 @@
-use std::path::Path;
+use std::{
+	collections::BTreeMap,
+	fmt::{self, Display, Formatter},
+	path::Path,
+};
 
 use clap::Subcommand;
+use inquire::{Select, Text, validator::Validation};
 use models::api::workspace::{
 	deployment::{deploy_history::*, *},
 	secret::Secret,
@@ -138,6 +143,292 @@ pub async fn execute(
 			args.run(global_args, state).await
 		}
 		DeploymentCommand::DeploymentAction(Delete(args)) => args.run(global_args, state).await,
+	}
+}
+
+/// How much of the value of an environment variable is shown on the list of
+/// them, in characters, so that a long one keeps to its line
+const MAX_SHOWN_VALUE_LENGTH: usize = 60;
+
+/// A row of the list that the environment variables of a deployment are
+/// asked for on: the ones that are set, and below them what can be done
+#[derive(Clone, PartialEq)]
+enum VariableChoice {
+	/// A variable that is set, which picking asks what to do with
+	Variable {
+		/// The name of the variable
+		key: String,
+		/// What it is shown as: with its value, or the secret it comes from
+		shown: String,
+	},
+	/// Adds a variable with a value
+	Add,
+	/// Adds a variable that comes from a secret
+	AddFromSecret,
+	/// Adds the variables that a dotenv file holds
+	Import,
+	/// Leaves the list
+	Done,
+}
+
+impl Display for VariableChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Variable { shown, .. } => shown,
+			Self::Add => "+ Add one",
+			Self::AddFromSecret => "+ Add one from a secret",
+			Self::Import => "+ Import from a file",
+			Self::Done => "Done",
+		})
+	}
+}
+
+/// What can be done to an entry that is picked on a list of them
+#[derive(Clone, Copy)]
+enum EntryAction {
+	/// Asks for it again
+	Change,
+	/// Takes it off the list
+	Remove,
+	/// Goes back to the list
+	Back,
+}
+
+impl Display for EntryAction {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Change => "Change it",
+			Self::Remove => "Remove it",
+			Self::Back => "Back",
+		})
+	}
+}
+
+/// Asks what to do with the entry of a list that was picked, which is named
+/// by `entry`. Leaving the question goes back to the list.
+fn ask_entry_action(entry: &str) -> Result<EntryAction, AppError> {
+	Ok(Select::new(
+		entry,
+		vec![EntryAction::Change, EntryAction::Remove, EntryAction::Back],
+	)
+	.without_filtering()
+	.prompt_skippable()?
+	.unwrap_or(EntryAction::Back))
+}
+
+/// Asks for the name of an environment variable to add, which can't be one
+/// that is set already. It has none when the question is left.
+fn ask_variable_name(
+	variables: &BTreeMap<String, EnvironmentVariableValue>,
+) -> Result<Option<String>, AppError> {
+	Ok(Text::new("Variable name")
+		.with_validator(|given: &str| {
+			Ok(
+				if given.is_empty() || given.contains(|c: char| c == '=' || c.is_whitespace()) {
+					Validation::Invalid("Enter a name without spaces or `=`".into())
+				} else if variables.contains_key(given) {
+					Validation::Invalid(
+						format!("`{given}` is already set. Pick it on the list to change it")
+							.into(),
+					)
+				} else {
+					Validation::Valid
+				},
+			)
+		})
+		.prompt_skippable()?)
+}
+
+/// Asks for a secret of the workspace to take an environment variable from,
+/// picked from a list. It has none when the list is left, and says so as an
+/// `InvalidInput` when the workspace has no secret.
+async fn pick_variable_secret(ctx: &WorkspaceContext) -> Result<Option<(Uuid, String)>, AppError> {
+	let mut secret = Input::new(None);
+
+	crate::tui::search::<Secret>(ctx, &(), "Secret", &mut secret, true)
+		.await
+		.map_err(|error| match error {
+			AppError::InvalidInput(_) => AppError::InvalidInput(format!(
+				"The workspace `{}` has no secret yet",
+				ctx.workspace_name
+			)),
+			error => error,
+		})?;
+
+	Ok(secret
+		.shown()
+		.zip(secret.into_value())
+		.map(|(name, id)| (id, name)))
+}
+
+/// Asks for changes to the environment variables of a deployment, on a list
+/// of the ones that are set so far, each with its value or the secret it
+/// comes from. Below them it offers to add one with a value, to add one from
+/// a secret picked from the workspace's, and to import the ones a dotenv file
+/// holds, which leaves the ones that are set as they are. Picking a variable
+/// asks whether to change it or to remove it. A name is only ever set once,
+/// so a variable either has a value or comes from a secret.
+///
+/// `secrets` holds the names of the secrets that `variables` come from, by
+/// their IDs. One that isn't in it is shown by its ID.
+async fn edit_variables(
+	ctx: &WorkspaceContext,
+	variables: &mut BTreeMap<String, EnvironmentVariableValue>,
+	secrets: &mut BTreeMap<Uuid, String>,
+) -> Result<(), AppError> {
+	let mut last = VariableChoice::Add;
+	let mut help = None::<String>;
+
+	loop {
+		let mut options = variables
+			.iter()
+			.map(|(key, value)| VariableChoice::Variable {
+				key: key.clone(),
+				shown: match value {
+					EnvironmentVariableValue::String(value)
+						if value.chars().count() > MAX_SHOWN_VALUE_LENGTH =>
+					{
+						format!(
+							"{key}={}…",
+							value
+								.chars()
+								.take(MAX_SHOWN_VALUE_LENGTH)
+								.collect::<String>()
+						)
+					}
+					EnvironmentVariableValue::String(value) => format!("{key}={value}"),
+					EnvironmentVariableValue::Secret { from_secret } => {
+						match secrets.get(from_secret) {
+							Some(secret) => format!("{key} (from secret `{secret}`)"),
+							None => format!("{key} (from secret ID `{from_secret}`)"),
+						}
+					}
+				},
+			})
+			.collect::<Vec<_>>();
+		options.extend([
+			VariableChoice::Add,
+			VariableChoice::AddFromSecret,
+			VariableChoice::Import,
+			VariableChoice::Done,
+		]);
+		let cursor = options
+			.iter()
+			.position(|option| *option == last)
+			.unwrap_or_default();
+
+		let mut select = Select::new("Environment variables", options)
+			.without_filtering()
+			.with_starting_cursor(cursor);
+		if let Some(help) = &help {
+			select = select.with_help_message(help);
+		}
+
+		let Some(picked) = select.prompt_skippable()? else {
+			return Ok(());
+		};
+		help = None;
+
+		if !matches!(picked, VariableChoice::Variable { .. }) {
+			last = picked.clone();
+		}
+
+		match picked {
+			VariableChoice::Variable { key, .. } => match ask_entry_action(&key)? {
+				EntryAction::Change => match variables.get(&key) {
+					Some(EnvironmentVariableValue::String(value)) => {
+						if let Some(value) = Text::new(&format!("Value of {key}"))
+							.with_initial_value(value)
+							.prompt_skippable()?
+						{
+							variables.insert(key, EnvironmentVariableValue::String(value));
+						}
+					}
+					_ => match pick_variable_secret(ctx).await {
+						Ok(Some((from_secret, name))) => {
+							secrets.insert(from_secret, name);
+							variables.insert(key, EnvironmentVariableValue::Secret { from_secret });
+						}
+						Ok(None) => {}
+						Err(AppError::InvalidInput(message)) => help = Some(message),
+						Err(error) => return Err(error),
+					},
+				},
+				EntryAction::Remove => {
+					variables.remove(&key);
+				}
+				EntryAction::Back => {}
+			},
+			VariableChoice::Add => {
+				let Some(key) = ask_variable_name(variables)? else {
+					continue;
+				};
+				let Some(value) = Text::new(&format!("Value of {key}")).prompt_skippable()? else {
+					continue;
+				};
+
+				variables.insert(key, EnvironmentVariableValue::String(value));
+			}
+			VariableChoice::AddFromSecret => {
+				let (from_secret, name) = match pick_variable_secret(ctx).await {
+					Ok(Some(secret)) => secret,
+					Ok(None) => continue,
+					Err(AppError::InvalidInput(message)) => {
+						help = Some(message);
+
+						continue;
+					}
+					Err(error) => return Err(error),
+				};
+				let Some(key) = ask_variable_name(variables)? else {
+					continue;
+				};
+
+				secrets.insert(from_secret, name);
+				variables.insert(key, EnvironmentVariableValue::Secret { from_secret });
+			}
+			VariableChoice::Import => {
+				let mut file = Input::new(None);
+				crate::tui::file("File", &mut file)?;
+
+				let Some(file) = file.into_value() else {
+					continue;
+				};
+
+				match read_env_file(&file) {
+					Ok(read) => {
+						let read = read.into_iter().collect::<BTreeMap<_, _>>();
+						let found = read.len();
+						let before = variables.len();
+
+						for (key, value) in read {
+							variables
+								.entry(key)
+								.or_insert(EnvironmentVariableValue::String(value));
+						}
+
+						let imported = variables.len() - before;
+
+						help = Some(match found - imported {
+							0 => format!("Imported {imported} from `{}`", file.display()),
+							1 => format!(
+								"Imported {imported} from `{}`. 1 was already set, and is left as \
+								 it is",
+								file.display()
+							),
+							left => format!(
+								"Imported {imported} from `{}`. {left} were already set, and are \
+								 left as they are",
+								file.display()
+							),
+						});
+					}
+					Err(AppError::InvalidInput(message)) => help = Some(message),
+					Err(error) => return Err(error),
+				}
+			}
+			VariableChoice::Done => return Ok(()),
+		}
 	}
 }
 

@@ -4,27 +4,25 @@ use std::{
 	path::PathBuf,
 };
 
-use inquire::{Confirm, Select, Text, validator::Validation};
-use models::api::workspace::{container_registry::*, deployment::*, runner::*, secret::*};
+use inquire::{Select, Text, validator::Validation};
+use models::api::workspace::{container_registry::*, deployment::*, runner::*};
 
 use super::{
 	check_volume_path,
 	check_wait,
+	edit_variables,
 	read_config_mount,
 	read_env_file,
 	resolve_env_secret,
 	wait_for_status,
 };
-use crate::{prelude::*, tui::Input};
+use crate::prelude::*;
 
 /// The machine type every deployment is created with, which is the one the
 /// dashboard creates them with
 const MACHINE_TYPE: &str = "b3cf3771fa394281bfdfeb2e65a061b6";
 /// The registry of Docker Hub
 const DOCKER_HUB: &str = "docker.io";
-/// How much of the value of an environment variable is shown on the list of
-/// them, in characters, so that a long one keeps to its line
-const MAX_SHOWN_VALUE_LENGTH: usize = 60;
 
 /// Where `deployment create` offers to take the image from when it asks
 #[derive(Clone, Copy)]
@@ -43,39 +41,6 @@ impl Display for ImageSource {
 			Self::PatrRegistry => "Patr registry",
 			Self::DockerHub => "Docker Hub",
 			Self::AnotherRegistry => "Another registry",
-		})
-	}
-}
-
-/// A row of the list that `deployment create` asks for the environment
-/// variables on: the ones that are set, and below them what can be done
-#[derive(Clone, PartialEq)]
-enum VariableChoice {
-	/// A variable that is set, which picking asks whether to remove
-	Variable {
-		/// The name of the variable
-		key: String,
-		/// What it is shown as: with its value, or the secret it comes from
-		shown: String,
-	},
-	/// Adds a variable with a value
-	Add,
-	/// Adds a variable that comes from a secret
-	AddFromSecret,
-	/// Adds the variables that a dotenv file holds
-	Import,
-	/// Leaves the list
-	Done,
-}
-
-impl Display for VariableChoice {
-	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-		f.write_str(match self {
-			Self::Variable { shown, .. } => shown,
-			Self::Add => "+ Add one",
-			Self::AddFromSecret => "+ Add one from a secret",
-			Self::Import => "+ Import from a file",
-			Self::Done => "Done",
 		})
 	}
 }
@@ -485,188 +450,15 @@ async fn ask_image(
 	split_image(inputs, ctx).await
 }
 
-/// Asks for the name of an environment variable to add, which can't be one
-/// that is set already. It has none when the question is left.
-fn ask_variable_name(
-	variables: &BTreeMap<String, EnvironmentVariableValue>,
-) -> Result<Option<String>, AppError> {
-	Ok(Text::new("Variable name")
-		.with_validator(|given: &str| {
-			Ok(
-				if given.is_empty() || given.contains(|c: char| c == '=' || c.is_whitespace()) {
-					Validation::Invalid("Enter a name without spaces or `=`".into())
-				} else if variables.contains_key(given) {
-					Validation::Invalid(
-						format!("`{given}` is already set. Pick it on the list to remove it")
-							.into(),
-					)
-				} else {
-					Validation::Valid
-				},
-			)
-		})
-		.prompt_skippable()?)
-}
-
-/// Asks for the environment variables, on a list of the ones that are set so
-/// far, each with its value or the secret it comes from. Below them it offers to add one with a
-/// value, to add one from a secret picked from the workspace's, and to import the ones a dotenv
-/// file holds, which leaves the ones that are set as they are. Picking a variable
-/// asks whether to remove it. A name is only ever set once, so a variable
-/// either has a value or comes from a secret.
+/// Asks for the environment variables, as [`edit_variables`] asks, starting
+/// from none, and sets them as `--env` and `--env-secret` take them
 async fn ask_variables(
 	inputs: &mut Inputs<CreateDeployment>,
 	ctx: &WorkspaceContext,
 ) -> Result<(), AppError> {
-	let mut variables = BTreeMap::<String, EnvironmentVariableValue>::new();
-	let mut secrets = BTreeMap::<Uuid, String>::new();
-	let mut last = VariableChoice::Add;
-	let mut help = None::<String>;
+	let mut variables = BTreeMap::new();
 
-	loop {
-		let mut options = variables
-			.iter()
-			.map(|(key, value)| VariableChoice::Variable {
-				key: key.clone(),
-				shown: match value {
-					EnvironmentVariableValue::String(value)
-						if value.chars().count() > MAX_SHOWN_VALUE_LENGTH =>
-					{
-						format!(
-							"{key}={}…",
-							value
-								.chars()
-								.take(MAX_SHOWN_VALUE_LENGTH)
-								.collect::<String>()
-						)
-					}
-					EnvironmentVariableValue::String(value) => format!("{key}={value}"),
-					EnvironmentVariableValue::Secret { from_secret } => format!(
-						"{key} (from secret `{}`)",
-						secrets
-							.get(from_secret)
-							.map(String::as_str)
-							.unwrap_or_default()
-					),
-				},
-			})
-			.collect::<Vec<_>>();
-		options.extend([
-			VariableChoice::Add,
-			VariableChoice::AddFromSecret,
-			VariableChoice::Import,
-			VariableChoice::Done,
-		]);
-		let cursor = options
-			.iter()
-			.position(|option| *option == last)
-			.unwrap_or_default();
-
-		let mut select = Select::new("Environment variables", options)
-			.without_filtering()
-			.with_starting_cursor(cursor);
-		if let Some(help) = &help {
-			select = select.with_help_message(help);
-		}
-
-		let Some(picked) = select.prompt_skippable()? else {
-			break;
-		};
-		help = None;
-
-		if !matches!(picked, VariableChoice::Variable { .. }) {
-			last = picked.clone();
-		}
-
-		match picked {
-			VariableChoice::Variable { key, .. } => {
-				if Confirm::new(&format!("Remove `{key}`?"))
-					.with_default(false)
-					.prompt_skippable()? ==
-					Some(true)
-				{
-					variables.remove(&key);
-				}
-			}
-			VariableChoice::Add => {
-				let Some(key) = ask_variable_name(&variables)? else {
-					continue;
-				};
-				let Some(value) = Text::new(&format!("Value of {key}")).prompt_skippable()? else {
-					continue;
-				};
-
-				variables.insert(key, EnvironmentVariableValue::String(value));
-			}
-			VariableChoice::AddFromSecret => {
-				let mut secret = Input::new(None);
-
-				match crate::tui::search::<Secret>(ctx, &(), "Secret", &mut secret, true).await {
-					Ok(_) => {}
-					Err(AppError::InvalidInput(_)) => {
-						help = Some(format!(
-							"The workspace `{}` has no secret yet",
-							ctx.workspace_name
-						));
-
-						continue;
-					}
-					Err(error) => return Err(error),
-				}
-
-				let (Some(name), Some(from_secret)) = (secret.shown(), secret.into_value()) else {
-					continue;
-				};
-				let Some(key) = ask_variable_name(&variables)? else {
-					continue;
-				};
-
-				secrets.insert(from_secret, name);
-				variables.insert(key, EnvironmentVariableValue::Secret { from_secret });
-			}
-			VariableChoice::Import => {
-				let mut file = Input::new(None);
-				crate::tui::file("File", &mut file)?;
-
-				let Some(file) = file.into_value() else {
-					continue;
-				};
-
-				match read_env_file(&file) {
-					Ok(read) => {
-						let read = read.into_iter().collect::<BTreeMap<_, _>>();
-						let found = read.len();
-						let before = variables.len();
-
-						for (key, value) in read {
-							variables
-								.entry(key)
-								.or_insert(EnvironmentVariableValue::String(value));
-						}
-
-						let imported = variables.len() - before;
-
-						help = Some(match found - imported {
-							0 => format!("Imported {imported} from `{}`", file.display()),
-							1 => format!(
-								"Imported {imported} from `{}`. 1 was already set, and is left as \
-								 it is",
-								file.display()
-							),
-							left => format!(
-								"Imported {imported} from `{}`. {left} were already set, and are \
-								 left as they are",
-								file.display()
-							),
-						});
-					}
-					Err(AppError::InvalidInput(message)) => help = Some(message),
-					Err(error) => return Err(error),
-				}
-			}
-			VariableChoice::Done => break,
-		}
-	}
+	edit_variables(ctx, &mut variables, &mut BTreeMap::new()).await?;
 
 	let mut env = BTreeMap::new();
 	let mut env_secret = BTreeMap::new();
@@ -740,7 +532,9 @@ impl Command for CreateDeployment {
 		}
 
 		if !inputs.tag.is_given() && !tagged {
-			crate::tui::text("Tag", &mut inputs.tag)?;
+			if !crate::tui::text("Tag", &mut inputs.tag)? {
+				return Err(AppError::Aborted);
+			}
 
 			if inputs.tag.get().is_none() {
 				inputs.tag.set("latest".to_string());

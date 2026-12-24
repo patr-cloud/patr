@@ -1,5 +1,9 @@
-use std::collections::BTreeMap;
+use std::{
+	collections::BTreeMap,
+	fmt::{self, Display, Formatter},
+};
 
+use inquire::Select;
 use models::api::workspace::{
 	ResourceInfo,
 	container_registry::ContainerRepository,
@@ -11,7 +15,7 @@ use models::api::workspace::{
 };
 
 use super::managed_url::NamedManagedUrl;
-use crate::prelude::*;
+use crate::{prelude::*, tui::Input};
 
 /// The types of resource `--on` takes by name or ID, as an error lists them
 const RESOURCE_TYPES: &str = "deployment, runner, repository, secret, domain or managed-url";
@@ -72,6 +76,145 @@ pub async fn resolve_binding_resource(
 	};
 
 	resource_id.map_err(|error| error.for_flag("--on"))
+}
+
+/// What a role can be granted on, as the question that asks for it lists
+/// them
+#[derive(Clone, Copy)]
+enum BindingScope {
+	/// Every resource in the workspace
+	Workspace,
+	/// One deployment
+	Deployment,
+	/// One runner
+	Runner,
+	/// One repository of the container registry
+	Repository,
+	/// One secret
+	Secret,
+	/// One domain
+	Domain,
+	/// One managed URL
+	ManagedUrl,
+}
+
+impl Display for BindingScope {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Workspace => "The whole workspace",
+			Self::Deployment => "A deployment",
+			Self::Runner => "A runner",
+			Self::Repository => "A repository",
+			Self::Secret => "A secret",
+			Self::Domain => "A domain",
+			Self::ManagedUrl => "A managed URL",
+		})
+	}
+}
+
+/// Asks what a role is granted on or revoked from, with `question`: the
+/// whole workspace, or a type of resource and then one of that type, picked
+/// from the workspace's. It hands back what `--on` takes for it. A type the
+/// workspace has none of goes back to the question with that said.
+pub async fn ask_binding_resource(
+	ctx: &WorkspaceContext,
+	question: &str,
+) -> Result<String, AppError> {
+	let mut help = None::<String>;
+
+	loop {
+		let mut select = Select::new(
+			question,
+			vec![
+				BindingScope::Workspace,
+				BindingScope::Deployment,
+				BindingScope::Runner,
+				BindingScope::Repository,
+				BindingScope::Secret,
+				BindingScope::Domain,
+				BindingScope::ManagedUrl,
+			],
+		)
+		.without_filtering();
+		if let Some(help) = &help {
+			select = select.with_help_message(help);
+		}
+
+		let mut resource = Input::new(None);
+		let picked = match select.prompt()? {
+			BindingScope::Workspace => return Ok("workspace".to_string()),
+			BindingScope::Deployment => {
+				crate::tui::search::<Deployment>(ctx, &(), "Deployment", &mut resource, true).await
+			}
+			BindingScope::Runner => {
+				crate::tui::search::<Runner>(ctx, &(), "Runner", &mut resource, true).await
+			}
+			BindingScope::Repository => {
+				crate::tui::search::<ContainerRepository>(
+					ctx,
+					&(),
+					"Repository",
+					&mut resource,
+					true,
+				)
+				.await
+			}
+			BindingScope::Secret => {
+				crate::tui::search::<Secret>(ctx, &(), "Secret", &mut resource, true).await
+			}
+			BindingScope::Domain => {
+				crate::tui::search::<WorkspaceDomain>(ctx, &(), "Domain", &mut resource, true).await
+			}
+			BindingScope::ManagedUrl => {
+				crate::tui::search::<NamedManagedUrl>(ctx, &(), "Managed URL", &mut resource, true)
+					.await
+			}
+		};
+
+		help = match picked {
+			Ok(_) => None,
+			Err(AppError::InvalidInput(message)) => Some(message),
+			Err(error) => return Err(error),
+		};
+
+		if let Some(resource_id) = resource.into_value() {
+			return Ok(resource_id.to_string());
+		}
+	}
+}
+
+/// A binding on the list that the one to revoke is picked from
+struct BindingChoice {
+	/// The binding
+	binding: RoleBindingGrant,
+	/// What it is listed as, such as `Editor on deployment web`
+	shown: String,
+}
+
+impl Display for BindingChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.shown)
+	}
+}
+
+/// Asks which of the `bindings` that a member or a service account holds to
+/// revoke, on a list of them as they are printed, which typing narrows down
+pub async fn pick_binding(
+	ctx: &WorkspaceContext,
+	bindings: Vec<RoleBindingGrant>,
+) -> Result<RoleBindingGrant, AppError> {
+	let roles = role_names(ctx).await?;
+	let resources = resource_names(ctx, bindings.iter().map(|binding| binding.resource_id)).await?;
+
+	let choices = bindings
+		.into_iter()
+		.map(|binding| BindingChoice {
+			shown: binding_text(&binding, &roles, &resources),
+			binding,
+		})
+		.collect();
+
+	Ok(Select::new("Role to revoke", choices).prompt()?.binding)
 }
 
 /// Gets the name of every role in the workspace, by its ID, to print bindings

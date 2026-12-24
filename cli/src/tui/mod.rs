@@ -1,8 +1,7 @@
 /// A path
 mod file;
-/// A switch that is either given or not
-mod flag;
-/// The form a command's inputs are filled in on
+/// A command's inputs while they are filled in, and how the missing ones are
+/// asked for
 mod form;
 /// A value that is one of several variants, each with its own inputs
 mod group;
@@ -29,7 +28,6 @@ mod tui_struct;
 
 pub use self::{
 	file::*,
-	flag::*,
 	form::*,
 	group::*,
 	list::*,

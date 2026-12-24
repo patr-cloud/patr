@@ -1,6 +1,5 @@
 use clap::ValueEnum;
 
-use super::Row;
 use crate::prelude::*;
 
 /// A value that is one of several variants, each with its own inputs, such as
@@ -11,30 +10,28 @@ pub trait Group: Sized {
 	type Context;
 	/// The variant that is picked and the inputs of every variant, while they
 	/// are being filled in
-	type Inputs: Clone;
+	type Inputs;
 
-	/// The row of the group on the form: the variant that is picked, with the
-	/// rows of that variant's inputs nested under it. A `required` group
-	/// without a variant is missing, and so is one that isn't required when an
-	/// input of a variant was given on the command line, since the variant is
-	/// never worked out from those.
-	fn row(
+	/// The required inputs of the group that have no value yet. The variant
+	/// is one, as `flag`, when the group is `required`, and also when it isn't
+	/// but an input of a variant was given on the command line, since the
+	/// variant is never worked out from those. Once a variant is picked, they
+	/// are the required inputs of that variant.
+	fn missing(
 		inputs: &Self::Inputs,
-		flag: &'static str,
-		description: &'static str,
+		flag: &str,
+		description: &str,
 		required: bool,
-	) -> Row;
+	) -> Vec<MissingFlag>;
 
-	/// Opens the prompt that picks the variant, or the prompt of the row at
-	/// `child` under it, and says whether it was answered. Picking another
-	/// variant swaps the rows under it, and an input the two share keeps its
-	/// value. With `back`, it is opened from the form and can go back to it.
-	fn edit(
+	/// Asks for the first of those: which variant, with `description`, or an
+	/// input of the one that is picked. It says whether there was one to ask
+	/// for.
+	fn ask(
 		inputs: &mut Self::Inputs,
 		ctx: &Self::Context,
 		description: &str,
-		child: Option<usize>,
-		back: bool,
+		required: bool,
 	) -> impl Future<Output = Result<bool, AppError>>;
 
 	/// Turns the inputs into the variant that is picked, or nothing when none

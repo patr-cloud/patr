@@ -1,10 +1,11 @@
 use models::api::workspace::service_account::*;
 
-use crate::prelude::*;
+use crate::{prelude::*, tui::Input};
 
 /// Rename a service account, change its description, or both
 ///
-/// Its token and the roles it holds stay as they are.
+/// Its token and the roles it holds stay as they are. On a terminal, one
+/// that is given with nothing to change is asked what to change.
 #[derive(Command)]
 #[command(form = false)]
 pub struct UpdateServiceAccount {
@@ -22,6 +23,63 @@ pub struct UpdateServiceAccount {
 impl Command for UpdateServiceAccount {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() {
+			return Ok(());
+		}
+
+		if inputs.account.get().is_none() {
+			crate::tui::search::<ServiceAccount>(
+				ctx,
+				&(),
+				"The service account to update",
+				&mut inputs.account,
+				false,
+			)
+			.await?;
+		}
+
+		let Some(service_account_id) = inputs.account.get().copied() else {
+			return Ok(());
+		};
+
+		if inputs.name.is_given() || inputs.description.is_given() {
+			return Ok(());
+		}
+
+		let current = super::get_service_account(ctx, service_account_id)
+			.await?
+			.service_account
+			.data;
+		let mut changed = false;
+
+		let mut name = Input::new(Some(current.name.clone()));
+		if !crate::tui::text("Name", &mut name)? {
+			return Err(AppError::Aborted);
+		}
+		if let Some(name) = name.into_value() &&
+			name != current.name
+		{
+			inputs.name.set(name);
+			changed = true;
+		}
+
+		let mut description = Input::new(current.description.clone());
+		if !crate::tui::text("Description (empty for none)", &mut description)? {
+			return Err(AppError::Aborted);
+		}
+		if description.get() != current.description.as_ref() {
+			inputs.description.set(description);
+			changed = true;
+		}
+
+		if !changed {
+			return Err(AppError::InvalidInput("nothing was changed".to_string()));
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

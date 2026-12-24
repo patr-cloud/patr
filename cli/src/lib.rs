@@ -35,7 +35,6 @@ pub mod prelude {
 			ToJsonValue,
 			at_least_one_second,
 			check_timeout,
-			clear_screen,
 			constants,
 			format_log_line,
 			format_size,

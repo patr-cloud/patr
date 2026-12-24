@@ -1,6 +1,7 @@
 use models::api::workspace::rbac::{role::Role, user::*};
 
 use super::super::role_binding::{
+	ask_binding_resource,
 	binding_text,
 	resolve_binding_resource,
 	resource_names,
@@ -11,8 +12,10 @@ use crate::prelude::*;
 /// Grant a member a role
 ///
 /// The role is granted on the whole workspace or on one resource in it. A
-/// member can hold a role on several resources, each granted on its own.
+/// member can hold a role on several resources, each granted on its own. On
+/// a terminal, what isn't given is asked for.
 #[derive(Command)]
+#[command(form = false)]
 pub struct GrantMemberRole {
 	/// The email or user ID of the member to grant the role to
 	#[tui(text, positional)]
@@ -34,6 +37,30 @@ pub struct GrantMemberRole {
 impl Command for GrantMemberRole {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() {
+			return Ok(());
+		}
+
+		if inputs.member.get().is_none() {
+			inputs
+				.member
+				.set(super::pick_member(ctx, false).await?.user.data.email);
+		}
+
+		if inputs.role.get().is_none() {
+			crate::tui::search::<Role>(ctx, &(), "Role", &mut inputs.role, false).await?;
+		}
+
+		if inputs.on.get().is_none() {
+			inputs
+				.on
+				.set(ask_binding_resource(ctx, "Grant it on").await?);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

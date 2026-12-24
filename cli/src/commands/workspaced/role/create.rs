@@ -3,8 +3,11 @@ use models::api::workspace::rbac::{Permission, role::*};
 use crate::prelude::*;
 
 /// Create a new role
+///
+/// On a terminal, a role that is given without its name or its permissions
+/// is asked for.
 #[derive(Command)]
-#[command(submit = "Create role")]
+#[command(form = false)]
 pub struct CreateRole {
 	/// The name of the role
 	#[tui(text, positional)]
@@ -23,6 +26,32 @@ pub struct CreateRole {
 impl Command for CreateRole {
 	type Context = WorkspaceContext;
 	type Output = Output<CreateNewRoleResponse>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() || inputs.name.get().is_some() && inputs.permission.get().is_some() {
+			return Ok(());
+		}
+
+		if inputs.name.get().is_none() &&
+			(!crate::tui::text("Name", &mut inputs.name)? || inputs.name.get().is_none())
+		{
+			return Err(AppError::Aborted);
+		}
+
+		if !inputs.description.is_given() &&
+			!crate::tui::text("Description (empty for none)", &mut inputs.description)?
+		{
+			return Err(AppError::Aborted);
+		}
+
+		if inputs.permission.get().is_none() {
+			inputs
+				.permission
+				.set(super::pick_permissions(ctx, &[], true).await?);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

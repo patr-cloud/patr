@@ -11,7 +11,7 @@ use crate::prelude::*;
 const SEARCH: &str = "🔍 Search...";
 /// The row of a picker that loads the next page
 const LOAD_MORE: &str = "Load more...";
-/// The row of a picker that goes back to the form it was opened from
+/// The row of a picker that goes back to the question it was opened from
 const BACK: &str = "Back";
 
 /// Finds what a name or ID given on the command line points at. An ID is

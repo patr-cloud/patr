@@ -1,8 +1,7 @@
-use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::{Field, Ident, LitChar, parse_quote};
 
-use super::{Element, Input, Kind, Spec, edit_copy, option_inner};
+use super::{Element, Input, Spec, option_inner};
 
 /// Generates the code of a `map` or a `map(file)`, or of the `MapPatch` of
 /// one
@@ -10,7 +9,6 @@ pub(super) fn map(spec: &Spec) -> Input {
 	let Spec {
 		ident,
 		ty,
-		description,
 		long,
 		flag,
 		patch,
@@ -18,22 +16,10 @@ pub(super) fn map(spec: &Spec) -> Input {
 		..
 	} = spec;
 
-	let file = matches!(tui.kind, Kind::FileMap);
 	let separator = tui.separator.as_ref().map_or('=', LitChar::value);
 	let entries = quote! {
 		crate::tui::parse_entries(#ident, #separator).map_err(|error| error.for_flag(#flag))?
 	};
-
-	let (shown, edited) = shown(ident, false);
-	let (row_function, edit_function) = match (file, patch.is_some()) {
-		(false, false) => (quote!(map_row), quote!(map)),
-		(false, true) => (quote!(map_patch_row), quote!(map_patch)),
-		(true, false) => (quote!(file_map_row), quote!(file_map)),
-		(true, true) => (quote!(file_map_patch_row), quote!(file_map_patch)),
-	};
-	let between = (!file).then(|| quote!(#separator,));
-	let row = Some(quote!(crate::tui::#row_function(#flag, #description, #shown, #separator)));
-	let edit = quote!(crate::tui::#edit_function(#description, #edited, #between child)?);
 
 	let Some(arguments) = patch else {
 		return Input {
@@ -42,8 +28,6 @@ pub(super) fn map(spec: &Spec) -> Input {
 			given: quote! {
 				let #ident = crate::tui::Input::new(#entries);
 			},
-			row,
-			edit: Some(edit),
 			finish: quote!(__inputs.#ident.into_value().unwrap_or_default()),
 			..Default::default()
 		};
@@ -64,8 +48,6 @@ pub(super) fn map(spec: &Spec) -> Input {
 				#remove_flag,
 			)?;
 		},
-		row,
-		edit: Some(edit),
 		finish: quote!(__inputs.#ident.finish()),
 		..Default::default()
 	}
@@ -94,19 +76,15 @@ pub(super) fn list(spec: &Spec, element: &Element) -> Input {
 				.map_err(|error| error.for_flag(#flag))?
 		},
 	};
-	let (shown, edited) = shown(ident, patch);
-	let (item, row_function, edit) = match element {
+	let (item, prompt) = match element {
 		Element::Text => (
 			quote!(::std::string::String),
-			quote!(text_list_row),
-			quote!(crate::tui::text_list(#description, #edited, child)?),
+			quote!(crate::tui::text_list(#description, &mut inputs.#ident)?),
 		),
 		Element::Search(target) => (
 			quote!((<#target as crate::tui::Searchable>::Id, ::std::string::String)),
-			quote!(search_list_row),
 			quote! {
-				crate::tui::search_list::<#target>(ctx, #description, #edited, child, back)
-					.await?
+				crate::tui::search_list::<#target>(ctx, #description, &mut inputs.#ident).await?
 			},
 		),
 	};
@@ -135,14 +113,13 @@ pub(super) fn list(spec: &Spec, element: &Element) -> Input {
 					#remove_flag,
 				)?;
 			},
-			row: Some(quote!(crate::tui::#row_function(#flag, #description, #shown, false))),
-			edit: Some(edit_shown(ident, edit)),
 			finish: quote!(__inputs.#ident.finish()),
 			..Default::default()
 		};
 	}
 
 	let required = option_inner(ty).is_none();
+	let (missing, ask) = required.then(|| spec.required(prompt)).unzip();
 
 	Input {
 		args: vec![args],
@@ -153,8 +130,8 @@ pub(super) fn list(spec: &Spec, element: &Element) -> Input {
 		given: quote! {
 			let #ident = crate::tui::Input::new(#items);
 		},
-		row: Some(quote!(crate::tui::#row_function(#flag, #description, #shown, #required))),
-		edit: Some(edit),
+		missing,
+		ask,
 		finish: match (element, required) {
 			(Element::Text, _) => spec.finish(required),
 			(Element::Search(_), true) => quote! {
@@ -174,30 +151,6 @@ pub(super) fn list(spec: &Spec, element: &Element) -> Input {
 		},
 		..Default::default()
 	}
-}
-
-/// What the row of a map or a list shows, and what its prompt changes: the
-/// input itself, or when it is `copied`, what a patch shows and the copy of
-/// it that [`edit_shown`] makes
-fn shown(ident: &Ident, copied: bool) -> (TokenStream2, TokenStream2) {
-	if copied {
-		(quote!(inputs.#ident.shown()), quote!(&mut __shown))
-	} else {
-		(quote!(&inputs.#ident), quote!(&mut inputs.#ident))
-	}
-}
-
-/// The prompt of the row of a patch of a list: `edit` asks for a
-/// change to a copy of what the patch shows, which is `__shown`, and the patch
-/// is set to that copy when it changed
-fn edit_shown(ident: &Ident, edit: TokenStream2) -> TokenStream2 {
-	edit_copy(
-		ident,
-		quote!(__shown),
-		quote!(inputs.#ident.shown()),
-		quote!(let __changed = #edit;),
-		quote!(__shown.into_value().unwrap_or_default()),
-	)
 }
 
 /// The flag that takes entries or items out of a patch, which is

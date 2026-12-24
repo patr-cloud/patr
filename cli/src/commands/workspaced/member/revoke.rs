@@ -1,7 +1,9 @@
 use models::api::workspace::rbac::{role::Role, user::*};
 
 use super::super::role_binding::{
+	ask_binding_resource,
 	binding_text,
+	pick_binding,
 	resolve_binding_resource,
 	resource_names,
 	role_names,
@@ -11,8 +13,11 @@ use crate::prelude::*;
 /// Revoke a role from a member
 ///
 /// The role is revoked on the whole workspace or on one resource in it, as it
-/// was granted. The member stays in the workspace.
+/// was granted. The member stays in the workspace. On a terminal, a member
+/// that is given without the role and what it is on is asked which of the
+/// roles they hold to revoke.
 #[derive(Command)]
+#[command(form = false)]
 pub struct RevokeMemberRole {
 	/// The email or user ID of the member to revoke the role from
 	#[tui(text, positional)]
@@ -37,6 +42,62 @@ pub struct RevokeMemberRole {
 impl Command for RevokeMemberRole {
 	type Context = WorkspaceContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if !ctx.interactable() {
+			return Ok(());
+		}
+
+		let member = match inputs.member.get() {
+			Some(given) => super::list_members(ctx)
+				.await?
+				.into_iter()
+				.find(|member| {
+					member.user.email.eq_ignore_ascii_case(given) ||
+						member.user.id.to_string() == *given
+				})
+				.ok_or_else(|| AppError::NotFound {
+					kind: "member".to_string(),
+					name: given.clone(),
+				})?,
+			None => {
+				let member = super::pick_member(ctx, false).await?;
+				inputs.member.set(member.user.email.clone());
+
+				member
+			}
+		};
+
+		match (inputs.role.get().is_some(), inputs.on.get().is_some()) {
+			(true, true) => {}
+			(false, true) => {
+				crate::tui::search::<Role>(ctx, &(), "Role", &mut inputs.role, false).await?;
+			}
+			(true, false) => {
+				inputs
+					.on
+					.set(ask_binding_resource(ctx, "Revoke it on").await?);
+			}
+			(false, false) => {
+				if member.role_bindings.is_empty() {
+					return Err(AppError::InvalidInput(format!(
+						"the member `{}` holds no role to revoke",
+						member.user.email
+					)));
+				}
+
+				let RoleBindingGrant {
+					role_id,
+					resource_id,
+				} = pick_binding(ctx, member.role_bindings).await?;
+
+				inputs.role.set(role_id);
+				inputs.on.set(resource_id.to_string());
+			}
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {

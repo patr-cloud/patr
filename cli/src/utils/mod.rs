@@ -96,15 +96,6 @@ pub fn runner_config_path() -> std::path::PathBuf {
 		.join("runner.json")
 }
 
-/// Clears the terminal screen and moves the cursor to the top-left.
-pub fn clear_screen() {
-	let _ = crossterm::execute!(
-		std::io::stderr(),
-		crossterm::terminal::Clear(crossterm::terminal::ClearType::All),
-		crossterm::cursor::MoveTo(0, 0)
-	);
-}
-
 /// Format a byte count as a human-readable string (GiB / MiB / KiB / B).
 pub fn format_size(bytes: u64) -> String {
 	const KIB: u64 = 1024;

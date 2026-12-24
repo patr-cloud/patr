@@ -49,12 +49,12 @@ pub enum AppError {
 	/// A value that an input doesn't accept.
 	#[error("{0}")]
 	InvalidInput(String),
-	/// A confirmation was declined.
+	/// A confirmation was declined, or a question was left unanswered.
 	#[error("Aborted.")]
 	Aborted,
-	/// A prompt was cancelled, or couldn't be shown.
+	/// A prompt couldn't be shown.
 	#[error("{0}")]
-	Prompt(#[from] InquireError),
+	Prompt(InquireError),
 	/// An error that occurred while parsing internal data.
 	#[error("error parsing data: {0}")]
 	ParseError(String),
@@ -120,6 +120,15 @@ impl AppError {
 		match self {
 			Self::InvalidInput(message) => Self::InvalidInput(format!("{flag}: {message}")),
 			other => other,
+		}
+	}
+}
+
+impl From<InquireError> for AppError {
+	fn from(error: InquireError) -> Self {
+		match error {
+			InquireError::OperationCanceled | InquireError::OperationInterrupted => Self::Aborted,
+			error => Self::Prompt(error),
 		}
 	}
 }

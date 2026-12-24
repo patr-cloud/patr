@@ -83,7 +83,7 @@ pub async fn execute(
 	let action = match args.action {
 		Some(action) => action,
 		None => {
-			if !LocalContext::new(state.clone(), global_args.output, false)?.interactable() {
+			if !LocalContext::new(state.clone(), global_args.output).interactable() {
 				return Err(AppError::MissingInput {
 					flags: vec![MissingFlag {
 						flag: "new|reconnect".to_string(),
@@ -110,7 +110,6 @@ pub async fn execute(
 					runner_exposure_type: None,
 					ip_address: vec![],
 					dns_name: None,
-					interactive: false,
 					context_flags: WorkspaceFlags {
 						auth: AuthFlags {
 							token: std::env::var("PATR_TOKEN").ok(),

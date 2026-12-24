@@ -18,9 +18,9 @@ pub trait Command: Sized {
 	/// What the command hands back to be printed
 	type Output: CommandResult;
 
-	/// Sets inputs from other inputs, or from what they point at. It runs once
-	/// the flags are parsed, before the form opens, and sets nothing unless a
-	/// command says otherwise.
+	/// Sets inputs from other inputs, or from what they point at, or asks for
+	/// them itself. It runs once the flags are parsed, before anything is
+	/// asked for, and does nothing unless a command says otherwise.
 	fn prepare(
 		_inputs: &mut Inputs<Self>,
 		_ctx: &Self::Context,

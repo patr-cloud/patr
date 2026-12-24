@@ -1,4 +1,5 @@
 use clap::Subcommand;
+use inquire::Select;
 use models::api::workspace::rbac::user::*;
 
 pub use self::{
@@ -69,6 +70,38 @@ pub async fn execute(
 		MemberCommand::MemberAction(Revoke(args)) => args.run(global_args, state).await,
 		MemberCommand::MemberAction(Remove(args)) => args.run(global_args, state).await,
 	}
+}
+
+/// Asks which member of the workspace a command is about, on a list of their
+/// emails, which typing narrows down. The owner is only on it with
+/// `with_owner`: their access doesn't come from roles, so they can't be
+/// granted one or have one revoked, and they can't be removed.
+async fn pick_member(
+	ctx: &WorkspaceContext,
+	with_owner: bool,
+) -> Result<WorkspaceMember, AppError> {
+	let mut members = list_members(ctx).await?;
+	members.retain(|member| with_owner || !member.is_owner);
+
+	if members.is_empty() {
+		return Err(AppError::InvalidInput(format!(
+			"the workspace `{}` has no member other than its owner",
+			ctx.workspace_name
+		)));
+	}
+
+	let email = Select::new(
+		"Member",
+		members
+			.iter()
+			.map(|member| member.user.email.clone())
+			.collect(),
+	)
+	.prompt()?;
+
+	members.retain(|member| member.user.email == email);
+
+	members.pop().ok_or(AppError::Aborted)
 }
 
 /// Lists every member of the workspace, with the roles each holds
