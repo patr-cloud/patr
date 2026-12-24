@@ -50,7 +50,7 @@ pub struct Terminal {
 	shown: String,
 	/// Its home directory, which holds its saved login and nothing of
 	/// whoever runs the suite
-	_home: TempDir,
+	home: TempDir,
 }
 
 impl Terminal {
@@ -90,8 +90,18 @@ impl Terminal {
 		Self {
 			session,
 			shown: String::new(),
-			_home: home,
+			home,
 		}
+	}
+
+	/// The login it has saved, which is the one it was run with until it
+	/// saves another.
+	pub fn saved_state(&self) -> AppState {
+		serde_json::from_slice(
+			&std::fs::read(self.home.path().join("cli.json"))
+				.expect("failed to read the CLI state"),
+		)
+		.expect("the saved state isn't a valid one")
 	}
 
 	/// Wait for `text` to be shown, which is how a test waits for a question

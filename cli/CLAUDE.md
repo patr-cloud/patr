@@ -159,7 +159,7 @@ What each asks:
 So every command works entirely from flags. A prompt a command writes itself must hold to the same rule: check `ctx.interactable()`, and propagate the `inquire` error with `?` (it becomes `AppError::Aborted` when the prompt was cancelled, and `AppError::Prompt` when it couldn't be shown).
 
 - **Confirmations:** a `Confirmation` field (`#[tui(flag, short = 'y')] pub yes: Confirmation`) with `ctx.confirm("…?", &yes)?`. Given → goes ahead. Not interactable → `ConfirmationRequired` naming the flag. Declined → `Aborted`. Every destructive command has one. On something in a workspace, its question names what is deleted and the workspace it is in, by `ctx.workspace_name`; a repository or an image is named by its path in the registry, which holds the workspace's ID.
-- **Optional yes/no:** `ctx.ask("…?", default)?` returns `default` when it can't prompt.
+- **Optional yes/no:** `ctx.ask("…?", default)?` returns `default` when it can't prompt. One whose answer has a flag is an `Option<bool>` (`--x`/`--no-x`), asked only when neither was given and the command can prompt: `ctx.interactable() && ctx.ask(…)?`, so without a terminal it is a no (`runner service install --start`, `workspace create --switch`). `workspace create` asks it after the workspace is created, since the question is about a workspace that exists: leaving it is `Aborted` with the workspace created, and `--switch` without a saved login is refused before anything is.
 
 ### `Searchable`
 
