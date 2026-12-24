@@ -14,7 +14,12 @@ use wiremock::{
 };
 
 use crate::{
-	apply::{external_deployment, mount_deployment_list},
+	apply::{
+		external_deployment,
+		mount_deployment_info,
+		mount_deployment_list,
+		running_details_with_volume,
+	},
 	setup,
 };
 
@@ -43,16 +48,20 @@ impl Ids {
 }
 
 /// Mount the deployment list `start` and `stop` resolve [`DEPLOYMENT_NAME`]
-/// from, and answer the runner lookup they make before acting with
-/// `runner_info`.
+/// from and the deployment they then read, and answer the runner lookup they
+/// make before acting with `runner_info`.
 async fn mount_lookups(server: &MockServer, ids: &Ids, runner_info: ResponseTemplate) {
-	mount_deployment_list(
+	let deployment = WithId::new(
+		ids.deployment,
+		external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
+	);
+
+	mount_deployment_list(server, ids.workspace, vec![deployment.clone()]).await;
+	mount_deployment_info(
 		server,
 		ids.workspace,
-		vec![WithId::new(
-			ids.deployment,
-			external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
-		)],
+		deployment,
+		running_details_with_volume(),
 	)
 	.await;
 

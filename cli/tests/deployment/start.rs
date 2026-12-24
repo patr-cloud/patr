@@ -12,7 +12,10 @@ use crate::setup;
 
 /// Run `patr deployment start` with the runner lookup answered by
 /// `runner_info`, and assert it sent `starts` start requests.
-async fn start(runner_info: ResponseTemplate, starts: u64) -> Result<CommandOutput, AppError> {
+async fn start(
+	runner_info: ResponseTemplate,
+	starts: u64,
+) -> Result<Output<serde_json::Value>, AppError> {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
@@ -29,7 +32,7 @@ async fn start(runner_info: ResponseTemplate, starts: u64) -> Result<CommandOutp
 
 	let output = setup::run(
 		setup::state(ids.workspace),
-		&["deployment", "start", "--name", DEPLOYMENT_NAME],
+		&["deployment", "start", DEPLOYMENT_NAME],
 	)
 	.await;
 
@@ -70,6 +73,9 @@ async fn starts_without_runner_details_when_the_runner_is_hidden() {
 async fn does_not_start_when_the_runner_lookup_fails() {
 	assert!(matches!(
 		start(setup::error(ErrorType::InternalServerError), 0).await,
-		Err(AppError::ApiError(ErrorType::InternalServerError))
+		Err(AppError::ApiError {
+			error: ErrorType::InternalServerError,
+			..
+		})
 	));
 }

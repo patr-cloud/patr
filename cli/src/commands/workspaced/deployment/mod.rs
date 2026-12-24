@@ -1,5 +1,13 @@
 use clap::Subcommand;
+use models::api::workspace::deployment::*;
 
+pub use self::{
+	create::CreateDeploymentArgs,
+	delete::DeleteDeploymentArgs,
+	list::ListDeploymentsArgs,
+	start::StartDeploymentArgs,
+	stop::StopDeploymentArgs,
+};
 use crate::prelude::*;
 
 /// Create a new deployment
@@ -22,7 +30,7 @@ pub enum DeploymentCommand {
 	DeploymentAction(DeploymentActionCommand),
 	/// The command to list all deployments in the workspace
 	#[command(name = "deployments")]
-	ListDeployments,
+	ListDeployments(ListDeploymentsArgs),
 }
 
 /// The actions that can be performed on a deployment
@@ -31,19 +39,19 @@ pub enum DeploymentCommand {
 pub enum DeploymentActionCommand {
 	/// The command to list all deployments in the workspace
 	#[command(name = "list")]
-	List,
+	List(ListDeploymentsArgs),
 	/// The command to create a new deployment
 	#[command(name = "new", alias = "create", alias = "add", alias = "init")]
-	Create(create::Args),
+	Create(CreateDeploymentArgs),
 	/// The command to start a deployment
 	#[command(name = "start", alias = "run", alias = "up")]
-	Start(start::Args),
+	Start(StartDeploymentArgs),
 	/// The command to stop a deployment
 	#[command(name = "stop", alias = "down")]
-	Stop(stop::Args),
+	Stop(StopDeploymentArgs),
 	/// The command to delete a deployment
 	#[command(name = "delete", alias = "remove", alias = "rm")]
-	Delete(delete::Args),
+	Delete(DeleteDeploymentArgs),
 }
 
 /// Dispatch a deployment subcommand to its handler.
@@ -51,24 +59,67 @@ pub async fn execute(
 	command: DeploymentCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use DeploymentActionCommand::*;
 
 	match command {
-		DeploymentCommand::DeploymentAction(List) | DeploymentCommand::ListDeployments => {
-			list::execute(global_args, state).await
-		}
-		DeploymentCommand::DeploymentAction(Create(args)) => {
-			create::execute(args, global_args, state).await
-		}
-		DeploymentCommand::DeploymentAction(Start(args)) => {
-			start::execute(args, global_args, state).await
-		}
-		DeploymentCommand::DeploymentAction(Stop(args)) => {
-			stop::execute(args, global_args, state).await
-		}
-		DeploymentCommand::DeploymentAction(Delete(args)) => {
-			delete::execute(args, global_args, state).await
-		}
+		DeploymentCommand::DeploymentAction(List(args)) |
+		DeploymentCommand::ListDeployments(args) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Create(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Start(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Stop(args)) => args.run(global_args, state).await,
+		DeploymentCommand::DeploymentAction(Delete(args)) => args.run(global_args, state).await,
+	}
+}
+
+impl Searchable for Deployment {
+	type Context = WorkspaceContext;
+	type Id = Uuid;
+	type Scope = ();
+
+	const KIND: &'static str = "deployment";
+
+	async fn page(
+		ctx: &Self::Context,
+		_scope: &Self::Scope,
+		query: &str,
+		page: usize,
+	) -> Result<Page<Self>, AppError> {
+		let response = make_request(
+			ApiRequest::<ListDeploymentRequest>::builder()
+				.path(ListDeploymentPath {
+					workspace_id: ctx.workspace_id,
+				})
+				.headers(ListDeploymentRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					search: DeploymentSearchParams {
+						name: (!query.is_empty()).then(|| query.to_string()),
+						..Default::default()
+					},
+					sort: Default::default(),
+					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await?;
+
+		Ok(Page {
+			total: response.headers.total_count.0,
+			items: response
+				.body
+				.deployments
+				.into_iter()
+				.map(|WithId { id, data }| (id, data))
+				.collect(),
+		})
+	}
+
+	fn name(&self) -> &str {
+		&self.name
 	}
 }

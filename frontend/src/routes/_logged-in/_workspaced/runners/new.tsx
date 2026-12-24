@@ -139,7 +139,7 @@ const CreateRunnerPage = () => {
 										<span>then</span>
 										<CopyableField
 											variant={CopyableFieldVariant.Text}
-											value={`patr -w ${workspaceId() ?? "<workspace-id>"} runner setup new`}
+											value={`patr runner setup new -w ${workspaceId() ?? "<workspace-id>"}`}
 											innerClass="text-white"
 										/>
 									</div>
@@ -180,7 +180,7 @@ const CreateRunnerPage = () => {
 									<div>
 										<p class="text-gray-300 text-sm mb-2">2. Connect the runner</p>
 										<CopyableField
-											value={`patr -w ${runner().workspaceId} runner setup reconnect --runner-id ${runner().id} --runner-token ${runner().token}`}
+											value={`patr runner setup reconnect ${runner().id} -w ${runner().workspaceId} --runner-token ${runner().token}`}
 											innerClass="font-mono"
 											onCopy={() => setTokenCopied(true)}
 										/>

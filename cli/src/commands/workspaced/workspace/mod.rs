@@ -1,5 +1,12 @@
 use clap::Subcommand;
+use models::api::{user::*, workspace::Workspace};
 
+pub use self::{
+	create::CreateWorkspaceArgs,
+	list::ListWorkspacesArgs,
+	rename::RenameWorkspaceArgs,
+	switch::SwitchWorkspaceArgs,
+};
 use crate::prelude::*;
 
 /// The command to create a new workspace
@@ -23,7 +30,7 @@ pub enum WorkspaceCommand {
 	Context(ContextCommand),
 	/// The command to list all workspaces that the user is a part of
 	#[command(name = "workspaces")]
-	ListWorkspaces,
+	ListWorkspaces(ListWorkspacesArgs),
 }
 
 /// The actions that can be performed on a workspace
@@ -32,14 +39,14 @@ pub enum WorkspaceCommand {
 pub enum WorkspaceActionCommand {
 	/// The command to create a new workspace
 	#[command(alias = "new")]
-	Create(create::Args),
+	Create(CreateWorkspaceArgs),
 	/// The command to switch between workspace contexts
-	Switch(switch::Args),
+	Switch(SwitchWorkspaceArgs),
 	/// The command to list all workspaces that the user is a part of
 	#[command(alias = "ls")]
-	List,
+	List(ListWorkspacesArgs),
 	/// The command to rename a workspace
-	Rename(rename::Args),
+	Rename(RenameWorkspaceArgs),
 }
 
 /// The utility command to switch between workspace contexts
@@ -47,7 +54,7 @@ pub enum WorkspaceActionCommand {
 #[command(rename_all = "kebab-case")]
 pub enum ContextCommand {
 	/// The command to switch between workspace contexts
-	Switch(switch::Args),
+	Switch(SwitchWorkspaceArgs),
 }
 
 /// The list of all commands that can be executed on a workspace
@@ -55,22 +62,62 @@ pub async fn execute(
 	command: WorkspaceCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	use WorkspaceActionCommand::*;
 
 	match command {
-		WorkspaceCommand::WorkspaceAction(Create(args)) => {
-			create::execute(global_args, args, state).await
-		}
+		WorkspaceCommand::WorkspaceAction(Create(args)) => args.run(global_args, state).await,
 		WorkspaceCommand::WorkspaceAction(Switch(args)) |
-		WorkspaceCommand::Context(ContextCommand::Switch(args)) => {
-			switch::execute(global_args, args, state).await
+		WorkspaceCommand::Context(ContextCommand::Switch(args)) => args.run(global_args, state).await,
+		WorkspaceCommand::WorkspaceAction(List(args)) | WorkspaceCommand::ListWorkspaces(args) => {
+			args.run(global_args, state).await
 		}
-		WorkspaceCommand::WorkspaceAction(List) | WorkspaceCommand::ListWorkspaces => {
-			list::execute(global_args, state).await
+		WorkspaceCommand::WorkspaceAction(Rename(args)) => args.run(global_args, state).await,
+	}
+}
+
+impl Searchable for Workspace {
+	type Context = AuthContext;
+	type Id = Uuid;
+	type Scope = ();
+
+	const KIND: &'static str = "workspace";
+
+	async fn page(
+		ctx: &Self::Context,
+		_scope: &Self::Scope,
+		_query: &str,
+		page: usize,
+	) -> Result<Page<Self>, AppError> {
+		if page > 0 {
+			return Ok(Page {
+				items: Vec::new(),
+				total: 0,
+			});
 		}
-		WorkspaceCommand::WorkspaceAction(Rename(args)) => {
-			rename::execute(global_args, args, state).await
-		}
+
+		let workspaces = make_request(
+			ApiRequest::<ListUserWorkspacesRequest>::builder()
+				.headers(ListUserWorkspacesRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.build(),
+		)
+		.await?
+		.body
+		.workspaces;
+
+		Ok(Page {
+			total: workspaces.len(),
+			items: workspaces
+				.into_iter()
+				.map(|WithId { id, data }| (id, data))
+				.collect(),
+		})
+	}
+
+	fn name(&self) -> &str {
+		&self.name
 	}
 }

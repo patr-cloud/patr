@@ -1,20 +1,20 @@
-use clap::Args as ClapArgs;
-
 use crate::prelude::*;
 
-/// The arguments that can be passed to the switch workspace command.
-#[derive(Debug, Clone, ClapArgs)]
-pub struct Args {
+/// Rename the workspace
+#[derive(Command)]
+pub struct RenameWorkspace {
 	/// New name of the workspace
-	#[arg(short = 'n', long = "name")]
-	pub new_name: String,
+	#[tui(text, short = 'n')]
+	pub name: String,
 }
 
-/// The command to rename a workspace
-pub(super) async fn execute(
-	_global_args: GlobalArgs,
-	_args: Args,
-	_state: AppState,
-) -> Result<CommandOutput, AppError> {
-	todo!()
+impl Command for RenameWorkspace {
+	type Context = WorkspaceContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn execute(self, _ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self { name: _name } = self;
+
+		todo!()
+	}
 }

@@ -60,7 +60,6 @@ tokio               = { workspace = true, features = ["default", "full"] }
 tracing             = { workspace = true, features = ["async-await", "default"] }
 tracing-log         = { workspace = true, features = ["default"] }
 tracing-subscriber  = { workspace = true, features = ["default"] }
-typed-builder       = { workspace = true, features = [] }
 url                 = { workspace = true, features = ["default"] }
 uzers               = { workspace = true, features = ["default"] }
 zip                 = { workspace = true, features = ["deflate"] }

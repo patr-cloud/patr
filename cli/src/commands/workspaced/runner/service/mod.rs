@@ -1,7 +1,12 @@
-use std::process::Command;
+use std::process;
 
 use clap::Subcommand;
 
+pub use self::{
+	install::InstallRunnerServiceArgs,
+	status::RunnerServiceStatusArgs,
+	uninstall::UninstallRunnerServiceArgs,
+};
 use crate::prelude::*;
 
 /// Install the runner as a systemd service
@@ -16,31 +21,32 @@ mod uninstall;
 #[command(rename_all = "kebab-case")]
 pub enum ServiceCommand {
 	/// Install the runner as a systemd service
-	Install(install::Args),
+	Install(InstallRunnerServiceArgs),
 	/// Stop, disable, and remove the installed runner service
 	#[command(alias = "remove", alias = "rm")]
-	Uninstall(uninstall::Args),
+	Uninstall(UninstallRunnerServiceArgs),
 	/// Show `systemctl status` for the installed runner service
 	#[command(alias = "info")]
-	Status(status::Args),
+	Status(RunnerServiceStatusArgs),
 }
 
 /// Dispatch a runner service subcommand
 pub async fn execute(
 	command: ServiceCommand,
 	global_args: GlobalArgs,
-) -> Result<CommandOutput, AppError> {
+	state: AppState,
+) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		ServiceCommand::Install(args) => install::execute(args).await,
-		ServiceCommand::Uninstall(args) => uninstall::execute(args).await,
-		ServiceCommand::Status(args) => status::execute(args, global_args).await,
+		ServiceCommand::Install(args) => args.run(global_args, state).await,
+		ServiceCommand::Uninstall(args) => args.run(global_args, state).await,
+		ServiceCommand::Status(args) => args.run(global_args, state).await,
 	}
 }
 
 /// Run `systemctl <args>` — directly when root, otherwise via `sudo`.
 pub(super) fn run_systemctl(args: &[&str], is_root: bool) -> Result<(), AppError> {
 	let status = if is_root {
-		Command::new("systemctl")
+		process::Command::new("systemctl")
 			.args(args)
 			.status()
 			.map_err(|e| AppError::RunnerError(format!("Failed to run systemctl: {e}")))?
@@ -48,7 +54,7 @@ pub(super) fn run_systemctl(args: &[&str], is_root: bool) -> Result<(), AppError
 		let mut full_args = Vec::<&str>::with_capacity(args.len() + 1);
 		full_args.push("systemctl");
 		full_args.extend_from_slice(args);
-		Command::new("sudo")
+		process::Command::new("sudo")
 			.args(&full_args)
 			.status()
 			.map_err(|e| sudo_spawn_error(e, "sudo systemctl"))?

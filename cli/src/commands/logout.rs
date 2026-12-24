@@ -1,27 +1,32 @@
-use models::ApiSuccessResponseBody;
-
 use crate::prelude::*;
 
-/// A command that logs the user out of their Patr account.
-pub(super) async fn execute(
-	_args: GlobalArgs,
-	mut state: AppState,
-) -> Result<CommandOutput, AppError> {
-	if !state.is_logged_in() {
-		return CommandOutput::builder()
-			.text("You are not logged in.")
-			.json(ApiSuccessResponseBody::empty().to_json_value())
-			.build()
-			.into_result();
+/// Logout of your Patr account
+#[derive(Command)]
+#[command(form = false)]
+pub struct Logout {}
+
+impl Command for Logout {
+	type Context = LocalContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
+
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {} = self;
+
+		let mut state = ctx.state.clone();
+
+		if !state.is_logged_in() {
+			return Ok(Output {
+				text: "You are not logged in.".to_string(),
+				json: ApiSuccessResponseBody::empty(),
+			});
+		}
+
+		state.auth = AuthState::LoggedOut {};
+		state.save()?;
+
+		Ok(Output {
+			text: "You have been logged out. Don't forget to revoke your API token!".to_string(),
+			json: ApiSuccessResponseBody::empty(),
+		})
 	}
-
-	// Drop the auth while preserving any other preferences (target_channel etc).
-	state.auth = AuthState::LoggedOut {};
-	state.save()?;
-
-	CommandOutput::builder()
-		.text("You have been logged out. Don't forget to revoke your API token!")
-		.json(ApiSuccessResponseBody::empty().to_json_value())
-		.build()
-		.into_result()
 }

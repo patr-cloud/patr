@@ -12,7 +12,10 @@ use crate::setup;
 
 /// Run `patr deployment stop` with the runner lookup answered by
 /// `runner_info`, and assert it sent `stops` stop requests.
-async fn stop(runner_info: ResponseTemplate, stops: u64) -> Result<CommandOutput, AppError> {
+async fn stop(
+	runner_info: ResponseTemplate,
+	stops: u64,
+) -> Result<Output<serde_json::Value>, AppError> {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
@@ -29,7 +32,7 @@ async fn stop(runner_info: ResponseTemplate, stops: u64) -> Result<CommandOutput
 
 	let output = setup::run(
 		setup::state(ids.workspace),
-		&["deployment", "stop", "--name", DEPLOYMENT_NAME],
+		&["deployment", "stop", DEPLOYMENT_NAME],
 	)
 	.await;
 
@@ -71,6 +74,9 @@ async fn stops_without_runner_details_when_the_runner_is_hidden() {
 async fn does_not_stop_when_the_runner_lookup_fails() {
 	assert!(matches!(
 		stop(setup::error(ErrorType::InternalServerError), 0).await,
-		Err(AppError::ApiError(ErrorType::InternalServerError))
+		Err(AppError::ApiError {
+			error: ErrorType::InternalServerError,
+			..
+		})
 	));
 }

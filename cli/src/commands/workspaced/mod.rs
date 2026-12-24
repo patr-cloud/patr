@@ -40,7 +40,7 @@ pub async fn execute(
 	command: WorkspacedCommand,
 	global_args: GlobalArgs,
 	state: AppState,
-) -> Result<CommandOutput, AppError> {
+) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
 		WorkspacedCommand::WorkspaceCommands(commands) => {
 			workspace::execute(commands, global_args, state).await

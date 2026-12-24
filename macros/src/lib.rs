@@ -7,6 +7,8 @@
 
 use proc_macro::TokenStream;
 
+/// A derive macro that turns a struct into a command of the CLI.
+mod command;
 /// The proc macro for declaring an API endpoint.
 mod declare_api_endpoint;
 /// The proc macro for declaring a registry endpoint.
@@ -201,6 +203,67 @@ pub fn declare_stream_endpoint(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(ListableResource, attributes(sortable, search))]
 pub fn listable_resource(input: TokenStream) -> TokenStream {
 	listable_resource::parse(input)
+}
+
+/// A derive macro that turns a struct into a command of the CLI. Each field is
+/// an input of the command, and becomes a flag named after it. The field's doc
+/// comment is the flag's help.
+///
+/// The flags of the command's context, the `Context` of its `Command` impl,
+/// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
+/// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
+/// X` or `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
+/// `scope = <field>`, `env = "…"`, `default = <expr>`, `validate = <fn>` and
+/// `separator = 'c'`. A field is required unless its type is an `Option`, a
+/// `bool` or a map.
+///
+/// An `env` names the environment variable the input is also read from. A
+/// `default` is the value the input starts with, which can still be changed. A
+/// `flag` with one gets a `--no-` form. A `validate` on a `number` is a
+/// function that takes the number and refuses it with an error.
+///
+/// A `secret` is a line of text that is never shown: not as it is typed, not
+/// on the form, and not when the flags are printed. A `select` field is a
+/// `ValueEnum`, given as one of its values or picked from them on the form. A
+/// `file` field is a `PathBuf`, which the shell is told to complete as a path,
+/// and which is completed to the paths that exist as it is typed on the form.
+///
+/// A `map` field is a `BTreeMap`, whose flag is given once per entry as
+/// `KEY=VALUE`, or with the `separator` in place of the `=`.
+///
+/// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
+/// It is given by name or ID, or picked from a list on the form. `scope =
+/// <field>` names the required field declared before it whose value is the
+/// `Scope` of `X`, such as the repository of an image. Inputs are resolved in
+/// the order they are declared.
+///
+/// When a required input wasn't given, or `--interactive` was, the inputs are
+/// set on a form with a row per input. `#[command(submit = "…")]` on the
+/// struct is the text of the row that submits it, and `#[command(validate =
+/// <fn>)]` is a function that takes the finished command and refuses it with
+/// an error, which the form shows. With `#[command(form = false)]` the command
+/// never opens the form and has no `--interactive`, so a required input that
+/// wasn't given is an error.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// Create a new workspace
+/// #[derive(Command)]
+/// pub struct CreateWorkspace {
+///     /// The name of the workspace
+///     #[tui(text, positional)]
+///     pub name: String,
+/// }
+/// ```
+///
+/// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
+/// every input optional, and a struct `CreateWorkspaceInputs` that holds them
+/// while they are filled in. The `run` of the args builds the context, calls
+/// the command's `prepare`, opens the form if it has to, and executes the
+/// command.
+#[proc_macro_derive(Command, attributes(command, tui))]
+pub fn command(input: TokenStream) -> TokenStream {
+	command::parse(input)
 }
 
 /// A derive macro that makes it easy to implement `HasHeader` for every single

@@ -1,168 +1,70 @@
-use clap::Args as ClapArgs;
-use inquire::{Confirm, Select};
-use models::api::{user::*, workspace::deployment::*};
+use models::api::workspace::deployment::*;
 
 use crate::prelude::*;
 
-/// Args for `patr deployment delete`.
-#[derive(Debug, Clone, ClapArgs)]
-pub struct Args {
-	/// The name of the deployment
-	#[arg(
-		short = 'n',
-		long = "name",
-		value_name = "NAME",
-		env = "PATR_DEPLOYMENT_NAME"
-	)]
-	pub name: Option<String>,
+/// Delete a deployment
+#[derive(Command)]
+pub struct DeleteDeployment {
+	/// The deployment to delete
+	#[tui(search = Deployment, positional)]
+	pub deployment: Uuid,
+	/// Skip the confirmation
+	#[tui(flag, short = 'y')]
+	pub yes: Confirmation,
 }
 
-/// Delete a deployment (by name/id, or picked interactively).
-pub async fn execute(
-	args: Args,
-	global_args: GlobalArgs,
-	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	let AuthState::LoggedIn {
-		token,
-		current_workspace,
-	} = state.auth
-	else {
-		return Err(AppError::NotLoggedIn);
-	};
+impl Command for DeleteDeployment {
+	type Context = WorkspaceContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
 
-	let workspace_id = if let Some(workspace_id) = current_workspace {
-		workspace_id
-	} else {
-		let workspaces = make_request(
-			ApiRequest::<ListUserWorkspacesRequest>::builder()
-				.headers(ListUserWorkspacesRequestHeaders {
-					authorization: token.clone(),
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			deployment: deployment_id,
+			yes,
+		} = self;
+
+		let deployment = make_request(
+			ApiRequest::<GetDeploymentInfoRequest>::builder()
+				.path(GetDeploymentInfoPath {
+					workspace_id: ctx.workspace_id,
+					deployment_id,
+				})
+				.headers(GetDeploymentInfoRequestHeaders {
+					authorization: ctx.actor.token().clone(),
 					user_agent: constants::USER_AGENT,
 				})
 				.build(),
 		)
 		.await?
 		.body
-		.workspaces;
+		.deployment
+		.data;
 
-		let workspace_name = global_args.workspace.unwrap_or_else(|| {
-			Select::new(
-				"Please select a workspace to use",
-				workspaces
-					.iter()
-					.map(|workspace| workspace.name.clone())
-					.collect(),
-			)
-			.prompt()
-			.expect_tty("Failed to read workspace ID")
-		});
+		ctx.confirm(
+			&format!(
+				"Are you sure you want to delete `{}` from the workspace `{}`?",
+				deployment.name, ctx.workspace_id
+			),
+			&yes,
+		)?;
 
-		workspaces
-			.into_iter()
-			.find(|workspace| {
-				workspace.id.to_string() == workspace_name || workspace.name == workspace_name
-			})
-			.unwrap_or_else(|| panic!("No workspace found with ID or name: `{workspace_name}`"))
-			.id
-	};
-
-	let mut deployments = vec![];
-	let mut start = 0;
-
-	loop {
-		let response = make_request(
-			ApiRequest::<ListDeploymentRequest>::builder()
-				.path(ListDeploymentPath { workspace_id })
-				.headers(ListDeploymentRequestHeaders {
-					authorization: token.clone(),
-					user_agent: constants::USER_AGENT,
+		make_request(
+			ApiRequest::<DeleteDeploymentRequest>::builder()
+				.path(DeleteDeploymentPath {
+					workspace_id: ctx.workspace_id,
+					deployment_id,
 				})
-				.query(ListResourceQuery {
-					page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
-					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
-					search: Default::default(),
-					sort: Default::default(),
-					additional_query: (),
+				.headers(DeleteDeploymentRequestHeaders {
+					authorization: ctx.actor.token().clone(),
+					user_agent: constants::USER_AGENT,
 				})
 				.build(),
 		)
 		.await?;
 
-		start += response.body.deployments.len();
-
-		deployments.extend(response.body.deployments);
-
-		if start >= response.headers.total_count.0 {
-			break;
-		}
-	}
-
-	let deployment = args
-		.name
-		.and_then(|name| {
-			let id = Uuid::parse_str(&name).ok();
-			deployments
-				.iter()
-				.find(|r| r.name == name || id.filter(|id| r.id == *id).is_some())
+		Ok(Output {
+			text: format!("Deleted deployment `{deployment_id}` successfully"),
+			json: ApiSuccessResponseBody::empty(),
 		})
-		.unwrap_or_else(|| {
-			let name = Select::new(
-				"Please select the deployment to delete:",
-				deployments
-					.iter()
-					.map(|deployment| &deployment.name)
-					.collect(),
-			)
-			.with_formatter(&|deployment| deployment.value.to_string())
-			.prompt()
-			.expect_tty("Failed to read deployment ID");
-
-			deployments
-				.iter()
-				.find(|&deployment| &deployment.name == name)
-				.unwrap_or_else(|| panic!("No deployment found with name: `{}`", name))
-		});
-
-	let confirmed = Confirm::new(&format!(
-		"Are you sure you want to delete `{}`?",
-		deployment.name
-	))
-	.with_default(false)
-	.prompt()
-	.expect_tty("Failed to read confirmation");
-
-	if !confirmed {
-		return CommandOutput::builder()
-			.text("Aborted.".to_string())
-			.json(serde_json::Value::Null)
-			.build()
-			.into_result();
 	}
-
-	let deployment_id = deployment.id;
-
-	let response = make_request(
-		ApiRequest::<DeleteDeploymentRequest>::builder()
-			.path(DeleteDeploymentPath {
-				workspace_id,
-				deployment_id,
-			})
-			.headers(DeleteDeploymentRequestHeaders {
-				authorization: token.clone(),
-				user_agent: constants::USER_AGENT,
-			})
-			.build(),
-	)
-	.await?
-	.body;
-
-	CommandOutput::builder()
-		.text(format!(
-			"Deleted deployment `{}` successfully",
-			deployment_id
-		))
-		.json(response.to_json_value())
-		.build()
-		.into_result()
 }

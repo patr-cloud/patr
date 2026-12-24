@@ -52,7 +52,7 @@ const RunnerDetail = () => {
 	const runnerQuery = useRunnerInfoQuery(() => params().id);
 
 	const runner = () => runnerQuery.data?.runner;
-	const reconnectCommand = () => `patr -w ${workspaceId()} runner setup reconnect --runner-id ${params().id}`;
+	const reconnectCommand = () => `patr runner setup reconnect ${params().id} -w ${workspaceId()}`;
 
 	const { execute: deleteRunner, isLoading: isDeletingRunner } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {

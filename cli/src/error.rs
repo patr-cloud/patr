@@ -1,5 +1,6 @@
 use config::ConfigError;
 use headers::Error as HeaderError;
+use inquire::InquireError;
 use models::{ApiErrorResponse, ErrorType, iaac::IaacError};
 use reqwest::Error as ReqwestError;
 
@@ -15,8 +16,45 @@ pub enum AppError {
 	#[error("user is not logged in to a workspace")]
 	NoWorkspace,
 	/// An upstream error that occurred while making a request to the API.
-	#[error("API error: {0}")]
-	ApiError(ErrorType),
+	#[error("{error}: {message}")]
+	ApiError {
+		/// What kind of error the API returned
+		error: ErrorType,
+		/// The API's description of what went wrong
+		message: String,
+	},
+	/// A name or ID matched nothing.
+	#[error("no {kind} named `{name}`")]
+	NotFound {
+		/// What kind of thing was looked up
+		kind: String,
+		/// The name or ID that was given
+		name: String,
+	},
+	/// Required inputs weren't given, and there's no terminal to ask on.
+	#[error("{}", missing_input_message(.flags))]
+	MissingInput {
+		/// The flags that were left out
+		flags: Vec<MissingFlag>,
+	},
+	/// A confirmation wasn't given, and there's no terminal to ask on.
+	#[error(
+		"This needs to be confirmed.\nPass {flag} to confirm it, or run this command in a \
+		 terminal to confirm it interactively."
+	)]
+	ConfirmationRequired {
+		/// The flag that confirms it
+		flag: String,
+	},
+	/// A value that an input doesn't accept.
+	#[error("{0}")]
+	InvalidInput(String),
+	/// A confirmation was declined.
+	#[error("Aborted.")]
+	Aborted,
+	/// A prompt was cancelled, or couldn't be shown.
+	#[error("{0}")]
+	Prompt(#[from] InquireError),
 	/// An error that occurred while parsing internal data.
 	#[error("error parsing data: {0}")]
 	ParseError(String),
@@ -40,9 +78,58 @@ pub enum AppError {
 	RunnerError(String),
 }
 
+/// A required input that wasn't given
+#[derive(Debug, Clone)]
+pub struct MissingFlag {
+	/// The flag as it's written on the command line
+	pub flag: String,
+	/// What the flag is for
+	pub description: String,
+}
+
+/// What [`AppError::MissingInput`] prints: each missing flag with what it's
+/// for, then how to give them
+fn missing_input_message(flags: &[MissingFlag]) -> String {
+	let width = flags
+		.iter()
+		.map(|missing| missing.flag.len())
+		.max()
+		.unwrap_or_default();
+	let lines = flags
+		.iter()
+		.map(|MissingFlag { flag, description }| format!("  {flag:width$}  {description}"))
+		.collect::<Vec<_>>()
+		.join("\n");
+
+	if flags.len() == 1 {
+		format!(
+			"Missing a required input:\n{lines}\nPass it on the command line, or run this \
+			 command in a terminal to set it interactively."
+		)
+	} else {
+		format!(
+			"Missing required inputs:\n{lines}\nPass them on the command line, or run this \
+			 command in a terminal to set them interactively."
+		)
+	}
+}
+
+impl AppError {
+	/// Says which flag an unacceptable input was given to
+	pub fn for_flag(self, flag: &str) -> Self {
+		match self {
+			Self::InvalidInput(message) => Self::InvalidInput(format!("{flag}: {message}")),
+			other => other,
+		}
+	}
+}
+
 impl From<ApiErrorResponse> for AppError {
 	fn from(error: ApiErrorResponse) -> Self {
-		Self::ApiError(error.body.error)
+		Self::ApiError {
+			error: error.body.error,
+			message: error.body.message,
+		}
 	}
 }
 

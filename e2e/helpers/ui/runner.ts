@@ -91,7 +91,7 @@ export function copyRunnerTokenButton(page: Page, token: string) {
 export function reconnectCommand(page: Page, workspaceId: string, runnerId: string, token: string) {
 	return setupCommand(
 		page,
-		`patr -w ${workspaceId} runner setup reconnect --runner-id ${runnerId} --runner-token ${token}`,
+		`patr runner setup reconnect ${runnerId} -w ${workspaceId} --runner-token ${token}`,
 	);
 }
 
@@ -185,7 +185,7 @@ export function newRunnerTokenCommand(
 	token: string,
 ) {
 	return newRunnerTokenDialog(page).getByText(
-		`patr -w ${workspaceId} runner setup reconnect --runner-id ${runnerId} --runner-token ${token}`,
+		`patr runner setup reconnect ${runnerId} -w ${workspaceId} --runner-token ${token}`,
 		{ exact: true },
 	);
 }

@@ -3,64 +3,60 @@ use models::api::user::*;
 
 use crate::prelude::*;
 
-/// The command to list all workspaces that the user is a part of
-pub(super) async fn execute(
-	_global_args: GlobalArgs,
-	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	let AuthState::LoggedIn {
-		token,
-		current_workspace: _,
-	} = state.auth
-	else {
-		return Err(AppError::NotLoggedIn);
-	};
+/// List all workspaces that the user is a part of
+#[derive(Command)]
+pub struct ListWorkspaces {}
 
-	let workspaces = make_request(
-		ApiRequest::<ListUserWorkspacesRequest>::builder()
-			.headers(ListUserWorkspacesRequestHeaders {
-				authorization: token.clone(),
-				user_agent: constants::USER_AGENT,
-			})
-			.build(),
-	)
-	.await?
-	.body
-	.workspaces;
+impl Command for ListWorkspaces {
+	type Context = AuthContext;
+	type Output = Output<ListUserWorkspacesResponse>;
 
-	let mut formatted_workspaces = Vec::with_capacity(workspaces.len());
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {} = self;
 
-	for workspace in &workspaces {
-		let super_admin = make_request(
-			ApiRequest::<GetUserDetailsRequest>::builder()
-				.path(GetUserDetailsPath {
-					user_id: workspace.super_admin_id,
-				})
-				.headers(GetUserDetailsRequestHeaders {
-					authorization: token.clone(),
+		let workspaces = make_request(
+			ApiRequest::<ListUserWorkspacesRequest>::builder()
+				.headers(ListUserWorkspacesRequestHeaders {
+					authorization: ctx.actor.token().clone(),
 					user_agent: constants::USER_AGENT,
 				})
 				.build(),
 		)
 		.await?
 		.body
-		.basic_user_info;
+		.workspaces;
 
-		formatted_workspaces.push([
-			workspace.id.to_string(),
-			workspace.name.to_owned(),
-			format!("{} {}", super_admin.first_name, super_admin.last_name),
-		]);
-	}
+		let mut formatted_workspaces = Vec::with_capacity(workspaces.len());
 
-	CommandOutput::builder()
-		.text(
-			Table::new()
+		for workspace in &workspaces {
+			let super_admin = make_request(
+				ApiRequest::<GetUserDetailsRequest>::builder()
+					.path(GetUserDetailsPath {
+						user_id: workspace.super_admin_id,
+					})
+					.headers(GetUserDetailsRequestHeaders {
+						authorization: ctx.actor.token().clone(),
+						user_agent: constants::USER_AGENT,
+					})
+					.build(),
+			)
+			.await?
+			.body
+			.basic_user_info;
+
+			formatted_workspaces.push([
+				workspace.id.to_string(),
+				workspace.name.to_owned(),
+				format!("{} {}", super_admin.first_name, super_admin.last_name),
+			]);
+		}
+
+		Ok(Output {
+			text: Table::new()
 				.set_header(["ID", "Name", "Super Admin"])
 				.add_rows(formatted_workspaces)
 				.to_string(),
-		)
-		.json(ListUserWorkspacesResponse { workspaces }.to_json_value())
-		.build()
-		.into_result()
+			json: ListUserWorkspacesResponse { workspaces },
+		})
+	}
 }

@@ -5,10 +5,7 @@ use std::{iter, os::unix::fs::PermissionsExt, path::Path, process::Stdio};
 use cli::prelude::*;
 use common::prelude::{DatabaseConfig, RunnerSettings, RunningEnvironment};
 use docker::prelude::DockerSettings;
-use models::api::{
-	user::*,
-	workspace::{Workspace, runner::*},
-};
+use models::api::workspace::{GetWorkspaceInfoResponse, Workspace, runner::*};
 use tempfile::TempDir;
 use wiremock::{
 	Mock,
@@ -48,18 +45,19 @@ impl Ids {
 	}
 }
 
-/// Mount `GET /user/workspaces` returning the test workspace.
-async fn mount_workspaces(server: &MockServer, ids: &Ids) {
+/// Mount `GET /workspace/{id}` returning the test workspace, which is what a
+/// workspace given by ID is checked with.
+async fn mount_workspace(server: &MockServer, ids: &Ids) {
 	Mock::given(method("GET"))
-		.and(path("/user/workspaces"))
-		.respond_with(setup::success(ListUserWorkspacesResponse {
-			workspaces: vec![WithId::new(
+		.and(path(format!("/workspace/{}", ids.workspace)))
+		.respond_with(setup::success(GetWorkspaceInfoResponse {
+			workspace: WithId::new(
 				ids.workspace,
 				Workspace {
 					name: "test-workspace".to_string(),
 					super_admin_id: Uuid::nil(),
 				},
-			)],
+			),
 		}))
 		.mount(server)
 		.await;
@@ -159,13 +157,12 @@ async fn reconnect_with_token_updates_only_the_token() {
 	let output = run(
 		AppState::default(),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"--runner-token",
 			NEW_TOKEN,
 			"-c",
@@ -206,13 +203,12 @@ async fn reconnect_rejects_a_user_token() {
 	let result = run(
 		AppState::default(),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"--runner-token",
 			"patr_at_user-token",
 			"-c",
@@ -237,13 +233,12 @@ async fn reconnect_rejects_a_service_account_token() {
 	let result = run(
 		AppState::default(),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"--runner-token",
 			"patr_sa_service-account-token",
 			"-c",
@@ -270,13 +265,12 @@ async fn reconnect_refuses_another_runners_config() {
 	let result = run(
 		AppState::default(),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"--runner-token",
 			NEW_TOKEN,
 			"-c",
@@ -307,19 +301,18 @@ async fn reconnect_names_the_runner_this_machine_runs() {
 	let (_dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.other_runner);
-	mount_workspaces(server, &ids).await;
+	mount_workspace(server, &ids).await;
 	mount_runner_info(server, &ids, ids.other_runner, "other-runner", USER_TOKEN).await;
 
 	let result = run(
 		setup::state(ids.workspace),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"-y",
 			"-c",
 			&config_path,
@@ -343,7 +336,7 @@ async fn reconnect_names_the_runner_this_machine_runs() {
 			.map(|req| format!("{} {}", req.method, req.url.path()))
 			.collect::<Vec<_>>(),
 		[
-			"GET /user/workspaces".to_string(),
+			format!("GET /workspace/{}", ids.workspace),
 			format!(
 				"GET /workspace/{}/runner/{}",
 				ids.workspace, ids.other_runner
@@ -362,7 +355,7 @@ async fn reconnect_regenerates_the_token_with_yes() {
 	let (_dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.runner);
-	mount_workspaces(server, &ids).await;
+	mount_workspace(server, &ids).await;
 	mount_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
 	Mock::given(method("POST"))
 		.and(path(format!(
@@ -383,13 +376,12 @@ async fn reconnect_regenerates_the_token_with_yes() {
 	run(
 		setup::state(ids.workspace),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"-y",
 			"-c",
 			&config_path,
@@ -412,7 +404,7 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 	let (dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.runner);
-	mount_workspaces(server, &ids).await;
+	mount_workspace(server, &ids).await;
 	mount_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
 
 	let state_path = dir.path().join("cli.json");
@@ -424,13 +416,12 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 
 	let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
 		.args([
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"reconnect",
-			"--runner-id",
 			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
 			"-c",
 			&config_path,
 		])
@@ -448,7 +439,7 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 		"setup regenerated the token without `-y`"
 	);
 	assert!(
-		String::from_utf8_lossy(&output.stderr).contains("Pass `-y` to confirm"),
+		String::from_utf8_lossy(&output.stderr).contains("Pass -y to confirm it"),
 		"setup failed for another reason: {}",
 		String::from_utf8_lossy(&output.stderr)
 	);
@@ -459,7 +450,7 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 			.map(|req| format!("{} {}", req.method, req.url.path()))
 			.collect::<Vec<_>>(),
 		[
-			"GET /user/workspaces".to_string(),
+			format!("GET /workspace/{}", ids.workspace),
 			format!("GET /workspace/{}/runner/{}", ids.workspace, ids.runner),
 		]
 	);
@@ -476,13 +467,12 @@ async fn new_needs_a_login() {
 	let result = run(
 		AppState::default(),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"new",
-			"--name",
 			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
 			"-c",
 			&config_path,
 		],
@@ -504,18 +494,18 @@ async fn new_names_the_runner_this_machine_runs() {
 	let (_dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.other_runner);
+	mount_workspace(server, &ids).await;
 	mount_runner_info(server, &ids, ids.other_runner, "other-runner", USER_TOKEN).await;
 
 	let result = run(
 		setup::state(ids.workspace),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"new",
-			"--name",
 			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
 			"-c",
 			&config_path,
 		],
@@ -537,10 +527,13 @@ async fn new_names_the_runner_this_machine_runs() {
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
 			.collect::<Vec<_>>(),
-		[format!(
-			"GET /workspace/{}/runner/{}",
-			ids.workspace, ids.other_runner
-		)]
+		[
+			format!("GET /workspace/{}", ids.workspace),
+			format!(
+				"GET /workspace/{}/runner/{}",
+				ids.workspace, ids.other_runner
+			),
+		]
 	);
 	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
 }
@@ -556,6 +549,7 @@ async fn new_force_needs_yes_without_a_tty() {
 	let (dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.other_runner);
+	mount_workspace(server, &ids).await;
 
 	let state_path = dir.path().join("cli.json");
 	std::fs::write(
@@ -566,13 +560,12 @@ async fn new_force_needs_yes_without_a_tty() {
 
 	let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
 		.args([
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"new",
-			"--name",
 			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
 			"-f",
 			"-c",
 			&config_path,
@@ -591,10 +584,17 @@ async fn new_force_needs_yes_without_a_tty() {
 		"setup replaced the config without `-y`"
 	);
 	assert!(
-		stderr.contains("takes over this host") && stderr.contains("Pass `-y` to confirm"),
+		stderr.contains("takes over this host") && stderr.contains("Pass -y to confirm it"),
 		"setup failed for another reason: {stderr}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert_eq!(
+		requests(server)
+			.await
+			.iter()
+			.map(|req| format!("{} {}", req.method, req.url.path()))
+			.collect::<Vec<_>>(),
+		[format!("GET /workspace/{}", ids.workspace)]
+	);
 	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
 }
 
@@ -607,17 +607,17 @@ async fn new_refuses_an_unreadable_config() {
 	let (_dir, config_path) = config_dir();
 
 	std::fs::write(&config_path, "not a runner config").expect("failed to write the config");
+	mount_workspace(server, &ids).await;
 
 	let result = run(
 		setup::state(ids.workspace),
 		&[
-			"-w",
-			&ids.workspace.to_string(),
 			"runner",
 			"setup",
 			"new",
-			"--name",
 			"test-runner",
+			"-w",
+			&ids.workspace.to_string(),
 			"-c",
 			&config_path,
 		],
@@ -633,7 +633,14 @@ async fn new_refuses_an_unreadable_config() {
 		),
 		"an unreadable config wasn't refused: {result:?}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert_eq!(
+		requests(server)
+			.await
+			.iter()
+			.map(|req| format!("{} {}", req.method, req.url.path()))
+			.collect::<Vec<_>>(),
+		[format!("GET /workspace/{}", ids.workspace)]
+	);
 	assert_eq!(
 		std::fs::read_to_string(&config_path).unwrap(),
 		"not a runner config"

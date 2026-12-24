@@ -1,6 +1,6 @@
-use clap::Args as ClapArgs;
-use inquire::Select;
-use models::{api::user::*, iaac::*};
+use std::path::PathBuf;
+
+use models::iaac::*;
 use serde_yaml2::de::YamlDeserializer;
 use tokio::fs;
 
@@ -14,113 +14,78 @@ mod domain;
 /// workspace
 mod managed_url;
 
-/// Args for `patr apply`.
-#[derive(Debug, Clone, ClapArgs)]
-pub struct Args {
+/// Apply an IaaC config file to the workspace.
+#[derive(Command)]
+#[command(form = false)]
+pub struct Apply {
 	/// The filename of the configuration file to apply
-	#[arg(short = 'f', long = "file", value_name = "FILE")]
-	pub file: String,
+	#[tui(file, short = 'f')]
+	pub file: PathBuf,
 	/// Dry run the apply command without making any changes
-	#[arg(
-		short = 't',
-		long = "test",
-		alias = "d",
-		alias = "dry-run",
-		default_value_t = false
-	)]
+	#[tui(flag, short = 't', alias = "d", alias = "test")]
 	pub dry_run: bool,
 }
 
-/// Apply an IaaC config file to the workspace.
-pub async fn execute(
-	args: Args,
-	global_args: GlobalArgs,
-	state: AppState,
-) -> Result<CommandOutput, AppError> {
-	let AuthState::LoggedIn {
-		token,
-		current_workspace,
-	} = state.auth
-	else {
-		return Err(AppError::NotLoggedIn);
-	};
+impl Command for Apply {
+	type Context = WorkspaceContext;
+	type Output = Output<ApiSuccessResponseBody<()>>;
 
-	let workspace_id = if let Some(workspace_id) = current_workspace {
-		workspace_id
-	} else {
-		let workspaces = make_request(
-			ApiRequest::<ListUserWorkspacesRequest>::builder()
-				.path(ListUserWorkspacesPath)
-				.headers(ListUserWorkspacesRequestHeaders {
-					authorization: token.clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await?
-		.body
-		.workspaces;
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
+		let Self {
+			file: path,
+			dry_run,
+		} = self;
 
-		let workspace_name = global_args.workspace.unwrap_or_else(|| {
-			Select::new(
-				"Please select a workspace to use",
-				workspaces
-					.iter()
-					.map(|workspace| workspace.name.clone())
-					.collect(),
-			)
-			.prompt()
-			.expect_tty("Failed to read workspace ID")
-		});
+		let file = fs::read_to_string(&path)
+			.await
+			.map_err(|err| AppError::IaacParseError(err.to_string()))?;
 
-		workspaces
-			.into_iter()
-			.find(|workspace| {
-				workspace.id.to_string() == workspace_name || workspace.name == workspace_name
-			})
-			.unwrap_or_else(|| panic!("No workspace found with ID or name: `{workspace_name}`"))
-			.id
-	};
+		// A config file is a list of resources, and the whole file is the source of
+		// truth for the resources it declares — unknown keys and missing required
+		// fields are both errors, so a file can't silently mean something other
+		// than what it says.
+		let mut deserializer = YamlDeserializer::from_str(&file)
+			.map_err(|err| AppError::IaacParseError(err.to_string()))?;
+		let resources = serde_path_to_error::deserialize::<_, Vec<IaacResource>>(&mut deserializer)
+			.map_err(|err| AppError::IaacParseError(err.to_string()))?;
 
-	let file = fs::read_to_string(&args.file)
-		.await
-		.map_err(|err| AppError::IaacParseError(err.to_string()))?;
-
-	// A config file is a list of resources, and the whole file is the source of
-	// truth for the resources it declares — unknown keys and missing required
-	// fields are both errors, so a file can't silently mean something other
-	// than what it says.
-	let mut deserializer = YamlDeserializer::from_str(&file)
-		.map_err(|err| AppError::IaacParseError(err.to_string()))?;
-	let resources = serde_path_to_error::deserialize::<_, Vec<IaacResource>>(&mut deserializer)
-		.map_err(|err| AppError::IaacParseError(err.to_string()))?;
-
-	for resource in resources {
-		// Apply the resource. A dry run still resolves every reference in the
-		// file, so anything unresolvable is reported — it just stops short of
-		// the create/update call.
-		match resource.data {
-			IaacResourceData::Deployment(deployment) => {
-				deployment::apply(workspace_id, token.clone(), args.dry_run, deployment).await?;
-			}
-			IaacResourceData::Domain(domain) => {
-				domain::apply(workspace_id, token.clone(), args.dry_run, domain).await?;
-			}
-			IaacResourceData::ManagedUrl(managed_url) => {
-				managed_url::apply(workspace_id, token.clone(), args.dry_run, managed_url).await?;
+		for resource in resources {
+			// Apply the resource. A dry run still resolves every reference in the
+			// file, so anything unresolvable is reported — it just stops short of
+			// the create/update call.
+			match resource.data {
+				IaacResourceData::Deployment(deployment) => {
+					deployment::apply(
+						ctx.workspace_id,
+						ctx.actor.token().clone(),
+						dry_run,
+						deployment,
+					)
+					.await?;
+				}
+				IaacResourceData::Domain(domain) => {
+					domain::apply(ctx.workspace_id, ctx.actor.token().clone(), dry_run, domain)
+						.await?;
+				}
+				IaacResourceData::ManagedUrl(managed_url) => {
+					managed_url::apply(
+						ctx.workspace_id,
+						ctx.actor.token().clone(),
+						dry_run,
+						managed_url,
+					)
+					.await?;
+				}
 			}
 		}
-	}
 
-	CommandOutput::builder()
-		.text(
-			if args.dry_run {
-				format!("File `{}` is valid, no changes applied", args.file)
+		Ok(Output {
+			text: if dry_run {
+				format!("File `{}` is valid, no changes applied", path.display())
 			} else {
-				format!("File `{}` applied successfully", args.file)
+				format!("File `{}` applied successfully", path.display())
 			},
-		)
-		.json(ApiSuccessResponseBody::empty().to_json_value())
-		.build()
-		.into_result()
+			json: ApiSuccessResponseBody::empty(),
+		})
+	}
 }
