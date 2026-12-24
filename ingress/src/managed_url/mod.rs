@@ -8,7 +8,7 @@ use crate::{
 /// Handles static site serving from R2.
 
 /// Handles all requests to custom domains (managed URLs).
-pub async fn handle_request(req: Request, env: Env, ctx: Context, host: &str) -> Result<Response> {
+pub async fn handle_request(req: Request, env: Env, _ctx: Context, host: &str) -> Result<Response> {
 	let url = req.url()?;
 
 	let Some(kv_value) = env
@@ -51,7 +51,7 @@ pub async fn handle_request(req: Request, env: Env, ctx: Context, host: &str) ->
 		return serve_error_page("not-found", 404).await;
 	};
 
-	let requested_path = get_stripped_path_by_mount_point(url.path(), &mount_point);
+	let _requested_path = get_stripped_path_by_mount_point(url.path(), &mount_point);
 
 	match value {
 		ManagedUrlKVData::Redirect {

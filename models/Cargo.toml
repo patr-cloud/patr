@@ -28,23 +28,23 @@ ipnetwork             = { workspace = true, features = ["default", "serde"] }
 macros                = { workspace = true, features = [] }
 preprocess            = { workspace = true, features = [] }
 regex                 = { workspace = true, features = ["default"] }
-reqwest               = { workspace = true, features = ["default", "json", "rustls"] }
 schemars              = { workspace = true, features = ["default", "uuid1"] }
 semver                = { workspace = true, features = ["default", "serde"] }
 serde                 = { workspace = true, features = ["default", "derive"] }
 serde_json            = { workspace = true, features = ["default"] }
-serde_qs              = { workspace = true, features = [] }
-serde_test            = { workspace = true, features = [] }
 strum                 = { workspace = true, features = ["default", "derive"] }
 thiserror             = { workspace = true, features = [] }
 time                  = { workspace = true, features = ["default", "serde-human-readable"] }
 tokio                 = { workspace = true, features = [] }
-tokio-tungstenite     = { workspace = true, features = [] }
 tower                 = { workspace = true }
 tracing               = { workspace = true, features = ["attributes"] }
 ts-rs                 = { workspace = true, features = ["serde-compat", "serde-json-impl", "url-impl", "uuid-impl"] }
 typed-builder         = { workspace = true, features = [] }
 url                   = { workspace = true, features = ["default"] }
+
+[dev-dependencies]
+serde_qs   = { workspace = true, features = [] }
+serde_test = { workspace = true, features = [] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 sqlx = { workspace = true, features = ["macros", "postgres", "sqlite", "uuid"] }

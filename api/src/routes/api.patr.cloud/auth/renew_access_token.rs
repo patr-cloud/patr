@@ -105,7 +105,7 @@ pub async fn renew_access_token(
 	let access_token = jsonwebtoken::encode(
 		&Default::default(),
 		&access_token,
-		&EncodingKey::from_secret(state.config.jwt_secret.as_ref()),
+		&EncodingKey::from_secret(state.config.jwt_secret.as_ref())?,
 	)
 	.inspect_err(|err| {
 		error!("Error encoding JWT: `{}`", err);

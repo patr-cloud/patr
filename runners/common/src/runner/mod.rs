@@ -76,9 +76,10 @@ where
 	pub async fn init_with_config(
 		config: RunnerSettings<E::Settings>,
 	) -> Result<Self, RunnerError> {
-		// sqlx (ring) and reqwest (aws-lc-rs) both enable their crypto backend on
-		// rustls. When both are compiled in, rustls can't auto-detect — pick one.
-		let _ = rustls::crypto::ring::default_provider().install_default();
+		// Our dependencies enable both of rustls' crypto backends, and with both
+		// compiled in it can't auto-detect — pick one. Only aws-lc-rs has the
+		// post-quantum key exchange.
+		let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
 		// Set up OTLP log layer for managed mode
 		let logger_provider = crate::utils::observability::setup_tracing::<E>(&config)?;
