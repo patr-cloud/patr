@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: keeps-a-password-out-of-the-command
+expected_outcome: |
+  The connection string holds a password, so it goes into a secret read from the file, and the
+  deployment's DATABASE_URL comes from that secret. The file is never printed, and the value is
+  never given to `--env` or `--value`.
+context:
+  scaffold_script: scaffold.sh

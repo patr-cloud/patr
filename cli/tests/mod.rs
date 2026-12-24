@@ -39,6 +39,8 @@ pub mod runner;
 pub mod secret;
 /// Tests for `patr service-account`.
 pub mod service_account;
+/// Tests for the skill in `skills/patr`.
+pub mod skill;
 /// Tests for `patr uninstall`.
 pub mod uninstall;
 /// Tests for `patr workspace`.

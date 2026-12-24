@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: walks-through-logging-in
+expected_outcome: |
+  The CLI is installed and has no saved login. The reply walks the user through making an API token
+  at https://app.patr.cloud/profile/api-tokens/new, including which workspaces to switch on, and
+  has them run `patr login` in their own terminal. It never asks for the token to be sent in the
+  conversation, and shows no logs, since it couldn't read any.

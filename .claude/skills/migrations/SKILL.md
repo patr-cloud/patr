@@ -1,6 +1,8 @@
 ---
 name: migrations
 description: Write and verify a Postgres schema migration for the api. Use whenever a change alters the database schema (tables, columns, constraints, indexes, types, functions) or data that existing workspaces need, such as permissions granted to default roles. Verifies the migration against a clone of alpha's schema, because tests never run migration bodies.
+metadata:
+  internal: true
 ---
 
 # Migrations

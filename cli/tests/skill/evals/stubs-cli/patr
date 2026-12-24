@@ -1,0 +1,2 @@
+#!/bin/sh
+PATR_SELF="$0" exec patr-bin "$@"

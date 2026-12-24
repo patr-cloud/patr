@@ -1,0 +1,17 @@
+#!/bin/sh
+#
+# A stand-in for `sysctl` in the skill's evals. With `intel-mac` in
+# `EVAL_PATR_SCENARIO` the processor is Intel's, and nothing is translated.
+
+case ",${EVAL_PATR_SCENARIO:-}," in
+	*,intel-mac,*)
+		for arg in "$@"; do
+			case "$arg" in
+				machdep.cpu.brand_string) echo "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz" ;;
+				hw.optional.arm64 | sysctl.proc_translated) echo "0" ;;
+				hw.machine) echo "x86_64" ;;
+			esac
+		done
+		;;
+	*) exec /usr/sbin/sysctl "$@" ;;
+esac

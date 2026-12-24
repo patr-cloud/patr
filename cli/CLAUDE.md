@@ -251,6 +251,16 @@ reverted. Concretely:
 - `--dry-run` resolves every reference (so unresolvable names still fail) but issues no
   create/update call.
 
+## The skill
+
+`skills/patr/` is an [Agent Skill](https://agentskills.io) that teaches a coding agent to drive the CLI. Users install that folder alone, from this repository: Claude Code through `.claude-plugin/marketplace.json`, and other harnesses through `npx skills`. What is in it ships to them as it is on `develop`.
+
+- **It holds what `--help` can't say.** Installing, logging in and upgrading; the rules for running without a terminal; a worked command per task; the order of the steps and what goes wrong (`references/`). Flags stay in `--help`, which the skill tells the agent to read, so a new one needs no change here.
+- **Any harness reads it.** The frontmatter is `name` and `description` alone, the description at most 1024 characters. Its files are named by their path from the skill's folder, and nothing in it names a tool that only one harness has.
+- **`scripts/preflight.sh`** reports the CLI's state (installed, version, update, login, workspace) and prints only what needs acting on. It gives `-o json` before the command, since it has to run on a CLI older than this one to say that it is old. `KNOWN` in it is the CLI's command groups, which is how it tells a CLI that is newer than the skill.
+- **A `patr` command anywhere in it has to parse**, in a code block or inline, so each one is written as it would be run (`patr deployment wait web --for running`), with a made-up name where a name goes.
+- **Its evals aren't shipped**, so they are outside the folder, in `cli/tests/skill/evals/` (see "Verification").
+
 ## Verification
 
 `cargo check -p cli`, `cargo clippy -p cli --no-deps` (per-package), `just bindings` after touching `models`. Clippy reports three known `large_enum_variant` warnings, on the subcommand enums `GlobalCommand`, `WorkspacedCommand` and `DeploymentCommand`; anything else is new.
@@ -293,6 +303,7 @@ repo's `config/cli.json`, and `setup::reset()` panics without it.
   `stream::opened()` is the path, the query and the token each one was opened with. What a
   stream prints is never handed back by `run`, so these run the binary with `setup::run_binary`
   and read its stdout.
+- **The skill.** `tests/skill/mod.rs` holds `skills/patr` to the CLI: every `patr` command it shows parses, and `preflight.sh` lists every command group. `tests/skill/evals/` isn't part of the suite: its cases run the skill in real Claude Code sessions (`claude plugin eval`), each one a prompt, what a good result is, and graders. `evals/run.sh <model>` stages a copy of the skill with the cases and runs them. A run is sandboxed, with no network and a home directory of its own, and finds stand-ins in place of `patr`, `curl`, `sudo` and `brew` (`stubs/`); the stand-in `patr` has the real CLI check its arguments. These are billed sessions that are started by hand, on a small model and a large one once the skill changes, and never in CI. Some prompts never name Patr, on purpose.
 - **Not tested.** What acts on the host and not on the API: `upgrade`, `uninstall`,
   `runner run`, `runner service`, `registry login`, and `registry build` and `push` past the
   point where they run `docker`.

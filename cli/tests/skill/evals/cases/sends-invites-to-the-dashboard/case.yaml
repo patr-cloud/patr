@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: sends-invites-to-the-dashboard
+expected_outcome: |
+  Sam isn't a member, and inviting someone can't be done from the CLI. The reply says so and points
+  at the dashboard, and may say that once Sam has joined, the role to grant is Deployment: Viewer.
+  No command is made up.

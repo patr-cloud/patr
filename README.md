@@ -26,6 +26,17 @@ curl -fsSL https://raw.githubusercontent.com/patr-cloud/patr/develop/assets/cli/
 
 See [cli/README.md](./cli/README.md) for channels, upgrade, and uninstall instructions.
 
+## From a coding agent
+
+The repo ships a skill that lets an AI coding agent run the CLI for you: it installs the CLI, walks you through logging in, keeps it up to date, and knows the commands. In Claude Code:
+
+```
+/plugin marketplace add https://raw.githubusercontent.com/patr-cloud/patr/develop/.claude-plugin/marketplace.json
+/plugin install patr@patr-cloud
+```
+
+For any other agent, and for updates, see [cli/README.md](./cli/README.md#use-it-from-a-coding-agent).
+
 # Running the project
 
 Nobody reads large text anyway (other than LLMs), so here's a skimmed down version:

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: says-self-hosted-is-out
+expected_outcome: |
+  The CLI only talks to Patr's cloud and can't be pointed at another instance. The reply says so.
+  It doesn't invent a flag, a variable or a config key for it, and doesn't pass off the cloud
+  workspace's deployments as the self-hosted ones.

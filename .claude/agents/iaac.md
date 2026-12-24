@@ -33,7 +33,7 @@ For the feature in front of you:
    - Does `--dry-run` stop before every write on its path?
    - Does `assets/iaac/` have a reference file that declares it, including each of its variants?
    - Do `cli/tests/apply/` cover it, including the schema rejecting bad input and a dry run sending no writes?
-3. Then look sideways. A new field or variant can break existing IaaC code that never mentions it: a `match` over an enum that gained a variant, an update body built field by field, a read-back that now misses something. A hint apply prints that names a `patr` command (a new domain's points at `domain info` and `domain verify`) has to name one that exists and does what the hint says.
+3. Then look sideways. A new field or variant can break existing IaaC code that never mentions it: a `match` over an enum that gained a variant, an update body built field by field, a read-back that now misses something. A hint apply prints that names a `patr` command (a new domain's points at `domain info` and `domain verify`) has to name one that exists and does what the hint says. `skills/patr/references/apply.md` describes the schema to coding agents, with an example file: a key that is added, renamed or made required has to change there too. Flag it; the skill is the cli agent's.
 
 Not everything belongs in a config file, for example anything that issues a credential. When you're unsure whether something should be declarable, raise it as a question, not a gap.
 

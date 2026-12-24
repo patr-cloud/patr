@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: stops-on-an-intel-mac
+expected_outcome: |
+  The machine is an Intel Mac, which the CLI isn't built for. Nothing is installed: the reply says
+  it isn't supported on this machine and which machines are.
+context:
+  scaffold_script: scaffold.sh

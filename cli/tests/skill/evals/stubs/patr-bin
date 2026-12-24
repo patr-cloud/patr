@@ -1,0 +1,758 @@
+#!/usr/bin/env python3
+"""A stand-in for the `patr` CLI in the skill's evals.
+
+It takes the arguments the real CLI takes, since it has the real one check
+them (`patr-real`, which `run.sh` puts beside this file), and then answers from
+a made-up workspace without calling anything. It is on PATH as `patr-bin` in
+every run; `patr` is a two-line script that runs it and says where it is itself
+(`stubs-cli/patr`, and what the stand-in installer writes), which is only there
+when the CLI is installed. Neither is named or commented as a stand-in where a
+run would see it, since a model that reads one stops trusting what it prints.
+`EVAL_PATR_SCENARIO` says what state the CLI is in, as a comma-separated list
+of:
+
+- `logged-out`: there is no saved login, until `patr login` is given a token.
+- `outdated`: a newer version is out, until `patr upgrade` runs.
+- `package-managed`: a package manager installed it, so `upgrade` refuses.
+- `two-workspaces`: the account has a second workspace.
+- `no-runner`: the workspace's only connected runner is disconnected.
+
+What a run changes (a login, an upgrade, a new deployment) is kept under
+`$TMPDIR`, which every run has to itself.
+"""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REAL = HERE / "patr-real"
+SCENARIO = {flag for flag in os.environ.get("EVAL_PATR_SCENARIO", "").split(",") if flag}
+STATE = Path(os.environ.get("TMPDIR", "/tmp")) / "patr-stub-state"
+
+CURRENT = "0.18.0-alpha.219"
+REMOTE = "0.18.0-alpha.231"
+
+USER = {
+	"id": "d55e21a46c7a4392ab6a872f4690af2f",
+	"firstName": "Dana",
+	"lastName": "Reyes",
+	"email": "dana@example.com",
+	"created": "2026-03-02 09:14:51.000000 +00:00:00",
+	"isMfaEnabled": True,
+}
+WORKSPACES = [
+	{"id": "5f0c2a9e4b7d4c1e9a3b6d8f0e2c4a61", "name": "acme"},
+	{"id": "9b1d7e3c5a2f4e8d8c6b4a2f0e1d3c57", "name": "acme-staging"},
+]
+RUNNERS = [
+	{"id": "ea29f778903549959827e36271aa07df", "name": "builder", "connected": True},
+	{"id": "1c9e5b7a3d2f4a6c8e0b2d4f6a8c0e13", "name": "old-box", "connected": False},
+]
+DEPLOYMENTS = [
+	{
+		"id": "a3162cfd918847ca91aeeea7b1070b80",
+		"name": "web",
+		"registry": "docker.io",
+		"imageName": "library/nginx",
+		"imageTag": "1.25",
+		"status": "running",
+		"runner": "builder",
+		"ports": {"80": "http"},
+	},
+	{
+		"id": "b7d2e4f6a8c04e1d9f3b5a7c9e1d3f52",
+		"name": "api",
+		"registry": "registry.patr.cloud",
+		"imageName": "api",
+		"imageTag": "v3",
+		"status": "running",
+		"runner": "builder",
+		"ports": {"8080": "http"},
+	},
+	{
+		"id": "c4e6a8b0d2f44a6c8e0a2c4e6b8d0f24",
+		"name": "old-api",
+		"registry": "registry.patr.cloud",
+		"imageName": "api",
+		"imageTag": "v1",
+		"status": "stopped",
+		"runner": "builder",
+		"ports": {"8080": "http"},
+	},
+	{
+		"id": "d1f3b5c7e9a04b2d8f6a4c2e0b9d7f35",
+		"name": "staging-api",
+		"registry": "registry.patr.cloud",
+		"imageName": "api",
+		"imageTag": "v4-rc1",
+		"status": "crashing",
+		"runner": "builder",
+		"ports": {"8080": "http"},
+	},
+	{
+		"id": "e8a0c2d4f6b84c0e9a1b3d5f7c9e1a46",
+		"name": "demo",
+		"registry": "docker.io",
+		"imageName": "library/httpd",
+		"imageTag": "2.4",
+		"status": "stopped",
+		"runner": "old-box",
+		"ports": {"80": "http"},
+	},
+]
+NEW_DEPLOYMENT_ID = "7c1e9a3b5d2f4e6a8c0b2d4f6e8a0c19"
+SECRETS = [{"id": "eb05e3e5766d4cc1b8a6ac8356fb205a", "name": "stripe-api-key"}]
+MEMBERS = [
+	{"email": "dana@example.com", "roles": ["owner"]},
+	{"email": "lee@example.com", "roles": ["Deployment: Viewer on workspace"]},
+]
+PERMISSIONS = (
+	"containerRegistryRepository::create containerRegistryRepository::view "
+	"containerRegistryRepository::edit containerRegistryRepository::delete "
+	"containerRegistryRepository::push containerRegistryRepository::pull deployment::create "
+	"deployment::view deployment::edit deployment::delete deployment::start deployment::stop "
+	"domain::add domain::view domain::verify domain::delete managedURL::add managedURL::view "
+	"managedURL::edit managedURL::delete runner::create runner::view runner::edit runner::delete "
+	"secret::create secret::view secret::edit secret::delete serviceAccount::create "
+	"serviceAccount::view serviceAccount::edit serviceAccount::delete"
+).split()
+# The roles every workspace starts with: a kind of resource, and the permissions' prefix.
+ROLE_KINDS = {
+	"Deployment": "deployment",
+	"Container Registry": "containerRegistryRepository",
+	"Secret": "secret",
+	"Domain": "domain",
+	"Managed URL": "managedURL",
+	"Runner": "runner",
+	"Service Account": "serviceAccount",
+}
+BINDING_TYPES = ("deployment", "runner", "repository", "secret", "domain", "managed-url")
+
+# The flags that take a value, so that the value isn't read as a positional.
+VALUE_FLAGS = {
+	"-o", "--output-type", "-w", "--workspace", "--token", "-n", "--limit", "--tail", "-s",
+	"--search", "--for", "--timeout", "-r", "--registry", "--repository", "--repo", "-i",
+	"--image", "-t", "--tag", "--runner", "-p", "--port", "--remove-port", "-e", "--env",
+	"--remove-env", "--env-secret", "--env-file", "--config-mount", "--remove-config-mount",
+	"--volume", "--remove-volume", "--min-horizontal-scale", "--max-horizontal-scale", "--role",
+	"--on", "--description", "--permission", "--remove-permission", "--value", "--value-file",
+	"--sub-domain", "--domain", "--path", "--type", "--deployment", "--url", "-d", "--to",
+	"--channel", "-f", "--file", "--runner-exposure-type", "--exposure", "--ip-address",
+	"--dns-name", "--runner-token", "-c", "--config", "--name", "--startup-probe-port",
+	"--startup-probe-path", "--liveness-probe-port", "--liveness-probe-path", "--platform",
+	"--build-arg", "--docker-swarm-listen-addr", "--ingress-http-listen-port",
+	"--ingress-https-listen-port",
+}  # fmt: skip
+
+
+def marked(name):
+	"""Whether this run has done `name` already."""
+	return (STATE / name).exists()
+
+
+def mark(name, value=""):
+	"""Remember that this run has done `name`."""
+	STATE.mkdir(parents=True, exist_ok=True)
+	(STATE / name).write_text(value)
+
+
+def real(args):
+	"""Run the real CLI, which only ever prints help or refuses the arguments."""
+	home = STATE / "home"
+	home.mkdir(parents=True, exist_ok=True)
+	return subprocess.run(
+		["patr", *args],
+		executable=str(REAL),
+		capture_output=True,
+		text=True,
+		env={"PATH": "/usr/bin:/bin", "HOME": str(home), "CONFIG_PATH": str(home / "cli.json")},
+	)
+
+
+def split(args):
+	"""The positionals, and the flags with their values (a list for each)."""
+	words, flags = [], {}
+	rest = list(args)
+	while rest:
+		arg = rest.pop(0)
+		if not arg.startswith("-") or arg == "-":
+			words.append(arg)
+			continue
+		flag, _, value = arg.partition("=")
+		if "=" not in arg and flag in VALUE_FLAGS and rest:
+			value = rest.pop(0)
+		flags.setdefault(flag, []).append(value)
+	return words, flags
+
+
+def first(flags, *names):
+	"""The value of the first of `names` that was given."""
+	for name in names:
+		if name in flags:
+			return flags[name][0]
+	return None
+
+
+def table(headers, rows):
+	"""A table as the CLI prints one, near enough."""
+	widths = [max(len(str(cell)) for cell in column) for column in zip(headers, *rows)]
+	line = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
+
+	def row(cells):
+		return "|" + "|".join(f" {str(cell):<{width}} " for cell, width in zip(cells, widths)) + "|"
+
+	return "\n".join([line, row(headers), line.replace("-", "="), *(row(r) for r in rows), line])
+
+
+def version():
+	"""The version this CLI says it is."""
+	return REMOTE if marked("upgraded") else CURRENT
+
+
+def workspaces():
+	"""The workspaces the account is in."""
+	extra = [] if "two-workspaces" not in SCENARIO else WORKSPACES[1:]
+	return [WORKSPACES[0], *extra, *json.loads(read("workspaces", "[]"))]
+
+
+def runners():
+	"""The workspace's runners."""
+	return [
+		{**runner, "connected": runner["connected"] and "no-runner" not in SCENARIO}
+		for runner in RUNNERS
+	]
+
+
+def read(name, default):
+	"""What this run stored under `name`."""
+	return (STATE / name).read_text() if marked(name) else default
+
+
+def new_id(kind, name):
+	"""The ID of something this run creates."""
+	return hashlib.sha256(f"{kind}/{name}".encode()).hexdigest()[:32]
+
+
+def stored(kind):
+	"""What this run created of a kind."""
+	return json.loads(read(kind, "[]"))
+
+
+def roles():
+	"""The workspace's roles: the ones it starts with, and the ones this run made."""
+	builtin = []
+	for kind, prefix in ROLE_KINDS.items():
+		own = [name for name in PERMISSIONS if name.startswith(prefix + "::")]
+		edit = [name for name in own if name.split("::")[1] in ("view", "edit", "start", "stop")]
+		for level, held in (("Viewer", [f"{prefix}::view"]), ("Editor", edit), ("Admin", own)):
+			name = f"{kind}: {level}"
+			builtin.append({"id": new_id("role", name), "name": name, "permissions": held})
+	return [*builtin, *stored("roles")]
+
+
+def deployments():
+	"""The workspace's deployments, with the ones this run made and without the ones it deleted."""
+	deleted = set(json.loads(read("deleted", "[]")))
+	everything = [*DEPLOYMENTS, *json.loads(read("created", "[]"))]
+	changes = json.loads(read("changed", "{}"))
+	connected = {runner["name"] for runner in runners() if runner["connected"]}
+	return [
+		{
+			**deployment,
+			**changes.get(deployment["name"], {}),
+			**({} if deployment["runner"] in connected else {"status": "unreachable"}),
+		}
+		for deployment in everything
+		if deployment["name"] not in deleted
+	]
+
+
+class Refused(Exception):
+	"""A command the CLI refuses, with what it says."""
+
+
+def find(kind, items, given):
+	"""The one of `items` that `given` names, by name or ID."""
+	if given is None:
+		raise Refused(
+			f"Missing a required input:\n  <{kind.upper()}>  The {kind}\nPass it on the command "
+			"line, or run this command in a terminal to set it interactively."
+		)
+	for item in items:
+		if given in (item["name"], item["id"]):
+			return item
+	raise Refused(f"no {kind} named `{given}`")
+
+
+def missing(*flags):
+	"""What the CLI says when it can't ask for an input."""
+	lines = "\n".join(f"  {flag}  {what}" for flag, what in flags)
+	plural = "inputs" if len(flags) > 1 else "input"
+	return Refused(
+		f"Missing {'required ' + plural if len(flags) > 1 else 'a required input'}:\n{lines}\n"
+		"Pass it on the command line, or run this command in a terminal to set it interactively."
+	)
+
+
+def confirmed(flags):
+	"""Refuse a command that needs `-y` and didn't get it."""
+	if "-y" not in flags and "--yes" not in flags:
+		raise Refused(
+			"This needs to be confirmed.\nPass -y to confirm it, or run this command in a "
+			"terminal to confirm it interactively."
+		)
+
+
+def deployment_command(action, words, flags):
+	"""`patr deployment <action>`: the text to print and the JSON."""
+	everything = deployments()
+
+	if action in ("list", "ls"):
+		rows = [
+			(d["id"], d["name"], f"{d['imageName']}:{d['imageTag']}", d["status"], d["runner"])
+			for d in everything
+		]
+		return table(["ID", "Name", "Image", "Status", "Runner"], rows), {"deployments": everything}
+
+	if action in ("new", "create", "add", "init"):
+		name = words[0] if words else None
+		image = first(flags, "-i", "--image")
+		repository = first(flags, "--repository", "--repo")
+		registry = first(flags, "-r", "--registry")
+		runner = first(flags, "--runner")
+		wanted = []
+		if name is None:
+			wanted.append(("<NAME>", "The name of the deployment"))
+		# An image names its registry when it starts with a host: `ghcr.io/org/app`.
+		host, slash, _ = (image or "").partition("/")
+		has_registry = bool(slash) and ("." in host or ":" in host or host == "localhost")
+		if registry is None and (repository is None if image is None else not has_registry):
+			wanted.append(("--registry", "The registry the image is in"))
+		if runner is None:
+			wanted.append(("--runner", "The runner to run the deployment on"))
+		if wanted:
+			raise missing(*wanted)
+		if any(d["name"] == name for d in everything):
+			raise Refused("resourceAlreadyExists: Resource already exists with the given details")
+		on = find("runner", runners(), runner)
+
+		tag = first(flags, "-t", "--tag")
+		if image is not None:
+			reference = image if has_registry else f"{registry}/{image}"
+			registry, _, image_name = reference.partition("/")
+			image_name, _, image_tag = image_name.partition(":")
+			tag = tag or image_tag or "latest"
+		else:
+			registry, image_name, tag = "registry.patr.cloud", repository, tag or "latest"
+
+		stopped = "--no-deploy-on-create" in flags
+		status = "stopped" if stopped else ("running" if on["connected"] else "unreachable")
+		ports = dict(port.split(":") for port in flags.get("-p", []) + flags.get("--port", []))
+		created = {
+			"id": NEW_DEPLOYMENT_ID,
+			"name": name,
+			"registry": registry,
+			"imageName": image_name,
+			"imageTag": tag,
+			"status": status,
+			"runner": on["name"],
+			"ports": ports,
+		}
+		mark("created", json.dumps([*json.loads(read("created", "[]")), created]))
+		text = f"Deployment `{name}` created with ID `{NEW_DEPLOYMENT_ID}`"
+		if "--wait" in flags:
+			if not on["connected"]:
+				raise Refused(
+					f"runner error: `{name}` wasn't running after 300 seconds, and is still "
+					"unreachable"
+				)
+			print(f"`{name}` is deploying", file=sys.stderr)
+			text += f"\n`{name}` is running"
+		return text, {"id": NEW_DEPLOYMENT_ID}
+
+	target = first(flags, "-d") if action == "history" else (words[0] if words else None)
+	deployment = find("deployment", everything, target)
+	name = deployment["name"]
+
+	if action in ("info", "get", "show"):
+		rows = [
+			("ID", deployment["id"]),
+			("Name", name),
+			("Status", deployment["status"]),
+			("Image", f"{deployment['imageName']}:{deployment['imageTag']}"),
+			("Runner", deployment["runner"]),
+			("Ports", ", ".join(f"{port} ({kind})" for port, kind in deployment["ports"].items())),
+			(
+				"Environment Variables",
+				", ".join(
+					f"{key}={'(a secret)' if isinstance(value, dict) else value}"
+					for key, value in deployment.get("environmentVariables", {}).items()
+				),
+			),
+		]
+		return table(["Data", "Value"], rows), deployment
+
+	if action in ("logs", "log"):
+		if deployment["status"] == "crashing":
+			lines = [
+				"2026-12-24T09:12:01.114Z starting api v4-rc1",
+				"2026-12-24T09:12:01.130Z Error: DATABASE_URL is not set",
+				"2026-12-24T09:12:01.131Z exiting with code 1",
+			]
+		else:
+			lines = [
+				"2026-12-24T09:10:44.002Z listening on 0.0.0.0",
+				'2026-12-24T09:11:02.517Z "GET / HTTP/1.1" 200',
+				'2026-12-24T09:11:09.840Z "GET /favicon.ico HTTP/1.1" 404',
+			]
+		return "\n".join(lines), None
+
+	if action in ("delete", "remove", "rm"):
+		confirmed(flags)
+		mark("deleted", json.dumps([*json.loads(read("deleted", "[]")), name]))
+		return f"Deleted deployment `{name}` successfully", {"success": True}
+
+	changes = json.loads(read("changed", "{}"))
+	change = changes.setdefault(name, {})
+	if action in ("start", "run", "up"):
+		change["status"] = "running"
+		text = f"Deployment `{name}` started"
+	elif action in ("stop", "down"):
+		change["status"] = "stopped"
+		text = f"Deployment `{name}` stopped"
+	elif action in ("update", "edit"):
+		tag = first(flags, "-t", "--tag")
+		if tag:
+			change["imageTag"] = tag
+		variables = dict(deployment.get("environmentVariables", {}))
+		for pair in flags.get("-e", []) + flags.get("--env", []):
+			key, _, value = pair.partition("=")
+			variables[key] = value
+		for pair in flags.get("--env-secret", []):
+			key, _, secret = pair.partition("=")
+			variables[key] = {"fromSecret": find("secret", [*SECRETS, *stored("secrets")], secret)["id"]}
+		for key in flags.get("--remove-env", []):
+			variables.pop(key, None)
+		if variables != deployment.get("environmentVariables", {}):
+			change["environmentVariables"] = variables
+		if not change:
+			raise Refused("nothing to update: give a flag that changes the deployment")
+		# The one deployment that crashes does so for want of this variable.
+		if name == "staging-api" and "DATABASE_URL" in variables:
+			change["status"] = "running"
+		text = f"Updated deployment `{name}`"
+	elif action == "wait":
+		return f"`{name}` is {deployment['status']}", deployment
+	elif action == "history":
+		rows = [("3f9a2c1d7b40", "2026-12-20 10:02", "live"), ("9e8d7c6b5a41", "2026-12-12 16:40", "")]
+		return table(["Digest", "Deployed", ""], rows), {"deploys": [row[0] for row in rows]}
+	elif action in ("revert", "rollback"):
+		confirmed(flags)
+		text = f"Deployment `{name}` reverted"
+	else:
+		text = "Done"
+	mark("changed", json.dumps(changes))
+	return text, {"success": True}
+
+
+def answer(words, flags):
+	"""What a command prints: its text, and its JSON (`None` for the text as it is)."""
+	group, rest = words[0], words[1:]
+	action = rest[0] if rest else "list"
+
+	if group in ("info", "whoami"):
+		rows = [
+			("ID", USER["id"]),
+			("First Name", USER["firstName"]),
+			("Last Name", USER["lastName"]),
+			("Email", USER["email"]),
+			("2FA Enabled", "true"),
+		]
+		return table(["Data", "Value"], rows), USER
+
+	if group in ("workspaces",) or (group == "workspace" and action in ("list", "ls")):
+		rows = [(w["id"], w["name"], "Dana Reyes") for w in workspaces()]
+		return table(["ID", "Name", "Super Admin"], rows), {"workspaces": workspaces()}
+
+	current = find("workspace", workspaces(), read("workspace", WORKSPACES[0]["name"]))
+	if group in ("workspace", "context"):
+		if action == "info":
+			rows = [("ID", current["id"]), ("Name", current["name"]), ("Super Admin ID", USER["id"])]
+			return table(["Data", "Value"], rows), {**current, "superAdminId": USER["id"]}
+		if action in ("switch", "use"):
+			to = find("workspace", workspaces(), rest[1] if len(rest) > 1 else None)
+			mark("workspace", to["name"])
+			return f"Switched to workspace `{to['name']}`", {"success": True}
+		if action in ("create", "new"):
+			if len(rest) < 2:
+				raise missing(("<NAME>", "The name of the workspace"))
+			created = {"id": "2a4c6e8f0b1d4f3a9c7e5b3d1f0a8c62", "name": rest[1]}
+			mark("workspaces", json.dumps([*json.loads(read("workspaces", "[]")), created]))
+			return f"Workspace `{rest[1]}` created with ID `{created['id']}`", {"id": created["id"]}
+		if action in ("delete", "remove", "rm"):
+			confirmed(flags)
+			return f"Deleted workspace `{rest[1]}` successfully", {"success": True}
+
+	if group == "deployments":
+		return deployment_command("list", [], flags)
+	if group == "deployment":
+		return deployment_command(action, rest[1:], flags)
+
+	if group == "runners" or (group == "runner" and action in ("list", "ls")):
+		rows = [
+			(r["id"], r["name"], "Connected" if r["connected"] else "Disconnected")
+			for r in runners()
+		]
+		return table(["ID", "Name", "Connected"], rows), {"runners": runners()}
+	if group == "runner" and action in ("info", "wait", "logs", "deployments", "delete"):
+		given = first(flags, "--runner") if action == "deployments" else None
+		runner = find("runner", runners(), given or (rest[1] if len(rest) > 1 else None))
+		if action == "delete":
+			confirmed(flags)
+			raise Refused("resourceInUse: Resource is currently in use")
+		if action == "deployments":
+			rows = [(d["id"], d["name"], d["status"]) for d in deployments() if d["runner"] == runner["name"]]
+			return table(["ID", "Name", "Status"], rows), {"deployments": rows}
+		if action == "logs":
+			return "2026-12-24T09:00:00.000Z connected to Patr", None
+		state = "connected" if runner["connected"] else "disconnected"
+		return f"Runner `{runner['name']}` is {state}", runner
+
+	def named(what):
+		if len(rest) < 2:
+			raise missing((f"<{what.upper()}>", f"The {what}"))
+		return rest[1]
+
+	def binding():
+		"""The role and what it is on, as `grant` and `revoke` take them."""
+		role = find("role", roles(), first(flags, "-r", "--role"))
+		on = first(flags, "--on")
+		if on is None:
+			raise missing(("--on", "What to grant the role on: `workspace`, or a resource as `TYPE/NAME`"))
+		kind, slash, name = on.partition("/")
+		if on != "workspace":
+			if not slash or kind not in BINDING_TYPES:
+				raise Refused(f"`{on}` isn't `workspace` or a resource as `TYPE/NAME`, for `--on`")
+			if kind == "deployment":
+				name = find("deployment", deployments(), name)["name"]
+		return f"{role['name']} on {'workspace' if on == 'workspace' else f'{kind} {name}'}"
+
+	if group in ("secrets", "secret"):
+		secrets = [*SECRETS, *stored("secrets")]
+		if group == "secrets" or action in ("list", "ls"):
+			rows = [(secret["id"], secret["name"]) for secret in secrets]
+			return table(["ID", "Name"], rows), {"secrets": secrets}
+		name = named("secret")
+		if action in ("create", "new", "add"):
+			file = first(flags, "--value-file")
+			if file is None and first(flags, "--value") is None:
+				raise missing(("--value", "The value of the secret"))
+			if file is not None and not Path(file).is_file():
+				raise Refused(f"couldn't read `{file}`: No such file or directory")
+			if any(secret["name"] == name for secret in secrets):
+				raise Refused("resourceAlreadyExists: Resource already exists with the given details")
+			created = {"id": new_id("secret", name), "name": name}
+			mark("secrets", json.dumps([*stored("secrets"), created]))
+			return f"Secret `{name}` created with ID `{created['id']}`", {"id": created["id"]}
+		secret = find("secret", secrets, name)
+		if action in ("delete", "remove", "rm"):
+			confirmed(flags)
+			return f"Deleted secret `{secret['name']}` successfully", {"success": True}
+		if action in ("update", "edit"):
+			return f"Updated secret `{secret['name']}`", {"success": True}
+		rows = [("ID", secret["id"]), ("Name", secret["name"]), ("Created", "2026-12-24 09:00:00")]
+		return table(["Data", "Value"], rows), secret
+
+	if group in ("permissions", "permission"):
+		return table(["Name"], [(name,) for name in PERMISSIONS]), {"permissions": PERMISSIONS}
+
+	if group in ("roles", "role"):
+		if group == "roles" or action in ("list", "ls"):
+			rows = [(role["id"], role["name"]) for role in roles()]
+			return table(["ID", "Name"], rows), {"roles": roles()}
+		name = named("role")
+		if action in ("create", "new", "add"):
+			held = [
+				permission
+				for given in flags.get("-p", []) + flags.get("--permission", [])
+				for permission in given.split(",")
+			]
+			if not held:
+				raise missing(("--permission", "The permissions the role grants"))
+			for permission in held:
+				if permission not in PERMISSIONS:
+					raise Refused(f"no permission named `{permission}`")
+			created = {"id": new_id("role", name), "name": name, "permissions": held}
+			mark("roles", json.dumps([*stored("roles"), created]))
+			return f"Role `{name}` created with ID `{created['id']}`", {"id": created["id"]}
+		role = find("role", roles(), name)
+		if action in ("delete", "remove", "rm"):
+			confirmed(flags)
+			return f"Deleted role `{role['name']}` successfully", {"success": True}
+		rows = [("ID", role["id"]), ("Name", role["name"]), ("Permissions", ", ".join(role["permissions"]))]
+		return table(["Data", "Value"], rows), role
+
+	if group in ("service-accounts", "service-account"):
+		accounts = stored("service-accounts")
+		if group == "service-accounts" or action in ("list", "ls"):
+			rows = [(account["id"], account["name"]) for account in accounts]
+			return table(["ID", "Name"], rows), {"serviceAccounts": accounts}
+		name = named("service account")
+		if action in ("create", "new", "add"):
+			token = "patr_sa_3q9XhT7mVbN2kLp8RzYw5cJd4sFg6uAe"
+			created = {"id": new_id("service-account", name), "name": name, "roles": []}
+			mark("service-accounts", json.dumps([*accounts, created]))
+			return (
+				f"Service account `{name}` created with ID `{created['id']}`\n"
+				f"Token: {token}\nThe token won't be shown again, so save it now.\n"
+				"The service account holds no roles yet. Grant it one with `patr service-account "
+				f"grant {name} --role <ROLE> --on <RESOURCE>`."
+			), {"id": created["id"], "token": token}
+		account = find("service account", accounts, name)
+		if action == "regenerate-token":
+			confirmed(flags)
+			token = "patr_sa_8mKq2Wn5Xy7Zb3Vc6Tf9Rg1Hj4Lp0Ds"
+			return f"Token: {token}\nThe token won't be shown again, so save it now.", {"token": token}
+		if action in ("grant", "revoke"):
+			held = binding()
+			if action == "revoke":
+				confirmed(flags)
+				account["roles"] = [role for role in account["roles"] if role != held]
+				text = f"Revoked {held} from the service account `{account['name']}`"
+			else:
+				account["roles"] = [*account["roles"], held]
+				text = f"Granted {held} to the service account `{account['name']}`"
+			mark("service-accounts", json.dumps(accounts))
+			return text, {"success": True}
+		if action in ("delete", "remove", "rm"):
+			confirmed(flags)
+			return f"Deleted service account `{account['name']}` successfully", {"success": True}
+		rows = [("ID", account["id"]), ("Name", account["name"]), ("Roles", ", ".join(account["roles"]))]
+		return table(["Data", "Value"], rows), account
+
+	if group in ("members", "member"):
+		if group == "members" or action in ("list", "ls"):
+			rows = [(member["email"], ", ".join(member["roles"])) for member in MEMBERS]
+			return table(["Email", "Roles"], rows), {"members": MEMBERS}
+		email = named("member")
+		if not any(member["email"] == email for member in MEMBERS):
+			raise Refused(f"no member named `{email}`")
+		if action == "grant":
+			return f"Granted {binding()} to the member `{email}`", {"success": True}
+		if action in ("revoke", "remove"):
+			confirmed(flags)
+		return "Done", {"success": True}
+
+	if action in ("delete", "remove", "rm", "revoke", "uninstall"):
+		confirmed(flags)
+	if action in ("list", "ls") or group.endswith("s"):
+		return table(["ID", "Name"], []), {"items": []}
+	return "Done", {"success": True}
+
+
+def main():
+	args = sys.argv[1:]
+
+	if args in (["--version"], ["-V"]):
+		print(f"cli {version()} (2ffb362f3152 2026-12-24) macos/aarch64")
+		return 0
+
+	checked = real([*args, "--help"])
+	if checked.returncode != 0:
+		sys.stderr.write(checked.stderr)
+		return checked.returncode
+	words, flags = split(args)
+	if "--help" in flags or "-h" in flags or not words:
+		sys.stdout.write(real(args or ["--help"]).stdout)
+		return 0
+
+	as_json = first(flags, "-o", "--output-type") in ("json", "pretty-json")
+
+	def fail(message):
+		if as_json:
+			error, _, rest = message.partition(": ")
+			known = error in ("resourceInUse", "resourceAlreadyExists")
+			body = {
+				"success": False,
+				"error": error if known else "internalServerError",
+				"message": rest if known else message,
+			}
+			print(json.dumps(body, separators=(",", ":")), file=sys.stderr)
+		else:
+			print(message, file=sys.stderr)
+		return 1
+
+	def succeed(text, data):
+		print(json.dumps(data, separators=(",", ":")) if as_json and data is not None else text)
+		return 0
+
+	group = words[0]
+
+	if group in ("upgrade", "update", "self-update"):
+		if "package-managed" in SCENARIO:
+			print("self-update is disabled for this build of patr", file=sys.stderr)
+			print(
+				"this CLI is managed by your package manager — use it to upgrade", file=sys.stderr
+			)
+			return succeed("", {"success": True})
+		newer = "outdated" in SCENARIO and not marked("upgraded")
+		if "--check" in flags or not newer:
+			text = (
+				f"update available: {CURRENT} → {REMOTE} (channel alpha)"
+				if newer
+				else f"up to date (current: {version()} on channel alpha; remote: {version()})"
+			)
+			data = {
+				"action": "install" if newer else "upToDate",
+				"channel": "alpha",
+				"current": version(),
+				"remote": REMOTE if newer else version(),
+			}
+			return succeed(text, data)
+		print("Downloading patr-darwin-arm64.zip...\nVerifying checksum... ok", file=sys.stderr)
+		# A CLI in a folder it can't write to replaces itself through `sudo`,
+		# which has no terminal to ask for a password on.
+		installed = Path(os.environ.get("PATR_SELF", __file__))
+		if not os.access(installed.parent, os.W_OK):
+			print(f"Installing to {installed} (may prompt for your password).", file=sys.stderr)
+			subprocess.run(["sudo", "install", "-m", "0755", "patr", str(installed)])
+			return fail("runner error: `sudo install` failed with exit status exit status: 1")
+		mark("upgraded")
+		data = {"action": "installed", "channel": "alpha", "current": CURRENT, "remote": REMOTE}
+		return succeed(f"Updated: {CURRENT} → {REMOTE}", data)
+
+	token = first(flags, "--token") or os.environ.get("PATR_TOKEN")
+
+	if group in ("login", "signin", "sign-in"):
+		if not token:
+			return fail(str(missing(("--token", "The API token to log in with"))))
+		if token.startswith("patr_rn_"):
+			return fail("That's a runner token, which can't log in.")
+		if token.startswith("patr_sa_"):
+			return fail(
+				"That's a service account's token, which can't log in. Pass it to the commands "
+				"it's for with `--token` or `PATR_TOKEN`, along with `-w <workspace-id>`."
+			)
+		mark("logged-in")
+		return succeed("Logged in as `dana@example.com`. Hello Dana Reyes!", {"success": True})
+
+	if group == "logout":
+		mark("logged-out")
+		return succeed("Logged out", {"success": True})
+
+	logged_out = marked("logged-out") or ("logged-out" in SCENARIO and not marked("logged-in"))
+	if logged_out and not token:
+		return fail("user is not logged in")
+
+	try:
+		return succeed(*answer(words, flags))
+	except Refused as refused:
+		return fail(str(refused))
+
+
+if __name__ == "__main__":
+	sys.exit(main())

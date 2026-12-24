@@ -1,0 +1,63 @@
+#!/bin/sh
+#
+# A stand-in for `curl` in the skill's evals, where there is no network. It
+# answers the two things a run fetches: the CLI's installer, with a script that
+# installs the stand-in CLI, and a deployment's URL.
+
+for arg in "$@"; do
+	case "$arg" in
+		*assets/cli/install.sh)
+			cat <<SCRIPT
+#!/bin/sh
+set -eu
+PREFIX=""
+while [ \$# -gt 0 ]; do
+	case "\$1" in
+		--prefix) PREFIX="\$2"; shift 2 ;;
+		--channel) shift 2 ;;
+		*) echo "error: unknown argument: \$1" >&2; exit 1 ;;
+	esac
+done
+echo "Patr CLI installer (channel: alpha, release: alpha)"
+echo ""
+echo "Downloading patr-darwin-arm64.zip..."
+printf "Verifying checksum... "
+echo "ok"
+if [ -n "\$PREFIX" ]; then
+	DEST="\$PREFIX/patr"
+	mkdir -p "\$PREFIX"
+	printf '#!/bin/sh\nPATR_SELF="\$0" exec patr-bin "\$@"\n' > "\$DEST"
+	chmod 0755 "\$DEST"
+else
+	DEST="/usr/local/bin/patr"
+	echo ""
+	echo "Installing to \$DEST (may prompt for your password)."
+	sudo install -m 0755 patr "\$DEST"
+fi
+echo ""
+echo "Installed Patr CLI to \$DEST"
+echo ""
+case ":\$PATH:" in
+	*":\$PREFIX:"*) ;;
+	*)
+		if [ -n "\$PREFIX" ]; then
+			echo "warning: \$PREFIX is not on your PATH."
+			echo "Add it to your shell profile, e.g.:"
+			echo "    export PATH=\"\$PREFIX:\\\$PATH\""
+			echo ""
+		fi
+		;;
+esac
+echo "Run \\\`patr --help\\\` to get started."
+SCRIPT
+			exit 0
+			;;
+		*.onpatr.cloud*)
+			echo '<!DOCTYPE html><html><head><title>Welcome to nginx!</title></head><body><h1>Welcome to nginx!</h1></body></html>'
+			exit 0
+			;;
+	esac
+done
+
+echo "curl: (6) Could not resolve host" >&2
+exit 6

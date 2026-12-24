@@ -3,6 +3,8 @@ name: scope-feature-coverage
 description: Ask every area agent what a feature needs from their part of Patr, and turn the answers into the plan. Run during planning, before any code is written.
 disable-model-invocation: true
 argument-hint: "<feature description | plan file | branch or PR> [--only agent,agent]"
+metadata:
+  internal: true
 ---
 
 # Scope feature coverage
