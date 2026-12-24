@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use models::{
 	ApiSuccessResponseBody,
-	api::workspace::{managed_url::*, *},
+	api::workspace::{managed_url::*, rbac::user::RoleBindingGrant, *},
+	prelude::*,
 	rbac::ResourceType,
 	utils::{BearerToken, Uuid},
 };
@@ -354,4 +355,155 @@ async fn non_member_cannot_resolve() {
 		.await;
 
 	assert!(response.status_code().is_client_error());
+}
+
+/// The name each of the IDs resolved to, in the order they were asked for,
+/// with `None` for one that wasn't named.
+async fn names(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	resource_ids: &[Uuid],
+) -> Vec<Option<String>> {
+	let response = resolve(setup, token, workspace_id, resource_ids.iter().copied()).await;
+
+	resource_ids
+		.iter()
+		.map(|id| {
+			response
+				.resources
+				.iter()
+				.flatten()
+				.find(|resource| resource.id == *id)
+				.map(|resource| resource.name.clone())
+		})
+		.collect()
+}
+
+#[tokio::test]
+async fn only_what_the_caller_can_view_is_named() {
+	let setup = setup().await.expect("failed to setup test server");
+	let owner = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&owner.access_token).await;
+	let runner = setup
+		.create_test_runner(&owner.access_token, workspace.id)
+		.await;
+	let granted = setup
+		.create_test_deployment(&owner.access_token, workspace.id, runner.id)
+		.await;
+	let other = setup
+		.create_test_deployment(&owner.access_token, workspace.id, runner.id)
+		.await;
+	let role = setup
+		.create_role_with_permissions(
+			&owner.access_token,
+			workspace.id,
+			vec![setup.get_permission_id(Permission::Deployment(DeploymentPermission::View))],
+		)
+		.await;
+
+	// The role is granted on one deployment alone, so the member can view
+	// neither the other deployment, nor the runner, nor the roles.
+	let member = setup
+		.add_user_to_workspace_with_grants(
+			&owner.access_token,
+			workspace.id,
+			vec![RoleBindingGrant {
+				role_id: role.id,
+				resource_id: granted.id,
+			}],
+		)
+		.await;
+
+	let ids = [granted.id, other.id, runner.id, role.id, workspace.id];
+
+	assert_eq!(
+		vec![
+			Some(granted.name.clone()),
+			None,
+			None,
+			None,
+			Some(workspace.name.clone()),
+		],
+		names(&setup, &member.access_token, workspace.id, &ids).await,
+	);
+
+	// The owner still gets every one of them.
+	assert_eq!(
+		vec![
+			Some(granted.name),
+			Some(other.name),
+			Some(runner.name),
+			Some(role.name),
+			Some(workspace.name),
+		],
+		names(&setup, &owner.access_token, workspace.id, &ids).await,
+	);
+}
+
+#[tokio::test]
+async fn a_grant_on_the_workspace_names_every_resource_of_that_type() {
+	let setup = setup().await.expect("failed to setup test server");
+	let owner = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&owner.access_token).await;
+	let runner = setup
+		.create_test_runner(&owner.access_token, workspace.id)
+		.await;
+	let first = setup
+		.create_test_deployment(&owner.access_token, workspace.id, runner.id)
+		.await;
+	let second = setup
+		.create_test_deployment(&owner.access_token, workspace.id, runner.id)
+		.await;
+	let role = setup
+		.create_role_with_permissions(
+			&owner.access_token,
+			workspace.id,
+			vec![setup.get_permission_id(Permission::Deployment(DeploymentPermission::View))],
+		)
+		.await;
+	let member = setup
+		.add_user_to_workspace_with_role(&owner.access_token, workspace.id, role.id)
+		.await;
+
+	// Viewing deployments says nothing of runners, whatever the grant is on.
+	assert_eq!(
+		vec![Some(first.name), Some(second.name), None],
+		names(
+			&setup,
+			&member.access_token,
+			workspace.id,
+			&[first.id, second.id, runner.id]
+		)
+		.await,
+	);
+}
+
+#[tokio::test]
+async fn a_role_is_named_for_whoever_can_view_roles() {
+	let setup = setup().await.expect("failed to setup test server");
+	let owner = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&owner.access_token).await;
+	let runner = setup
+		.create_test_runner(&owner.access_token, workspace.id)
+		.await;
+
+	// `create_test_role` makes a role that holds `ViewRoles`.
+	let role = setup
+		.create_test_role(&owner.access_token, workspace.id)
+		.await;
+	let member = setup
+		.add_user_to_workspace_with_role(&owner.access_token, workspace.id, role.id)
+		.await;
+
+	assert_eq!(
+		vec![Some(role.name), None],
+		names(
+			&setup,
+			&member.access_token,
+			workspace.id,
+			&[role.id, runner.id]
+		)
+		.await,
+	);
 }
