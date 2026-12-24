@@ -17,7 +17,7 @@ export const RESOURCE_PAGE_SIZE = 20;
 export type ListedResource = { id: string; name: string };
 
 /** Loosely-typed list item — each endpoint's array carries its own shape. */
-type RawListItem = { id: string; name?: string; subDomain?: string; path?: string };
+type RawListItem = { id: string; name?: string };
 
 type ResourcePage = {
 	items: ListedResource[];
@@ -29,26 +29,43 @@ type ResourcePage = {
  * Each resource type's list endpoint names its array differently, and not all
  * of them return a ready-made `name`. The first array-shaped key present wins;
  * domains already carry their full `name.tld`, while managed URLs have no name
- * and get a best-effort label composed from what the list returns.
+ * and come back with none, for the caller to resolve.
  */
 const extractItems = (data: Record<string, RawListItem[]>): ListedResource[] => {
 	const named =
-		data.deployments || data.runners || data.repositories || data.secrets || data.domains || data.serviceAccounts;
+		data.deployments ||
+		data.runners ||
+		data.repositories ||
+		data.secrets ||
+		data.domains ||
+		data.serviceAccounts ||
+		data.urls;
 	if (named) {
 		return named.map((r) => ({ id: r.id, name: r.name ?? "" }));
 	}
 
-	// Managed URLs return no `name`, and the domain itself isn't in the response
-	// (only its id), so the label is the subdomain + path — apex (`@`) drops to
-	// just the path.
-	if (data.urls) {
-		return data.urls.map((u) => ({
-			id: u.id,
-			name: (u.subDomain && u.subDomain !== "@" ? u.subDomain : "") + (u.path ?? ""),
-		}));
+	return [];
+};
+
+/**
+ * Resolves a batch of resource IDs into their names and resource types. IDs
+ * that don't resolve come back from the API as `null` entries, so they're
+ * absent from the map.
+ */
+const fetchResourcesInfo = async (workspaceId: string, resourceIds: string[]) => {
+	const body: GetResourcesInfoRequest = { resourceIds };
+	const response = await httpRequest<GetResourcesInfoResponse>(
+		`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/resources-info`,
+		{ method: "POST", body: JSON.stringify(body) }
+	);
+
+	if (!response.ok) {
+		throw new Error(response.data.error);
 	}
 
-	return [];
+	return new Map<string, ResourceInfo>(
+		(response.data.resources || []).filter((resource) => resource !== null).map(({ id, ...info }) => [id, info])
+	);
 };
 
 /**
@@ -88,8 +105,18 @@ export const useWorkspaceResourcesQuery = (
 				}
 
 				const totalCount = Number(response.headers.get("x-total-count") ?? 0);
+				let items = extractItems(response.data);
+				// The managed URL list carries no name and only its domain's id,
+				// so the URL each one serves comes from the API by id.
+				if (response.data.urls && items.length > 0) {
+					const info = await fetchResourcesInfo(
+						wsId!,
+						items.map((item) => item.id)
+					);
+					items = items.map((item) => ({ id: item.id, name: info.get(item.id)?.name ?? item.id }));
+				}
 				return {
-					items: extractItems(response.data),
+					items,
 					totalCount,
 					page: pageParam,
 				};
@@ -134,23 +161,7 @@ const useResourcesInfoQuery = (resourceIds: Accessor<string[]>, workspaceId?: Ac
 			placeholderData: (previous: Map<string, ResourceInfo> | undefined) =>
 				previous ?? new Map<string, ResourceInfo>(),
 			meta: { errorMessage: "Failed to fetch resource details" },
-			queryFn: async () => {
-				const body: GetResourcesInfoRequest = { resourceIds: ids };
-				const response = await httpRequest<GetResourcesInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/resources-info`,
-					{ method: "POST", body: JSON.stringify(body) }
-				);
-
-				if (!response.ok) {
-					throw new Error(response.data.error);
-				}
-
-				return new Map<string, ResourceInfo>(
-					(response.data.resources || [])
-						.filter((resource) => resource !== null)
-						.map(({ id, ...info }) => [id, info])
-				);
-			},
+			queryFn: () => fetchResourcesInfo(wsId!, ids),
 		};
 	});
 };

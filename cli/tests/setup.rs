@@ -3,11 +3,26 @@
 use std::{io::Write, net::TcpListener};
 
 use cli::prelude::*;
-use models::{ApiErrorResponseBody, ApiSuccessResponseBody, utils::BearerToken};
+use models::{
+	ApiErrorResponseBody,
+	ApiSuccessResponseBody,
+	api::workspace::{GetWorkspaceInfoResponse, Workspace},
+	utils::BearerToken,
+};
 use serde::Serialize;
 use tempfile::NamedTempFile;
 use tokio::sync::OnceCell;
-use wiremock::{MockServer, ResponseTemplate};
+use wiremock::{
+	Mock,
+	MockServer,
+	Request,
+	ResponseTemplate,
+	matchers::{method, path_regex},
+};
+
+/// The name of every workspace the stub API is asked about, unless a test
+/// mounts its own
+pub const WORKSPACE_NAME: &str = "test-workspace";
 
 /// The stub API every test talks to.
 ///
@@ -42,10 +57,38 @@ pub async fn server() -> &'static MockServer {
 		.await
 }
 
-/// Drop every mock and recorded request from the previous test.
+/// Drop every mock and recorded request from the previous test, and mount
+/// what every command that works on a workspace reads first: the workspace
+/// itself, whose name it shows. It is mounted with the lowest priority, so a
+/// test that mounts `GET /workspace/{id}` itself gets its own.
 pub async fn reset() -> &'static MockServer {
 	let server = server().await;
 	server.reset().await;
+
+	Mock::given(method("GET"))
+		.and(path_regex("^/workspace/[0-9a-f]{32}$"))
+		.respond_with(|request: &Request| {
+			let workspace_id = request
+				.url
+				.path()
+				.trim_start_matches("/workspace/")
+				.parse::<Uuid>()
+				.expect("the path holds a workspace ID");
+
+			success(GetWorkspaceInfoResponse {
+				workspace: WithId::new(
+					workspace_id,
+					Workspace {
+						name: WORKSPACE_NAME.to_string(),
+						super_admin_id: Uuid::nil(),
+					},
+				),
+			})
+		})
+		.with_priority(u8::MAX)
+		.mount(server)
+		.await;
+
 	server
 }
 

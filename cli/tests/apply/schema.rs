@@ -55,10 +55,10 @@ async fn expect_rejected(config: &str, why: &str) -> String {
 		.await
 		.expect_err(why);
 
-	// Nothing about the file was usable, so nothing should have been asked of
-	// the API either.
+	// Nothing about the file was usable, so nothing past the workspace it would
+	// have been applied to should have been asked of the API either.
 	assert!(
-		requests(server).await.is_empty(),
+		requests_past_workspace(server).await.is_empty(),
 		"a config file that can't be parsed shouldn't hit the API"
 	);
 

@@ -2,3 +2,4 @@
 
 pub mod deployments;
 pub mod setup;
+pub mod wait;

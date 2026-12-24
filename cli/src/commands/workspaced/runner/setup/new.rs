@@ -9,7 +9,14 @@ use std::{
 use common::prelude::{RunnerSettings, RunningEnvironment};
 use models::api::workspace::runner::*;
 
-use super::{SetupOutput, another_runners_config, confirm_takeover, prompt_settings};
+use super::{
+	RunnerExposure,
+	SettingsFlags,
+	SetupOutput,
+	another_runners_config,
+	confirm_takeover,
+	prompt_settings,
+};
 use crate::prelude::*;
 
 /// Create a new runner in the workspace and set this host up to run it
@@ -27,6 +34,27 @@ pub struct NewRunnerSetup {
 	/// Replace another runner's config, with `--force`, without asking
 	#[tui(flag, short = 'y')]
 	pub yes: Confirmation,
+	/// The address Docker Swarm listens on for cluster management (defaults to
+	/// `127.0.0.1:2377`)
+	#[tui(text, alias = "swarm-listen-addr")]
+	pub docker_swarm_listen_addr: Option<String>,
+	/// The port the ingress takes HTTP traffic on (defaults to 80)
+	#[tui(number, alias = "http-port")]
+	pub ingress_http_listen_port: Option<u16>,
+	/// The port the ingress takes HTTPS traffic on (defaults to 443)
+	#[tui(number, alias = "https-port")]
+	pub ingress_https_listen_port: Option<u16>,
+	/// How the deployments will be reachable from the internet
+	#[tui(select, alias = "exposure")]
+	pub runner_exposure_type: Option<RunnerExposure>,
+	/// The public IP addresses of this machine, with `--runner-exposure-type
+	/// public-ip`
+	#[tui(list(text), alias = "ip-addresses")]
+	pub ip_address: Option<Vec<String>>,
+	/// The public DNS name that points to this machine, with
+	/// `--runner-exposure-type public-dns`
+	#[tui(text)]
+	pub dns_name: Option<String>,
 }
 
 impl Command for NewRunnerSetup {
@@ -53,6 +81,12 @@ impl Command for NewRunnerSetup {
 			config,
 			force,
 			yes,
+			docker_swarm_listen_addr,
+			ingress_http_listen_port,
+			ingress_https_listen_port,
+			runner_exposure_type,
+			ip_address,
+			dns_name,
 		} = self;
 
 		let config_path = config.unwrap_or_else(crate::utils::runner_config_path);
@@ -66,7 +100,18 @@ impl Command for NewRunnerSetup {
 
 		// Ask everything before creating the runner, so an aborted prompt doesn't
 		// leave an unused runner behind.
-		let (database, data) = prompt_settings(&config_path)?;
+		let (database, data) = prompt_settings(
+			ctx,
+			&config_path,
+			SettingsFlags {
+				docker_swarm_listen_addr,
+				ingress_http_listen_port,
+				ingress_https_listen_port,
+				runner_exposure_type,
+				ip_address,
+				dns_name,
+			},
+		)?;
 
 		let CreateRunnerResponse { id, token } = make_request(
 			ApiRequest::<CreateRunnerRequest>::builder()

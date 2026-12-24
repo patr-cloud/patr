@@ -1,11 +1,16 @@
 //! Tests for the `patr deployment` commands.
 
+pub mod config_mount;
+pub mod create;
+pub mod history;
 pub mod list;
+pub mod logs;
 pub mod start;
 pub mod stop;
+pub mod wait;
 
 use cli::prelude::*;
-use models::api::workspace::runner::*;
+use models::api::workspace::{deployment::*, runner::*};
 use wiremock::{
 	Mock,
 	MockServer,
@@ -88,4 +93,51 @@ fn runner_info(connected: bool) -> ResponseTemplate {
 			},
 		),
 	})
+}
+
+/// Mount a `GetDeploymentInfo` response with [`DEPLOYMENT_NAME`] in `status`.
+/// With `times`, it answers that many requests and then leaves them to the
+/// responses mounted after it, which is how a test walks `--wait` through
+/// one status after another.
+async fn mount_status(
+	server: &MockServer,
+	ids: &Ids,
+	status: DeploymentStatus,
+	times: Option<u64>,
+) {
+	let mock = Mock::given(method("GET"))
+		.and(path(format!(
+			"/workspace/{}/deployment/{}",
+			ids.workspace, ids.deployment
+		)))
+		.respond_with(setup::success(GetDeploymentInfoResponse {
+			deployment: WithId::new(
+				ids.deployment,
+				Deployment {
+					status,
+					..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27")
+				},
+			),
+			running_details: running_details_with_volume(),
+		}));
+
+	match times {
+		Some(times) => mock.up_to_n_times(times),
+		None => mock,
+	}
+	.mount(server)
+	.await;
+}
+
+/// How many times the deployment was read.
+async fn status_reads(server: &MockServer, ids: &Ids) -> usize {
+	crate::apply::requests(server)
+		.await
+		.iter()
+		.filter(|req| {
+			req.method.as_str() == "GET" &&
+				req.url.path() ==
+					format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment)
+		})
+		.count()
 }

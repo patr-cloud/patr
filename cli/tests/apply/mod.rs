@@ -237,6 +237,20 @@ pub async fn requests(server: &MockServer) -> Vec<Request> {
 		.expect("the stub server isn't recording requests")
 }
 
+/// Every request the stub server saw past the read of the workspace, which is
+/// what every command that works on a workspace starts with, in order.
+pub async fn requests_past_workspace(server: &MockServer) -> Vec<Request> {
+	requests(server)
+		.await
+		.into_iter()
+		.filter(|request| {
+			let workspace_id = request.url.path().trim_start_matches("/workspace/");
+
+			!(request.method.as_str() == "GET" && workspace_id.parse::<Uuid>().is_ok())
+		})
+		.collect()
+}
+
 /// The body of the single request matching `wanted_method` + `wanted_path`,
 /// deserialized. Panics if there isn't exactly one.
 pub async fn sole_body<T: serde::de::DeserializeOwned>(

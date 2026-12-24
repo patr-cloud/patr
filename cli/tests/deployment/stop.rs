@@ -80,3 +80,116 @@ async fn does_not_stop_when_the_runner_lookup_fails() {
 		})
 	));
 }
+
+/// Run `patr deployment stop --wait` with `extra` after it, for a deployment
+/// that is running when the command reads it and then goes through
+/// `statuses`, each for one read, and stays in `last`.
+async fn stop_and_wait(
+	statuses: &[DeploymentStatus],
+	last: DeploymentStatus,
+	extra: &[&str],
+) -> (Result<Output<serde_json::Value>, AppError>, usize) {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	for status in [DeploymentStatus::Observed(
+		ObservedDeploymentStatus::Running,
+	)]
+	.iter()
+	.chain(statuses)
+	{
+		mount_status(server, &ids, *status, Some(1)).await;
+	}
+	mount_status(server, &ids, last, None).await;
+	mount_lookups(server, &ids, runner_info(true)).await;
+	Mock::given(method("POST"))
+		.and(path(format!(
+			"/workspace/{}/deployment/{}/stop",
+			ids.workspace, ids.deployment
+		)))
+		.respond_with(setup::success(StopDeploymentResponse))
+		.mount(server)
+		.await;
+
+	let output = setup::run(
+		setup::state(ids.workspace),
+		&[
+			&["deployment", "stop", DEPLOYMENT_NAME, "--wait"][..],
+			extra,
+		]
+		.concat(),
+	)
+	.await;
+
+	(output, status_reads(server, &ids).await)
+}
+
+#[tokio::test]
+async fn wait_reads_the_status_until_it_is_stopped() {
+	let (output, reads) = stop_and_wait(
+		&[DeploymentStatus::Stopping],
+		DeploymentStatus::Observed(ObservedDeploymentStatus::Stopped),
+		&[],
+	)
+	.await;
+
+	assert_eq!(
+		output.unwrap().text,
+		"\"my-app\" is stopped. Its volumes are kept."
+	);
+	assert_eq!(reads, 3);
+}
+
+#[tokio::test]
+async fn wait_fails_only_once_the_timeout_runs_out() {
+	let (output, reads) = stop_and_wait(
+		&[],
+		DeploymentStatus::Observed(ObservedDeploymentStatus::Deploying),
+		&["--timeout", "1"],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&output,
+			Err(AppError::RunnerError(message))
+				if message == "`my-app` wasn't stopped after 1 seconds, and is still deploying"
+		),
+		"the wait didn't time out: {output:?}"
+	);
+	assert_eq!(reads, 3);
+}
+
+#[tokio::test]
+async fn does_nothing_when_the_saved_workspace_cant_be_read() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	Mock::given(method("GET"))
+		.and(path(format!("/workspace/{}", ids.workspace)))
+		.respond_with(setup::error(ErrorType::ResourceDoesNotExist))
+		.mount(server)
+		.await;
+
+	let output = setup::run(
+		setup::state(ids.workspace),
+		&["deployment", "stop", DEPLOYMENT_NAME],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&output,
+			Err(AppError::ApiError {
+				error: ErrorType::ResourceDoesNotExist,
+				..
+			})
+		),
+		"the stop went ahead in a workspace that couldn't be read: {output:?}"
+	);
+	assert!(
+		crate::apply::requests_past_workspace(server)
+			.await
+			.is_empty()
+	);
+}

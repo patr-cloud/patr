@@ -7,8 +7,6 @@
 
 use proc_macro::TokenStream;
 
-/// A derive macro that turns a struct into a command of the CLI.
-mod command;
 /// The proc macro for declaring an API endpoint.
 mod declare_api_endpoint;
 /// The proc macro for declaring a registry endpoint.
@@ -33,6 +31,9 @@ mod optionalize;
 mod query;
 /// A macro to generate a recursive enum iterator.
 mod recursive_enum_iter;
+/// The derive macros of the CLI's commands and their inputs: `Command`,
+/// `TuiGroup` and `TuiStruct`.
+mod tui;
 /// A macro to verify if a given string is a valid regex at compile time.
 mod verify_regex;
 /// A macro to get the current crate version.
@@ -212,38 +213,78 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// The flags of the command's context, the `Context` of its `Command` impl,
 /// are added to the command. `#[tui(<kind>, …)]` says what kind of input a
 /// field is: `text`, `number`, `secret`, `flag`, `select`, `file`, `search =
-/// X` or `map`, with the modifiers `positional`, `short = 'c'`, `alias = "…"`,
-/// `scope = <field>`, `env = "…"`, `default = <expr>`, `validate = <fn>` and
-/// `separator = 'c'`. A field is required unless its type is an `Option`, a
-/// `bool` or a map.
+/// X`, `map`, `list(<kind>)`, `group` or `struct`, with the modifiers `positional`,
+/// `short = 'c'`, `alias = "…"`, `scope = <field>`, `env = "…"`, `default = <expr>`,
+/// `validate = <fn>` and `separator = 'c'`. A field is required unless its
+/// type is an `Option`, a `bool` or a map.
 ///
 /// An `env` names the environment variable the input is also read from. A
 /// `default` is the value the input starts with, which can still be changed. A
 /// `flag` with one gets a `--no-` form. A `validate` on a `number` is a
 /// function that takes the number and refuses it with an error.
 ///
-/// A `secret` is a line of text that is never shown: not as it is typed, not
-/// on the form, and not when the flags are printed. A `select` field is a
-/// `ValueEnum`, given as one of its values or picked from them on the form. A
-/// `file` field is a `PathBuf`, which the shell is told to complete as a path,
-/// and which is completed to the paths that exist as it is typed on the form.
+/// A `secret` is a line of text that is never shown: not as it is typed, and
+/// not when the flags are printed. A `select` field is a `ValueEnum`, given
+/// as one of its values, or picked from them when it is asked for. A `file`
+/// field is a `PathBuf`, which the shell is told to complete as a path, and
+/// which is completed to the paths that exist as it is typed when it is asked
+/// for.
 ///
 /// A `map` field is a `BTreeMap`, whose flag is given once per entry as
-/// `KEY=VALUE`, or with the `separator` in place of the `=`.
+/// `KEY=VALUE`, or with the `separator` in place of the `=`. A `map(file)`
+/// field is one whose values are `PathBuf`s. A map is never required, so it
+/// is never asked for.
+///
+/// A `list(<kind>)` field is a `Vec` of what `<kind>` holds, which is `text`
+/// or `search = X`. Its flag is given once per item, or once with the items
+/// separated by commas, and so is its `env`. A `Vec` is required, so it
+/// needs at least one item, and an `Option<Vec>` is `None` when it was given
+/// none. It can't be `positional`, and has no `scope` or `default`. A
+/// required one that is asked for is asked for one item.
+///
+/// A `group` field is an enum with `#[derive(TuiGroup)]`, or an `Option` of one.
+/// Its flag takes the variant, and every field of the variants is a flag of
+/// the command as well. It can't be `positional`, and has no `default`. When
+/// it is asked for, the variant is, and then the required inputs of that
+/// variant.
+///
+/// A `struct` field is a struct with `#[derive(TuiStruct)]`, or an `Option` of
+/// one. It has no flag of its own: every field of the struct is a flag of the
+/// command, with the name of the `struct` field before its own, and `--help`
+/// lists them under the field's doc comment. It takes no modifiers. An
+/// `Option` of one is `None` when none of its flags was given, and with any of
+/// them the required fields of the struct are required inputs of the command,
+/// which are asked for one by one.
+///
+/// A field of a patch type is a change to a value instead of the value, for
+/// a command that updates something. The type says so, with no attribute. A
+/// `map` or `map(file)` field that is a `MapPatch<K, V>` also gets
+/// `--remove-<flag>`, which takes the keys to remove. A `list` field that is
+/// a `ListPatch<T>` also gets `--remove-<flag>`, which takes the items to
+/// remove as its own flag takes the ones to add. A `text`, `number`,
+/// `select`, `file`, `search` or `struct` field that is a `Patch<T>` also gets
+/// `--clear-<flag>`, which unsets it. A patch is never
+/// required, a key or an item can't be both given and removed, and
+/// `--clear-<flag>` can't be given with what it clears. A patch is never
+/// asked for. `prepare` sees a `MapPatchInput`, a `ListPatchInput` or a
+/// `PatchInput`, each of which says whether its flags were given, and the
+/// last two take a change that the command asked for itself with `set`. A
+/// patch type goes with no other kind, can't be
+/// `positional`, and can't be in a `TuiGroup` or a `TuiStruct`, and a `Patch`
+/// has no `scope` or `default`.
 ///
 /// A `search = X` field holds the ID of an `X`, which implements `Searchable`.
-/// It is given by name or ID, or picked from a list on the form. `scope =
+/// It is given by name or ID, or picked from a list when it is asked for. `scope =
 /// <field>` names the required field declared before it whose value is the
 /// `Scope` of `X`, such as the repository of an image. Inputs are resolved in
 /// the order they are declared.
 ///
-/// When a required input wasn't given, or `--interactive` was, the inputs are
-/// set on a form with a row per input. `#[command(submit = "…")]` on the
-/// struct is the text of the row that submits it, and `#[command(validate =
-/// <fn>)]` is a function that takes the finished command and refuses it with
-/// an error, which the form shows. With `#[command(form = false)]` the command
-/// never opens the form and has no `--interactive`, so a required input that
-/// wasn't given is an error.
+/// A required input that wasn't given is asked for on a terminal, with the
+/// prompt of its kind, one after another. `#[command(validate = <fn>)]` on
+/// the struct is a function that takes the finished command and refuses it
+/// with an error. With `#[command(form = false)]` nothing is asked for, so a
+/// required input that wasn't given is an error, unless the command's
+/// `prepare` asks for it itself.
 ///
 /// ## Example usage:
 /// ```rust,ignore
@@ -259,11 +300,122 @@ pub fn listable_resource(input: TokenStream) -> TokenStream {
 /// This will generate a struct `CreateWorkspaceArgs` for clap to parse, with
 /// every input optional, and a struct `CreateWorkspaceInputs` that holds them
 /// while they are filled in. The `run` of the args builds the context, calls
-/// the command's `prepare`, opens the form if it has to, and executes the
-/// command.
+/// the command's `prepare`, asks for the required inputs that are still
+/// missing, and executes the command.
 #[proc_macro_derive(Command, attributes(command, tui))]
 pub fn command(input: TokenStream) -> TokenStream {
-	command::parse(input)
+	tui::command(input)
+}
+
+/// A derive macro that turns an enum into a group of inputs of the CLI: a
+/// value that is one of several variants, each with its own inputs. A command
+/// takes one with a `#[tui(group)]` field.
+///
+/// The flag of that field takes the variant, written in kebab-case, and the
+/// variant's doc comment is what `--help` says of it. Each field of a variant
+/// is a flag of the command, named after it without a prefix, with a
+/// `#[tui(<kind>, …)]` as on a command. A field that several variants declare
+/// is one flag, so it has to have the same type and the same `tui` in each of
+/// them. `--help` lists the flags under the enum's doc comment, each with the
+/// variants it goes with.
+///
+/// A field of a variant can't be a `map`, a `list` or a `group`, and can't be
+/// `positional` or have a `scope` or an `env`. A `secret` in one is kept out
+/// of the `Debug` of the generated args, as it is on a command. Every `search`
+/// in a group is looked up with the context of the first one, which the
+/// context of the command has to be or deref to.
+///
+/// A flag that only belongs to other variants than the one that was given is
+/// an error. The variant is never worked out from the flags that were given:
+/// without it they are kept, and the variant is asked for or missing. The
+/// required fields of the variant that is picked are required inputs of the
+/// command.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// What a managed URL does with a request
+/// #[derive(TuiGroup)]
+/// pub enum UrlType {
+///     /// Send requests to a deployment
+///     ProxyDeployment {
+///         /// The deployment to send requests to
+///         #[tui(search = Deployment)]
+///         deployment: Uuid,
+///         /// The port of the deployment to send requests to
+///         #[tui(number)]
+///         port: u16,
+///     },
+///     /// Redirect requests to another URL
+///     Redirect {
+///         /// The URL to redirect requests to
+///         #[tui(text)]
+///         url: String,
+///     },
+/// }
+/// ```
+///
+/// This will generate an enum `UrlTypeVariant` of the variants without their
+/// fields, a struct `UrlTypeArgs` for clap to parse the fields with, and a
+/// struct `UrlTypeInputs` that holds the variant that is picked as `variant`
+/// and an input per field while they are filled in, which is what a command's
+/// `prepare` sees. `UrlTypeInputs::new` builds those from what clap parsed, and
+/// the enum's `Group` impl is which of its required inputs are missing, how
+/// each is asked for, and how the inputs become the enum. The derive of the
+/// command names the three by adding to the name of the field's type, so they
+/// have to be in scope wherever the enum is.
+#[proc_macro_derive(TuiGroup, attributes(tui))]
+pub fn tui_group(input: TokenStream) -> TokenStream {
+	tui::tui_group(input)
+}
+
+/// A derive macro that turns a struct into a struct of inputs of the CLI: a
+/// few inputs that are taken together. A command takes one with a
+/// `#[tui(struct)]` field, and can take the same struct in several fields.
+///
+/// Each field of the struct has a `#[tui(<kind>, …)]` as on a command, and is
+/// a flag of the command that is named after the command's field and then
+/// after it: the `port` of a `startup_probe` is `--startup-probe-port`. The
+/// field's doc comment is the flag's help. A `flag` with a `--no-` form gets
+/// it before the prefix, as `--no-startup-probe-…`.
+///
+/// A field can't be a `map`, a `list`, a `group` or a `struct`, and can't be
+/// `positional` or have a `short`, an `alias`, a `scope` or an `env`. A
+/// `secret` in one is kept out of the `Debug` of the generated args, as it is
+/// on a command. Every `search` in a struct is looked up with the context of
+/// the first one, which the context of the command has to be or deref to.
+///
+/// A field is set when it has a value, or when it has a `default` and its flag
+/// was given. An optional struct is `None` while none of its fields is set,
+/// and once one is, its required fields are required inputs of the command.
+///
+/// ## Example usage:
+/// ```rust,ignore
+/// /// How to check that a deployment is up
+/// #[derive(TuiStruct)]
+/// pub struct Probe {
+///     /// The port to check
+///     #[tui(number)]
+///     pub port: u16,
+///     /// The path to request
+///     #[tui(text)]
+///     pub path: String,
+/// }
+/// ```
+///
+/// This will generate a struct `ProbeArgs` of what was given to the flags,
+/// with `augment` to add them to a clap command under a prefix and
+/// `from_matches` to read them back, and a struct `ProbeInputs` that holds an
+/// input per field while they are filled in, which is what a command's
+/// `prepare` sees. `ProbeInputs::new` builds those from what clap parsed, and
+/// the struct's `TuiStruct` impl is which of its required fields are missing,
+/// how each is asked for, and how the inputs become the struct. The derive of
+/// the command names the two by adding to the name of the field's type, so
+/// they have to be in scope wherever the struct is. For each `struct` field it
+/// also generates the `clap::Args` that carries the prefix, named after the
+/// field (`StartupProbeFlags`).
+#[proc_macro_derive(TuiStruct, attributes(tui))]
+pub fn tui_struct(input: TokenStream) -> TokenStream {
+	tui::tui_struct(input)
 }
 
 /// A derive macro that makes it easy to implement `HasHeader` for every single

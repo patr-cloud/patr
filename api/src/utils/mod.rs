@@ -166,6 +166,15 @@ pub mod constants {
 	/// unnecessary load on the IP lookup service.
 	pub const IP_LOOKUP_FAILURE_VALIDITY: time::Duration = time::Duration::days(1);
 
+	/// How often a websocket that can stay quiet for a long time sends a ping
+	/// to its client. A proxy in front of the API closes a connection that has
+	/// been idle for too long, and a ping counts as activity.
+	pub const WEBSOCKET_PING_INTERVAL: Duration = if cfg!(debug_assertions) {
+		Duration::from_secs(1)
+	} else {
+		Duration::from_secs(30)
+	};
+
 	// -------------------All Registry Related Constants-------------------
 
 	/// The regex that a registry repository name must conform to

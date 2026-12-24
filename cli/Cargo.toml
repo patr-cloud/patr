@@ -44,6 +44,7 @@ models              = { workspace = true, features = [] }
 open                = { workspace = true, features = [] }
 preprocess          = { workspace = true, features = [] }
 reqwest             = { workspace = true, features = ["default", "json"] }
+rustls              = { workspace = true, features = ["aws_lc_rs"] }
 self-replace        = { workspace = true, features = [] }
 semver              = { workspace = true, features = [] }
 serde               = { workspace = true, features = ["default", "derive"] }

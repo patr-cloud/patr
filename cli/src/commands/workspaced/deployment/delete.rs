@@ -43,7 +43,7 @@ impl Command for DeleteDeployment {
 		ctx.confirm(
 			&format!(
 				"Are you sure you want to delete `{}` from the workspace `{}`?",
-				deployment.name, ctx.workspace_id
+				deployment.name, ctx.workspace_name
 			),
 			&yes,
 		)?;
@@ -63,7 +63,7 @@ impl Command for DeleteDeployment {
 		.await?;
 
 		Ok(Output {
-			text: format!("Deleted deployment `{deployment_id}` successfully"),
+			text: format!("Deleted deployment `{}` successfully", deployment.name),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

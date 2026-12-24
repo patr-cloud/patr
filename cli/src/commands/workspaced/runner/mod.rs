@@ -1,26 +1,42 @@
 use clap::Subcommand;
-use models::api::workspace::runner::*;
+use models::api::{GetVersionRequest, GetVersionRequestHeaders, workspace::runner::*};
+use semver::Version;
 
 pub use self::{
 	current::CurrentRunnerArgs,
+	delete::DeleteRunnerArgs,
 	deployments::ListRunnerDeploymentsArgs,
+	info::RunnerInfoArgs,
 	list::ListRunnersArgs,
+	logs::RunnerLogsArgs,
+	rename::RenameRunnerArgs,
 	run::RunRunnerArgs,
+	wait::WaitForRunnerArgs,
 };
 use crate::prelude::*;
 
 /// Print info about the runner configured on this host
 mod current;
+/// Delete a runner from the workspace
+mod delete;
 /// List deployments assigned to a specific runner
 mod deployments;
+/// Print info about a runner in the workspace
+mod info;
 /// List all runners
 mod list;
+/// Print the logs of a runner
+mod logs;
+/// Rename a runner
+mod rename;
 /// The command to run a configured runner
 mod run;
 /// Systemd service lifecycle for the runner (install / uninstall / status)
 mod service;
 /// Set this host up to run a new or existing runner
 mod setup;
+/// Wait for a runner to connect or disconnect
+mod wait;
 
 /// A list of all the commands that can be called on a workspace.
 #[derive(Debug, Clone, Subcommand)]
@@ -50,8 +66,21 @@ pub enum RunnerActionCommand {
 	#[command(subcommand)]
 	Service(service::ServiceCommand),
 	/// Print info about the runner configured on this host
-	#[command(alias = "whoami", alias = "info", alias = "status")]
+	#[command(alias = "whoami", alias = "status")]
 	Current(CurrentRunnerArgs),
+	/// Print info about a runner in the workspace
+	#[command(alias = "get", alias = "show")]
+	Info(RunnerInfoArgs),
+	/// Print the logs of a runner
+	#[command(alias = "log")]
+	Logs(RunnerLogsArgs),
+	/// Wait for a runner to connect or disconnect
+	Wait(WaitForRunnerArgs),
+	/// Rename a runner
+	Rename(RenameRunnerArgs),
+	/// Delete a runner from the workspace
+	#[command(alias = "remove", alias = "rm")]
+	Delete(DeleteRunnerArgs),
 	/// List deployments assigned to a runner
 	#[command(alias = "list-deployments", alias = "ls-deployments")]
 	Deployments(ListRunnerDeploymentsArgs),
@@ -74,7 +103,48 @@ pub async fn execute(
 			service::execute(cmd, global_args, state).await
 		}
 		RunnerCommand::RunnerAction(Current(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Info(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Logs(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Wait(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Rename(args)) => args.run(global_args, state).await,
+		RunnerCommand::RunnerAction(Delete(args)) => args.run(global_args, state).await,
 		RunnerCommand::RunnerAction(Deployments(args)) => args.run(global_args, state).await,
+	}
+}
+
+/// Get the version of the API, which is the version a runner should be on
+async fn api_version() -> Result<Version, AppError> {
+	Ok(make_request(
+		ApiRequest::<GetVersionRequest>::builder()
+			.headers(GetVersionRequestHeaders {
+				user_agent: constants::USER_AGENT,
+			})
+			.build(),
+	)
+	.await?
+	.body
+	.version)
+}
+
+/// Whether a runner is behind the API and should be upgraded.
+///
+/// `0.0.0` is what a runner has until it first reports a version, and a
+/// runner that has never connected has nothing to upgrade, so neither is
+/// called outdated.
+fn is_outdated(runner: &Runner, api_version: &Version) -> bool {
+	runner.version != Version::new(0, 0, 0) &&
+		runner.last_seen.is_some() &&
+		runner.version < *api_version
+}
+
+/// The version of a runner as text, saying when it is behind the API
+fn version_text(runner: &Runner, api_version: &Version) -> String {
+	if runner.version == Version::new(0, 0, 0) {
+		"Unknown".to_string()
+	} else if is_outdated(runner, api_version) {
+		format!("{} (update available)", runner.version)
+	} else {
+		runner.version.to_string()
 	}
 }
 

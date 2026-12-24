@@ -39,6 +39,7 @@ import { useQueryClient } from "@tanstack/solid-query";
 import { DEPLOYMENT_DOMAIN, IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import DeploymentOption from "./-components/deployment-option";
+import { managedUrlName } from "~/utils/func";
 import ManageUrlRow from "./-components/managed-url-component";
 import { requireUuidParam } from "~/utils/validation";
 
@@ -411,7 +412,10 @@ const DomainInfo = () => {
 											rows={[
 												{
 													type: "CNAME",
-													name: `${subDomain() || "(subdomain)"}.${domainInfoQuery.data?.name || "your-domain.com"}`,
+													name: managedUrlName(
+														subDomain() || "(subdomain)",
+														domainInfoQuery.data?.name || "your-domain.com"
+													),
 													target: ingressHost(),
 												},
 											]}

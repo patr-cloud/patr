@@ -44,12 +44,12 @@ For the feature in front of you:
    - Optionality is deliberate rather than defaulted.
 4. Check compatibility with clients already deployed. Runners and CLIs in the field run older builds:
    - A new required request field breaks older CLIs.
-   - A changed response shape, or a new enum variant in something an older runner deserialises (above all websocket messages), can crash it.
+   - A changed response shape, or a new enum variant in something an older runner deserialises (above all websocket messages), can crash it. An older CLI reads nearly every workspace response as well, log streams included, and one it can't parse fails the command.
    
    If a breaking change is unavoidable, say so and say what it breaks.
 5. Then look sideways. A feature can break endpoints it never mentions:
    - a `match` over an enum that gained a variant;
-   - aggregate endpoints such as resource counts, workspace info and `GetResourcesInfo`, which joins each resource type's table for its name;
+   - aggregate endpoints such as resource counts, workspace info and `GetResourcesInfo`, which joins each resource type's table for its name. `ResourceInfo.name` isn't optional, so a type with no name column needs one built there (a managed URL's is the URL it serves), and a type left out of the join comes back as `None`, like a deleted resource. It only names what the caller can view, so each type's join goes through `RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID` with that type's `view` permission, and a new type needs both;
    - workspace deletion and other cascades;
    - cron jobs that sweep a table;
    - Redis caches that should now be invalidated;

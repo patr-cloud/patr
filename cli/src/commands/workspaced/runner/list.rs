@@ -29,6 +29,8 @@ impl Command for ListRunners {
 		.body
 		.runners;
 
+		let api_version = super::api_version().await?;
+
 		let mut formatted_runners = Vec::with_capacity(runners.len());
 
 		for runner in &runners {
@@ -57,12 +59,13 @@ impl Command for ListRunners {
 					false => "❌ Disconnected",
 				}
 				.to_owned(),
+				super::version_text(runner, &api_version),
 			])
 		}
 
 		Ok(Output {
 			text: Table::new()
-				.set_header(["ID", "Name", "Connected"])
+				.set_header(["ID", "Name", "Connected", "Version"])
 				.add_rows(formatted_runners)
 				.to_string(),
 			json: ListRunnersForWorkspaceResponse { runners },

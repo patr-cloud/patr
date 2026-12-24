@@ -27,38 +27,24 @@ pub struct LocalContext {
 	pub output: OutputType,
 	/// Whether the command is run in a terminal
 	pub tty: bool,
-	/// Whether `--interactive` was given, which opens the command's form
-	pub interactive: bool,
 }
 
 impl LocalContext {
-	/// Creates the context. `--interactive` needs a terminal.
-	pub fn new(state: AppState, output: OutputType, interactive: bool) -> Result<Self, AppError> {
-		let tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-
-		if interactive && !tty {
-			return Err(
-				AppError::InvalidInput("this command isn't run in a terminal".to_string())
-					.for_flag("--interactive"),
-			);
-		}
-
-		Ok(Self {
+	/// Creates the context
+	pub fn new(state: AppState, output: OutputType) -> Self {
+		Self {
 			state,
 			output,
-			tty,
-			interactive,
-		})
+			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+		}
 	}
 
-	/// Whether the command may prompt: it's run in a terminal, and either
-	/// `--interactive` was given or it prints text and isn't in CI
+	/// Whether the command may prompt: it's run in a terminal, it prints
+	/// text, and it isn't in CI
 	pub fn interactable(&self) -> bool {
 		self.tty &&
-			(self.interactive ||
-				matches!(self.output, OutputType::Text) &&
-					!std::env::var("CI")
-						.is_ok_and(|ci| !ci.is_empty() && ci != "false" && ci != "0"))
+			matches!(self.output, OutputType::Text) &&
+			!std::env::var("CI").is_ok_and(|ci| !ci.is_empty() && ci != "false" && ci != "0")
 	}
 
 	/// Confirms an action, unless the command's confirmation flag was given

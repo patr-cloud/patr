@@ -11,23 +11,38 @@ pub mod commands;
 pub mod context;
 /// The errors thrown by the CLI.
 pub mod error;
-/// The prompts and forms a command asks its inputs with.
+/// A command's inputs, and the prompts it asks for them with.
 pub mod tui;
 /// Utilities module for helper functions, structs, and enums.
 pub mod utils;
 
 /// A prelude that re-exports commonly used items.
 pub mod prelude {
-	pub use macros::Command;
+	pub use macros::{Command, TuiGroup, TuiStruct};
 	pub use models::prelude::*;
 	pub use tracing::{debug, error, info, instrument, trace, warn};
 
 	pub use crate::{
-		command::{Command, CommandResult, NoJson, Output, OutputType},
+		command::{Bytes, Command, CommandResult, NoJson, Output, OutputType, Stream},
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
 		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
 		error::{AppError, MissingFlag},
-		tui::{Inputs, Page, Searchable},
-		utils::{AppState, AuthState, Channel, ToJsonValue, clear_screen, constants, make_request},
+		tui::{Inputs, ListPatch, MapPatch, Page, Patch, Searchable},
+		utils::{
+			AppState,
+			AuthState,
+			Channel,
+			ToJsonValue,
+			at_least_one_second,
+			check_timeout,
+			constants,
+			format_log_line,
+			format_size,
+			make_request,
+			make_stream_request,
+			resources_info,
+			sanitise,
+			wait_for,
+		},
 	};
 }

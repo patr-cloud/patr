@@ -20,7 +20,7 @@ You're given the plan and the change that landed. Check the instruction files ag
 2. **Ownership.** Every part of the codebase the change touched should be owned by exactly one agent. Flag:
    - new areas with no owner, such as a new crate, a new top-level directory, a new runner executor, or a new user-facing surface;
    - places where two agents now claim the same thing.
-3. **Changed conventions.** If the change altered how something is done (a build step, a test command, where permissions are granted, how a resource is wired up), every instruction that describes the old way is now wrong.
+3. **Changed conventions.** If the change altered how something is done (a build step, a test command, where permissions are granted, how a resource is wired up), every instruction that describes the old way is now wrong. So is a doc comment an agent would read as one, such as the rustdoc on a macro: report it for the owning agent to fix.
 4. **New precedent.** If the change deliberately introduced a pattern, for example one the user asked for, the agents that build or review that kind of code may need to know it.
 5. **Area status.** An area that was undeveloped may now exist, such as a docs site going live, or the reverse. The owning agent's description of the area, and any backlog that only existed because the area was missing, need updating.
 6. **Misses.** If anything in this round (scoping, review, tests or the user) caught a gap that an area agent should have caught, propose the check that would have caught it, in that agent. Make the check general enough to catch the next case of the same kind, not just this one.
