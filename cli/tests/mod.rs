@@ -13,9 +13,15 @@ pub mod setup;
 pub mod apply;
 /// Tests for `patr deployment`.
 pub mod deployment;
+/// Tests for `patr info`.
+pub mod info;
 /// Tests for `patr login`.
 pub mod login;
+/// Tests for `patr logout`.
+pub mod logout;
 /// Tests for `patr runner`.
 pub mod runner;
 /// Tests for `patr uninstall`.
 pub mod uninstall;
+/// Tests for `patr workspace`.
+pub mod workspace;

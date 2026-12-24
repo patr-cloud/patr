@@ -1,6 +1,6 @@
 //! Shared harness for the CLI integration tests.
 
-use std::{io::Write, net::TcpListener, ops::Range};
+use std::{io::Write, net::TcpListener, ops::Range, path::PathBuf};
 
 use cli::prelude::*;
 use models::{
@@ -57,13 +57,16 @@ pub async fn server() -> &'static MockServer {
 		.await
 }
 
-/// Drop every mock and recorded request from the previous test, and mount
-/// what every command that works on a workspace reads first: the workspace
-/// itself, whose name it shows. It is mounted with the lowest priority, so a
-/// test that mounts `GET /workspace/{id}` itself gets its own.
+/// Drop every mock and recorded request from the previous test, and the
+/// state it saved, and mount what every command that works on a workspace
+/// reads first: the workspace itself, whose name it shows. It is mounted with
+/// the lowest priority, so a test that mounts `GET /workspace/{id}` itself
+/// gets its own.
 pub async fn reset() -> &'static MockServer {
 	let server = server().await;
 	server.reset().await;
+
+	let _ = std::fs::remove_file(state_path());
 
 	Mock::given(method("GET"))
 		.and(path_regex("^/workspace/[0-9a-f]{32}$"))
@@ -90,6 +93,29 @@ pub async fn reset() -> &'static MockServer {
 		.await;
 
 	server
+}
+
+/// Where a command that saves its state writes it.
+///
+/// Without `CONFIG_PATH` that is the repo's `config/cli.json` in a debug
+/// build, which holds the login of whoever runs the suite, so the recipe
+/// points it at a temp file.
+fn state_path() -> PathBuf {
+	std::env::var("CONFIG_PATH")
+		.map(PathBuf::from)
+		.unwrap_or_else(|_| {
+			panic!(
+				"the tests were run without CONFIG_PATH, so a command that saves its state would \
+				 write the repo's `config/cli.json`. Run them via `just cli::test`."
+			)
+		})
+}
+
+/// The state a command saved since the last [`reset`], if any did.
+pub fn saved_state() -> Option<AppState> {
+	let contents = std::fs::read(state_path()).ok()?;
+
+	Some(serde_json::from_slice(&contents).expect("the saved state isn't a valid one"))
 }
 
 /// A logged-in state pointing at `workspace_id`.
@@ -204,6 +230,17 @@ pub async fn run(state: AppState, argv: &[&str]) -> Result<Output<serde_json::Va
 			.expect("failed to parse args");
 
 	cli::commands::execute(command, args, state).await
+}
+
+/// Run `patr <argv>` where it can't ask for anything, wherever the suite is
+/// run from: under `-o json`, since a command only prompts when it prints
+/// text. The suite's own stdin is a terminal when it is run by hand, so
+/// without this a test of what a command refuses would stop at a prompt.
+pub async fn run_unattended(
+	state: AppState,
+	argv: &[&str],
+) -> Result<Output<serde_json::Value>, AppError> {
+	run(state, &[argv, &["-o", "json"]].concat()).await
 }
 
 /// Run `patr apply` against the given config file contents.
