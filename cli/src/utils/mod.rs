@@ -187,6 +187,26 @@ pub fn sanitise(text: &str) -> String {
 	sanitised
 }
 
+/// Reads every page of a list. `page` reads one of them, counted from zero,
+/// [`ListResourceQuery::DEFAULT_PAGE_SIZE`] items at a time, and hands back
+/// its items with how many there are across every page.
+pub async fn every_page<T>(
+	mut page: impl AsyncFnMut(usize) -> Result<(Vec<T>, usize), AppError>,
+) -> Result<Vec<T>, AppError> {
+	let mut items = vec![];
+
+	loop {
+		let (loaded, total) = page(items.len() / ListResourceQuery::DEFAULT_PAGE_SIZE).await?;
+
+		let last = loaded.is_empty();
+		items.extend(loaded);
+
+		if last || items.len() >= total {
+			return Ok(items);
+		}
+	}
+}
+
 /// Gets the name and the type of each of the resources, by its ID, in one
 /// request. The name of a managed URL is the URL it serves. A resource that
 /// isn't in the workspace any more is left out.

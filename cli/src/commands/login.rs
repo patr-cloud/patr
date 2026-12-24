@@ -47,6 +47,14 @@ impl Command for Login {
 			));
 		}
 
+		if token.starts_with("patr_sa_") {
+			return Err(AppError::ParseError(
+				"That's a service account's token, which can't log in. Pass it to the commands \
+				 it's for with `--token` or `PATR_TOKEN`, along with `-w <workspace-id>`."
+					.to_string(),
+			));
+		}
+
 		let token = BearerToken::from_str(&token)?;
 
 		let GetUserInfoResponse {

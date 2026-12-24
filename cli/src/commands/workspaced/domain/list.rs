@@ -14,10 +14,7 @@ impl Command for ListDomains {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
-		let mut domains = vec![];
-		let mut start = 0;
-
-		loop {
+		let domains = every_page(async |page| {
 			let response = make_request(
 				ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
 					.path(ListDomainsInWorkspacePath {
@@ -28,7 +25,7 @@ impl Command for ListDomains {
 						user_agent: constants::USER_AGENT,
 					})
 					.query(ListResourceQuery {
-						page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
 						sort: Default::default(),
@@ -38,13 +35,9 @@ impl Command for ListDomains {
 			)
 			.await?;
 
-			start += response.body.domains.len();
-			domains.extend(response.body.domains);
-
-			if start >= response.headers.total_count.0 {
-				break;
-			}
-		}
+			Ok((response.body.domains, response.headers.total_count.0))
+		})
+		.await?;
 
 		let formatted_rows = domains
 			.iter()

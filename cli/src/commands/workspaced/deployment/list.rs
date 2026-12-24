@@ -16,20 +16,30 @@ impl Command for ListDeployments {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
-		let deployments = make_request(
-			ApiRequest::<ListDeploymentRequest>::builder()
-				.path(ListDeploymentPath {
-					workspace_id: ctx.workspace_id,
-				})
-				.headers(ListDeploymentRequestHeaders {
-					authorization: ctx.actor.token().clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await?
-		.body
-		.deployments;
+		let deployments = every_page(async |page| {
+			let response = make_request(
+				ApiRequest::<ListDeploymentRequest>::builder()
+					.path(ListDeploymentPath {
+						workspace_id: ctx.workspace_id,
+					})
+					.headers(ListDeploymentRequestHeaders {
+						authorization: ctx.actor.token().clone(),
+						user_agent: constants::USER_AGENT,
+					})
+					.query(ListResourceQuery {
+						page,
+						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+						search: Default::default(),
+						sort: Default::default(),
+						additional_query: (),
+					})
+					.build(),
+			)
+			.await?;
+
+			Ok((response.body.deployments, response.headers.total_count.0))
+		})
+		.await?;
 
 		let mut formatted_deployments = Vec::with_capacity(deployments.len());
 		let mut runners = HashMap::<Uuid, String>::new();

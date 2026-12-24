@@ -36,6 +36,7 @@ pub mod prelude {
 			at_least_one_second,
 			check_timeout,
 			constants,
+			every_page,
 			format_log_line,
 			format_size,
 			make_request,

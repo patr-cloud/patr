@@ -71,7 +71,6 @@ pub enum GlobalCommand {
 	#[command(alias = "update", alias = "self-update")]
 	Upgrade(UpgradeArgs),
 	/// Uninstall the Patr CLI from this host.
-	#[command(alias = "delete")]
 	Uninstall(UninstallArgs),
 	/// All the commands that are meant for a workspace
 	#[command(flatten)]

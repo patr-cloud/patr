@@ -622,10 +622,7 @@ async fn list_deploy_history(
 	ctx: &WorkspaceContext,
 	deployment_id: Uuid,
 ) -> Result<Vec<DeploymentDeployHistory>, AppError> {
-	let mut deploys = vec![];
-	let mut start = 0;
-
-	loop {
+	every_page(async |page| {
 		let response = make_request(
 			ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
 				.path(ListDeploymentDeployHistoryPath {
@@ -637,7 +634,7 @@ async fn list_deploy_history(
 					user_agent: constants::USER_AGENT,
 				})
 				.query(ListResourceQuery {
-					page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					search: Default::default(),
 					sort: Default::default(),
@@ -647,15 +644,9 @@ async fn list_deploy_history(
 		)
 		.await?;
 
-		start += response.body.deploys.len();
-		deploys.extend(response.body.deploys);
-
-		if start >= response.headers.total_count.0 {
-			break;
-		}
-	}
-
-	Ok(deploys)
+		Ok((response.body.deploys, response.headers.total_count.0))
+	})
+	.await
 }
 
 /// Finds the secret that `--env-secret` sets the variable `key` from, by its

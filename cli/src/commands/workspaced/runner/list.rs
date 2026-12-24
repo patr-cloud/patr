@@ -14,20 +14,30 @@ impl Command for ListRunners {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
-		let runners = make_request(
-			ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
-				.path(ListRunnersForWorkspacePath {
-					workspace_id: ctx.workspace_id,
-				})
-				.headers(ListRunnersForWorkspaceRequestHeaders {
-					authorization: ctx.actor.token().clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await?
-		.body
-		.runners;
+		let runners = every_page(async |page| {
+			let response = make_request(
+				ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
+					.path(ListRunnersForWorkspacePath {
+						workspace_id: ctx.workspace_id,
+					})
+					.headers(ListRunnersForWorkspaceRequestHeaders {
+						authorization: ctx.actor.token().clone(),
+						user_agent: constants::USER_AGENT,
+					})
+					.query(ListResourceQuery {
+						page,
+						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+						search: Default::default(),
+						sort: Default::default(),
+						additional_query: (),
+					})
+					.build(),
+			)
+			.await?;
+
+			Ok((response.body.runners, response.headers.total_count.0))
+		})
+		.await?;
 
 		let api_version = super::api_version().await?;
 

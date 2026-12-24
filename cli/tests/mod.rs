@@ -17,3 +17,5 @@ pub mod deployment;
 pub mod login;
 /// Tests for `patr runner`.
 pub mod runner;
+/// Tests for `patr uninstall`.
+pub mod uninstall;

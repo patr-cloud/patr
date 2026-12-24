@@ -221,11 +221,8 @@ pub async fn pick_binding(
 /// with. Without the permission to view roles there are none, and a binding
 /// is printed with the ID of its role.
 pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>, AppError> {
-	let mut roles = BTreeMap::new();
-	let mut start = 0;
-
-	loop {
-		let response = match make_request(
+	let roles = every_page(async |page| {
+		let response = make_request(
 			ApiRequest::<ListAllRolesRequest>::builder()
 				.path(ListAllRolesPath {
 					workspace_id: ctx.workspace_id,
@@ -235,7 +232,7 @@ pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>
 					user_agent: constants::USER_AGENT,
 				})
 				.query(ListResourceQuery {
-					page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					search: Default::default(),
 					sort: Default::default(),
@@ -243,32 +240,23 @@ pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>
 				})
 				.build(),
 		)
-		.await
-		.map_err(AppError::from)
-		{
-			Ok(response) => response,
-			Err(AppError::ApiError {
-				error: ErrorType::Unauthorized,
-				..
-			}) => return Ok(roles),
-			Err(err) => return Err(err),
-		};
+		.await?;
 
-		start += response.body.roles.len();
-		roles.extend(
-			response
-				.body
-				.roles
-				.into_iter()
-				.map(|WithId { id, data }| (id, data.name)),
-		);
+		Ok((response.body.roles, response.headers.total_count.0))
+	})
+	.await;
 
-		if start >= response.headers.total_count.0 {
-			break;
-		}
+	match roles {
+		Ok(roles) => Ok(roles
+			.into_iter()
+			.map(|WithId { id, data }| (id, data.name))
+			.collect()),
+		Err(AppError::ApiError {
+			error: ErrorType::Unauthorized,
+			..
+		}) => Ok(BTreeMap::new()),
+		Err(err) => Err(err),
 	}
-
-	Ok(roles)
 }
 
 /// Gets what each of the resources is printed as in a binding, by its ID:

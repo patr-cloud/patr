@@ -156,18 +156,28 @@ impl Command for ReconnectRunnerSetup {
 				Input::new(None).require("<RUNNER>", "The runner to reconnect")?
 			}
 			(None, Some(user)) => {
-				let runners = make_request(
-					ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
-						.path(ListRunnersForWorkspacePath { workspace_id })
-						.headers(ListRunnersForWorkspaceRequestHeaders {
-							authorization: user.actor.token().clone(),
-							user_agent: constants::USER_AGENT,
-						})
-						.build(),
-				)
-				.await?
-				.body
-				.runners;
+				let runners = every_page(async |page| {
+					let response = make_request(
+						ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
+							.path(ListRunnersForWorkspacePath { workspace_id })
+							.headers(ListRunnersForWorkspaceRequestHeaders {
+								authorization: user.actor.token().clone(),
+								user_agent: constants::USER_AGENT,
+							})
+							.query(ListResourceQuery {
+								page,
+								count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+								search: Default::default(),
+								sort: Default::default(),
+								additional_query: (),
+							})
+							.build(),
+					)
+					.await?;
+
+					Ok((response.body.runners, response.headers.total_count.0))
+				})
+				.await?;
 
 				if runners.is_empty() {
 					return Err(AppError::RunnerError(

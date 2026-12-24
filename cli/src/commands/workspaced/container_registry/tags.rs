@@ -20,10 +20,7 @@ impl Command for ListRepositoryTags {
 			repository: repository_id,
 		} = self;
 
-		let mut tags = vec![];
-		let mut start = 0;
-
-		loop {
+		let tags = every_page(async |page| {
 			let response = make_request(
 				ApiRequest::<ListContainerRepositoryTagsRequest>::builder()
 					.path(ListContainerRepositoryTagsPath {
@@ -35,7 +32,7 @@ impl Command for ListRepositoryTags {
 						user_agent: constants::USER_AGENT,
 					})
 					.query(ListResourceQuery {
-						page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
 						sort: Default::default(),
@@ -45,13 +42,9 @@ impl Command for ListRepositoryTags {
 			)
 			.await?;
 
-			start += response.body.tags.len();
-			tags.extend(response.body.tags);
-
-			if start >= response.headers.total_count.0 {
-				break;
-			}
-		}
+			Ok((response.body.tags, response.headers.total_count.0))
+		})
+		.await?;
 
 		let formatted_rows = tags
 			.iter()

@@ -409,23 +409,7 @@ async fn list_managed_urls(
 	ctx: &WorkspaceContext,
 	search: ManagedUrlSearchParams,
 ) -> Result<Vec<(Uuid, NamedManagedUrl)>, AppError> {
-	let mut urls = vec![];
-
-	loop {
-		let (loaded, total) = list_page(
-			ctx,
-			search.clone(),
-			urls.len() / ListResourceQuery::DEFAULT_PAGE_SIZE,
-		)
-		.await?;
-
-		let last = loaded.is_empty();
-		urls.extend(loaded);
-
-		if last || urls.len() >= total {
-			break;
-		}
-	}
+	let urls = every_page(async |page| list_page(ctx, search.clone(), page).await).await?;
 
 	name_managed_urls(ctx, urls).await
 }

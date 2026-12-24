@@ -20,10 +20,7 @@ impl Command for ListImages {
 			repository: repository_id,
 		} = self;
 
-		let mut manifests = vec![];
-		let mut start = 0;
-
-		loop {
+		let manifests = every_page(async |page| {
 			let response = make_request(
 				ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
 					.path(ListContainerRepositoryManifestsPath {
@@ -35,7 +32,7 @@ impl Command for ListImages {
 						user_agent: constants::USER_AGENT,
 					})
 					.query(ListResourceQuery {
-						page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
 						sort: Default::default(),
@@ -45,13 +42,9 @@ impl Command for ListImages {
 			)
 			.await?;
 
-			start += response.body.manifests.len();
-			manifests.extend(response.body.manifests);
-
-			if start >= response.headers.total_count.0 {
-				break;
-			}
-		}
+			Ok((response.body.manifests, response.headers.total_count.0))
+		})
+		.await?;
 
 		let formatted_rows = manifests
 			.iter()

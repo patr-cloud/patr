@@ -106,10 +106,7 @@ async fn pick_member(
 
 /// Lists every member of the workspace, with the roles each holds
 async fn list_members(ctx: &WorkspaceContext) -> Result<Vec<WorkspaceMember>, AppError> {
-	let mut members = vec![];
-	let mut start = 0;
-
-	loop {
+	every_page(async |page| {
 		let response = make_request(
 			ApiRequest::<ListUsersInWorkspaceRequest>::builder()
 				.path(ListUsersInWorkspacePath {
@@ -120,7 +117,7 @@ async fn list_members(ctx: &WorkspaceContext) -> Result<Vec<WorkspaceMember>, Ap
 					user_agent: constants::USER_AGENT,
 				})
 				.query(ListResourceQuery {
-					page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					search: Default::default(),
 					sort: Default::default(),
@@ -130,13 +127,7 @@ async fn list_members(ctx: &WorkspaceContext) -> Result<Vec<WorkspaceMember>, Ap
 		)
 		.await?;
 
-		start += response.body.users.len();
-		members.extend(response.body.users);
-
-		if start >= response.headers.total_count.0 {
-			break;
-		}
-	}
-
-	Ok(members)
+		Ok((response.body.users, response.headers.total_count.0))
+	})
+	.await
 }

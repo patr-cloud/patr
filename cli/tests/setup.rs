@@ -1,6 +1,6 @@
 //! Shared harness for the CLI integration tests.
 
-use std::{io::Write, net::TcpListener};
+use std::{io::Write, net::TcpListener, ops::Range};
 
 use cli::prelude::*;
 use models::{
@@ -17,7 +17,7 @@ use wiremock::{
 	MockServer,
 	Request,
 	ResponseTemplate,
-	matchers::{method, path_regex},
+	matchers::{method, path, path_regex},
 };
 
 /// The name of every workspace the stub API is asked about, unless a test
@@ -130,6 +130,57 @@ pub fn error(error: ErrorType) -> ResponseTemplate {
 			message: error.message().into(),
 		},
 	)
+}
+
+/// Mount `GET <route>` as a list of `total` items that is served a page at a
+/// time, as the API serves one: `body` builds the response from the positions
+/// of the items on the page that was asked for, which is none of them past
+/// the last page.
+pub async fn mount_pages<B>(
+	server: &MockServer,
+	route: &str,
+	total: usize,
+	body: impl Fn(Range<usize>) -> B + Send + Sync + 'static,
+) where
+	B: Serialize,
+{
+	Mock::given(method("GET"))
+		.and(path(route))
+		.respond_with(move |request: &Request| {
+			let param = |name: &str, default: usize| {
+				request
+					.url
+					.query_pairs()
+					.find(|(key, _)| key == name)
+					.map_or(default, |(_, value)| {
+						value.parse::<usize>().expect("a number in the query")
+					})
+			};
+
+			let count = param("count", 20);
+			let start = (param("page", 0) * count).min(total);
+
+			success_list(body(start..(start + count).min(total)), total)
+		})
+		.mount(server)
+		.await;
+}
+
+/// The pages of `GET <route>` that were asked for, in order.
+pub async fn pages_read(server: &MockServer, route: &str) -> Vec<String> {
+	requests(server)
+		.await
+		.iter()
+		.filter(|request| request.method.as_str() == "GET" && request.url.path() == route)
+		.map(|request| {
+			request
+				.url
+				.query_pairs()
+				.find(|(key, _)| key == "page")
+				.map(|(_, page)| page.into_owned())
+				.expect("a list was read without saying which page")
+		})
+		.collect()
 }
 
 /// Write an IaaC config file to a temp file and hand back the handle.
