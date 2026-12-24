@@ -52,6 +52,19 @@ async fn prints_the_user_of_the_saved_login() {
 	assert_eq!(output.json["email"], EMAIL);
 }
 
+/// A request that takes no query is sent without a `?`.
+#[tokio::test]
+async fn sends_no_query_when_there_is_none() {
+	let server = setup::reset().await;
+	mount_user(server).await;
+
+	setup::run(setup::state(Uuid::nil()), &["info"])
+		.await
+		.expect("info failed");
+
+	assert_eq!(setup::requests(server).await[0].url.query(), None);
+}
+
 #[tokio::test]
 async fn a_token_given_wins_over_the_saved_login() {
 	let server = setup::reset().await;
