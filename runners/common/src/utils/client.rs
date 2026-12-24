@@ -49,16 +49,19 @@ where
 				message: err,
 			},
 		})?;
-	let query = serde_qs::to_string(&query)?;
+	let query = match serde_qs::to_string(&query)?.as_str() {
+		// A query with no fields is serialized as `=`
+		"" | "=" => String::new(),
+		query => format!("?{query}"),
+	};
 	let builder = REQUEST_CLIENT
 		.get_or_init(initialize_client)
 		.request(
 			E::METHOD,
 			format!(
-				"{}{}{}{}",
+				"{}{}{}",
 				models::utils::constants::API_BASE_URL,
 				path,
-				if query.is_empty() { "" } else { "?" },
 				query
 			),
 		)
