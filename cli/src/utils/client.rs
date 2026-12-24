@@ -146,18 +146,20 @@ where
 {
 	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-	Ok(common::utils::client::stream_request(request)
-		.await?
-		.map(|message| {
-			message.map_err(|error| ApiErrorResponse {
-				status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
-				body: ApiErrorResponseBody {
-					success: False,
-					error,
-					message: "the connection to the stream was lost".to_string(),
-				},
-			})
-		}))
+	Ok(
+		common::utils::client::stream_request(super::constants::API_BASE_URL, request)
+			.await?
+			.map(|message| {
+				message.map_err(|error| ApiErrorResponse {
+					status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+					body: ApiErrorResponseBody {
+						success: False,
+						error,
+						message: "the connection to the stream was lost".to_string(),
+					},
+				})
+			}),
+	)
 }
 
 /// Initialize a reqwest client that can be used across the application to make

@@ -6,7 +6,7 @@ use models::{
 	ApiErrorResponse,
 	ApiErrorResponseBody,
 	ApiResponseBody,
-	utils::{False, Headers, WebSocketUpgrade, constants},
+	utils::{False, Headers, WebSocketUpgrade},
 };
 use preprocess::Preprocessable;
 use reqwest::Client;
@@ -159,9 +159,10 @@ where
 	}
 }
 
-/// Send a streaming request to the API to listen for messages.
+/// Send a streaming request to the API at `base_url` to listen for messages.
 #[instrument(skip(request), fields(route = format!("{} {}", E::METHOD, request.path)))]
 pub async fn stream_request<E, ServerMsg, ClientMsg>(
+	base_url: &str,
 	request: ApiRequest<E>,
 ) -> Result<
 	impl Stream<Item = Result<ServerMsg, ErrorType>> + Sink<ClientMsg, Error: Debug>,
@@ -175,14 +176,14 @@ where
 {
 	let mut client_request = Uri::builder()
 		.scheme(
-			if constants::API_BASE_URL.starts_with("https") {
+			if base_url.starts_with("https") {
 				"wss"
 			} else {
 				"ws"
 			},
 		)
 		.authority(
-			constants::API_BASE_URL
+			base_url
 				.trim_start_matches("https://")
 				.trim_start_matches("http://"),
 		)

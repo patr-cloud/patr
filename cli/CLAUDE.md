@@ -207,7 +207,7 @@ Single `AppError` enum (`error.rs`), returned from every `execute`. API errors c
 
 ## API client
 
-`utils::client::make_request` is the **only** way to hit the API — pass a typed `ApiRequest<E>` where `E: ApiEndpoint` (from `models`). It handles path/query encoding, the typed headers and deserialization. Nothing is injected: the caller sets `authorization` (`ctx.actor.token().clone()`) and `user_agent` (`constants::USER_AGENT`) in the request's headers. The one exception is a stream endpoint (`declare_stream_endpoint!`), which is a WebSocket: `make_stream_request` takes the same typed `ApiRequest<E>` and hands back the server's messages as a stream. It wraps `common::utils::client::stream_request`, the runner's, so it goes to `models`' `API_BASE_URL` and the tests' stub API can't serve it, and it installs rustls' `aws-lc-rs` provider first, as the runner does, since both `ring` and `aws-lc-rs` are linked and a `wss://` connect panics without one. The reqwest client is a `OnceLock<Client>` — reuse it. `constants::{API_BASE_URL, FRONTEND_BASE_URL}` switch on `cfg!(debug_assertions)`.
+`utils::client::make_request` is the **only** way to hit the API — pass a typed `ApiRequest<E>` where `E: ApiEndpoint` (from `models`). It handles path/query encoding, the typed headers and deserialization. Nothing is injected: the caller sets `authorization` (`ctx.actor.token().clone()`) and `user_agent` (`constants::USER_AGENT`) in the request's headers. The one exception is a stream endpoint (`declare_stream_endpoint!`), which is a WebSocket: `make_stream_request` takes the same typed `ApiRequest<E>` and hands back the server's messages as a stream. It wraps `common::utils::client::stream_request`, the runner's, which takes the base URL to connect to: the CLI gives it its own `constants::API_BASE_URL`, so a stream goes where every other request does. It installs rustls' `aws-lc-rs` provider first, as the runner does, since both `ring` and `aws-lc-rs` are linked and a `wss://` connect panics without one. The reqwest client is a `OnceLock<Client>` — reuse it. `constants::{API_BASE_URL, FRONTEND_BASE_URL}` switch on `cfg!(debug_assertions)`.
 
 ## TTY / systemd / self-lifecycle
 
@@ -286,10 +286,17 @@ repo's `config/cli.json`, and `setup::reset()` panics without it.
   `Tag: …` row): a key sent between two questions is lost. The terminal is 240 columns wide, so
   a long question isn't wrapped, and has a home directory of its own. These tests end in
   `_on_a_terminal`.
+- **Streams.** wiremock can't serve a websocket, so what listens on the stub API's port is
+  `tests/stream.rs`: it answers a request that opens one itself, and hands every other request
+  to wiremock, which is on a port of its own. `stream::script(messages, End::Closed)` says what
+  the next stream is sent and how it ends (`End::Lost` drops the connection), and
+  `stream::opened()` is the path, the query and the token each one was opened with. What a
+  stream prints is never handed back by `run`, so these run the binary with `setup::run_binary`
+  and read its stdout.
 - **Not tested.** What acts on the host and not on the API: `upgrade`, `uninstall`,
   `runner run`, `runner service`, `registry login`, and `registry build` and `push` past the
   point where they run `docker`.
 
-`sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both. Nothing tests `--follow`, since the stub API can't serve a stream (see "API client").
+`sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both.
 
 The tests build debug, so the release side of a `cfg!(debug_assertions)` branch (`AppState`'s config paths, `FRONTEND_BASE_URL`) never runs in them. Check it by hand.

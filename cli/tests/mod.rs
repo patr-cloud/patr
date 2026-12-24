@@ -8,6 +8,7 @@
 //! test shares one listener, so the suite runs single-threaded.
 
 pub mod setup;
+pub mod stream;
 pub mod terminal;
 
 /// Tests for `patr apply`.

@@ -1,6 +1,6 @@
 //! Shared harness for the CLI integration tests.
 
-use std::{io::Write, net::TcpListener, ops::Range, path::PathBuf};
+use std::{io::Write, net::TcpListener, ops::Range, path::PathBuf, process::Stdio, time::Duration};
 
 use cli::prelude::*;
 use models::{
@@ -35,6 +35,10 @@ pub const WORKSPACE_NAME: &str = "test-workspace";
 /// `constants::API_BASE_URL` is a compile-time constant, so the port is fixed
 /// and there can only ever be one server for the whole test binary. Tests must
 /// therefore run single-threaded and [`reset`] between cases.
+///
+/// What listens on that port is [`crate::stream`], which answers a stream
+/// itself and hands every other request to the wiremock server this returns,
+/// on a port of its own.
 pub async fn server() -> &'static MockServer {
 	static SERVER: OnceCell<MockServer> = OnceCell::const_new();
 
@@ -57,8 +61,11 @@ pub async fn server() -> &'static MockServer {
 
 			let listener = TcpListener::bind(address)
 				.unwrap_or_else(|err| panic!("failed to bind the stub API on `{address}`: {err}"));
+			let server = MockServer::start().await;
 
-			MockServer::builder().listener(listener).start().await
+			crate::stream::serve(listener, *server.address());
+
+			server
 		})
 		.await
 }
@@ -71,6 +78,7 @@ pub async fn server() -> &'static MockServer {
 pub async fn reset() -> &'static MockServer {
 	let server = server().await;
 	server.reset().await;
+	crate::stream::reset();
 
 	let _ = std::fs::remove_file(state_path());
 
@@ -279,6 +287,39 @@ pub async fn run_unattended(
 	argv: &[&str],
 ) -> Result<Output<serde_json::Value>, AppError> {
 	run(state, &[argv, &["-o", "json"]].concat()).await
+}
+
+/// Run the `patr` binary with `argv`, with `state` as its saved login, a home
+/// directory of its own and no terminal, and hand back what it printed and
+/// how it ended. This is for what [`run`] can't show: what a stream prints,
+/// which is written as it arrives and not handed back.
+pub async fn run_binary(state: AppState, argv: &[&str]) -> std::process::Output {
+	let home = tempfile::tempdir().expect("failed to create a home directory");
+	let state_path = home.path().join("cli.json");
+
+	std::fs::write(
+		&state_path,
+		serde_json::to_string(&state).expect("failed to serialize the CLI state"),
+	)
+	.expect("failed to write the CLI state");
+
+	tokio::time::timeout(
+		Duration::from_secs(30),
+		tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
+			.args(argv)
+			.env("HOME", home.path())
+			.env("CONFIG_PATH", &state_path)
+			.env_remove("XDG_DATA_HOME")
+			.env_remove("PATR_TOKEN")
+			.env_remove("PATR_WORKSPACE")
+			.env_remove("PATR_OUTPUT_TYPE")
+			.stdin(Stdio::null())
+			.kill_on_drop(true)
+			.output(),
+	)
+	.await
+	.expect("patr didn't end")
+	.expect("failed to run patr")
 }
 
 /// Run `patr apply` against the given config file contents.

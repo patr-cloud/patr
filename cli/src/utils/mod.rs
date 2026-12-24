@@ -30,15 +30,13 @@ pub mod constants {
 	/// it so the CLI talks to a stub server instead of a real API. CI never
 	/// sets it for release builds, so shipped binaries always get the values
 	/// below.
-	pub const API_BASE_URL: &str = match option_env!("PATR_TEST_API_BASE_URL") {
-		Some(url) => url,
-		None => {
-			if cfg!(debug_assertions) {
-				"http://localhost:3000"
-			} else {
-				"https://api.patr.cloud"
-			}
+	pub const API_BASE_URL: &str = if cfg!(debug_assertions) {
+		match option_env!("PATR_TEST_API_BASE_URL") {
+			Some(url) => url,
+			None => "http://localhost:3000",
 		}
+	} else {
+		"https://api.patr.cloud"
 	};
 
 	/// The base URL for the Patr Frontend
