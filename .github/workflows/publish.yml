@@ -467,6 +467,8 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: ingress
+          # The action defaults to 3.90, which can't bundle worker-build 0.9's output.
+          wranglerVersion: "4.177.0"
         env:
           SQLX_OFFLINE: "true"
 
