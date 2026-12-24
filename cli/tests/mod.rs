@@ -21,6 +21,8 @@ pub mod info;
 pub mod login;
 /// Tests for `patr logout`.
 pub mod logout;
+/// Tests for `patr managed-url`.
+pub mod managed_url;
 /// Tests for `patr registry`.
 pub mod registry;
 /// Tests for `patr runner`.

@@ -6,7 +6,13 @@ use cli::prelude::*;
 use models::{
 	ApiErrorResponseBody,
 	ApiSuccessResponseBody,
-	api::workspace::{GetWorkspaceInfoResponse, Workspace},
+	api::workspace::{
+		GetResourcesInfoRequest,
+		GetResourcesInfoResponse,
+		GetWorkspaceInfoResponse,
+		ResourceInfo,
+		Workspace,
+	},
 	utils::BearerToken,
 };
 use serde::Serialize;
@@ -197,6 +203,33 @@ pub async fn mount_pages<B>(
 		.await;
 }
 
+/// Mount `POST /workspace/{id}/resources-info`, which is where the names of
+/// resources come from: each one that is asked about gets what `info` knows
+/// of it, and one it knows nothing of is left out, as the API leaves out one
+/// that is gone or that the caller can't view.
+pub async fn mount_resources_info(
+	server: &MockServer,
+	workspace_id: Uuid,
+	info: impl Fn(Uuid) -> Option<ResourceInfo> + Send + Sync + 'static,
+) {
+	Mock::given(method("POST"))
+		.and(path(format!("/workspace/{workspace_id}/resources-info")))
+		.respond_with(move |request: &Request| {
+			let GetResourcesInfoRequest { resource_ids } = request
+				.body_json()
+				.expect("the request names the resources it asks about");
+
+			success(GetResourcesInfoResponse {
+				resources: resource_ids
+					.into_iter()
+					.map(|id| info(id).map(|info| WithId::new(id, info)))
+					.collect(),
+			})
+		})
+		.mount(server)
+		.await;
+}
+
 /// The pages of `GET <route>` that were asked for, in order.
 pub async fn pages_read(server: &MockServer, route: &str) -> Vec<String> {
 	requests(server)
@@ -322,12 +355,14 @@ pub async fn sole_body<T: serde::de::DeserializeOwned>(
 		.expect("failed to deserialize the request body")
 }
 
-/// Assert the stub server saw no mutating request.
+/// Assert the stub server saw no mutating request. Asking for the names of
+/// resources is a `POST`, but changes nothing.
 pub async fn assert_no_writes(server: &MockServer) {
 	let writes = requests(server)
 		.await
 		.into_iter()
 		.filter(|req| matches!(req.method.as_str(), "POST" | "PATCH" | "PUT" | "DELETE"))
+		.filter(|req| !req.url.path().ends_with("/resources-info"))
 		.map(|req| format!("{} {}", req.method, req.url.path()))
 		.collect::<Vec<_>>();
 
