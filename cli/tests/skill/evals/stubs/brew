@@ -1,0 +1,40 @@
+#!/bin/sh
+#
+# A stand-in for Homebrew in the skill's evals. With `package-managed` and
+# `outdated` in `EVAL_PATR_SCENARIO`, the CLI's formula is behind until it is
+# upgraded.
+
+state="${TMPDIR:-/tmp}/patr-stub-state"
+
+case ",${EVAL_PATR_SCENARIO:-}," in
+	*,package-managed,*) managed=yes ;;
+	*) managed=no ;;
+esac
+case ",${EVAL_PATR_SCENARIO:-}," in
+	*,outdated,*) [ -e "$state/upgraded" ] && behind=no || behind=yes ;;
+	*) behind=no ;;
+esac
+
+case "$1" in
+	outdated)
+		[ "$managed" = yes ] && [ "$behind" = yes ] && echo "patr-cloud/cli/alpha"
+		exit 0
+		;;
+	upgrade)
+		if [ "$managed" = yes ] && [ "$behind" = yes ]; then
+			mkdir -p "$state" && : > "$state/upgraded"
+			echo "==> Upgrading patr-cloud/cli/alpha"
+			echo "  0.18.0-alpha.219 -> 0.18.0-alpha.231"
+			exit 0
+		fi
+		echo "Warning: patr-cloud/cli/alpha already installed" >&2
+		exit 0
+		;;
+	update)
+		echo "Already up-to-date."
+		exit 0
+		;;
+esac
+
+echo "Error: Unknown command: brew $1" >&2
+exit 1

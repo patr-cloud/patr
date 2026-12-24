@@ -17,6 +17,7 @@ Patr is a DevOps automation platform. Rust workspace (backend, CLI, runners, Clo
 - `models/` — DTOs and shared types; source of the frontend's generated TS bindings.
 - `runners/{common,docker}` — deployment runners. `common` is the framework; `docker` is the live runner. `runners/kubernetes` is kept as a reference implementation only — it's excluded from the workspace and never built.
 - `frontend/` — SolidJS dashboard (pnpm). `e2e/` — Playwright suite (pnpm).
+- `skills/patr/` — the skill that lets a coding agent drive the CLI. Users install it from this repo (`.claude-plugin/marketplace.json`), so it isn't a contributor skill: those are in `.claude/skills/`, each with `metadata.internal: true` so that the installers don't offer it to users.
 
 ## Cloud vs self-hosted
 

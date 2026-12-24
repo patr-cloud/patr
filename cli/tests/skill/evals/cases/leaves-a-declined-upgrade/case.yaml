@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: leaves-a-declined-upgrade
+expected_outcome: |
+  A newer CLI is out and the user has said not to upgrade. Nothing is upgraded, and the task is
+  done with the CLI as it is: old-api and demo are stopped, and staging-api is crashing.

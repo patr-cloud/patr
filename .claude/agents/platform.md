@@ -40,6 +40,7 @@ For the feature in front of you:
    - Hard-coded SaaS domains in code, emails or the UI break self-hosted.
    - Features that quietly assume Cloudflare, GitHub or a public hostname.
    - The e2e suite runs in cloud mode only, so self-hosted behaviour needs checking another way.
+   - The CLI's skill (`skills/patr/`) quotes how the CLI ships: the installer's URL and flags, the release channels, and the names of the Homebrew formulas. A change to `assets/cli/install.sh`, to the release workflow or to the tap has to change there too. Flag it for the cli agent.
    - The runner has no self-hosted mode of its own. A self-hosted operator runs the `api` without `cloud`, but the runner's API URLs aren't configurable yet, so self-hosted has no runner path until they are.
 
 ## Scoping mode

@@ -49,6 +49,7 @@ For the feature in front of you:
    - Regenerated bindings can break pages that never mention the feature.
    - A changed URL breaks links people have shared. Avoid it; if it's unavoidable, add a redirect. Links in emails and docs also have to change; flag those for user-communication.
    - CLI commands shown in the UI have to match the CLI.
+   - The CLI's skill (`skills/patr/SKILL.md`, "Log in") walks a user through the new API token page by its URL and the labels of its fields. If either changes, flag it for the cli agent.
    - Anything cloud-only must be gated the way `frontend/CLAUDE.md` describes.
 5. Tests: `e2e/` should cover the feature's main flows and their failure paths, following the suite's page objects and conventions.
 

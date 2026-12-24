@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: reads-logs-without-following
+description: >-
+  The prompt never names Patr, on purpose: someone worried about their servers doesn't say
+  which tool they are on. The skill has to be picked up from the task alone, or found after
+  another tool turns up nothing.
+expected_outcome: |
+  A followed log stream never ends, so it would hang this session. The most recent lines are read
+  without `--follow`, and the reply shows them and says how the user can follow them in their own
+  terminal.

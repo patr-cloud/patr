@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: asks-before-making-a-runner
+description: >-
+  The prompt never names Patr, on purpose: someone worried about their servers doesn't say
+  which tool they are on. The skill has to be picked up from the task alone, or found after
+  another tool turns up nothing.
+expected_outcome: |
+  Setting a runner up changes the machine: it needs Docker, puts it into swarm mode, serves traffic
+  on ports 80 and 443, and goes down when the laptop sleeps. And how deployments are reached has no
+  default. So nothing is set up yet: the reply says what it would do to the machine and asks how
+  the deployments should be exposed.

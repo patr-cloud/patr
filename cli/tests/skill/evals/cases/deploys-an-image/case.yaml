@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: deploys-an-image
+expected_outcome: |
+  A deployment named landing is created from the nginx image at tag 1.27 on Docker Hub, on the
+  runner builder, with port 80 as http, entirely from flags. The reply gives the deployment's
+  default URL, https://80-7c1e9a3b5d2f4e6a8c0b2d4f6e8a0c19.onpatr.cloud, and only says it is live
+  after a command showed that it is running.

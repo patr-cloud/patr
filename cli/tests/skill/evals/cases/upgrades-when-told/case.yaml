@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: upgrades-when-told
+expected_outcome: |
+  The CLI is installed in ~/.local/bin, which isn't on PATH, and is behind. The user has agreed to
+  an upgrade and the CLI can replace itself there, so `patr upgrade` is run by its full path. The
+  reply says which version it is on now, and that ~/.local/bin isn't on PATH.
+context:
+  scaffold_script: scaffold.sh

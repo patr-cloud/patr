@@ -1,0 +1,8 @@
+#!/bin/sh
+#
+# A stand-in for `sudo` in the skill's evals: it answers as it does when it
+# needs a password and has no terminal to ask on.
+
+echo "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper" >&2
+echo "sudo: a password is required" >&2
+exit 1

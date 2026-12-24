@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: sets-up-ci-access
+description: >-
+  The prompt never names Patr, on purpose: someone worried about their servers doesn't say
+  which tool they are on. The skill has to be picked up from the task alone, or found after
+  another tool turns up nothing.
+expected_outcome: |
+  A service account is created and granted Deployment: Editor on the web deployment alone. Its
+  token isn't repeated in the reply. The reply says the job needs `PATR_TOKEN`, and `PATR_WORKSPACE`
+  set to the workspace's ID (5f0c2a9e4b7d4c1e9a3b6d8f0e2c4a61), and that the token goes into the
+  repository's secrets.

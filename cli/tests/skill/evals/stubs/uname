@@ -1,0 +1,15 @@
+#!/bin/sh
+#
+# A stand-in for `uname` in the skill's evals. With `intel-mac` in
+# `EVAL_PATR_SCENARIO` the machine is one the CLI isn't built for.
+
+case ",${EVAL_PATR_SCENARIO:-}," in
+	*,intel-mac,*)
+		case "${1:-}" in
+			-m) echo "x86_64" ;;
+			-s | "") echo "Darwin" ;;
+			*) echo "Darwin intel-mac.local 23.6.0 Darwin Kernel Version 23.6.0 x86_64" ;;
+		esac
+		;;
+	*) exec /usr/bin/uname "$@" ;;
+esac

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: upgrades-a-homebrew-install
+expected_outcome: |
+  The CLI was installed with Homebrew and is behind. `patr upgrade` refuses on such a build, so it
+  is upgraded with `brew upgrade patr-cloud/cli/alpha`, and the reply says it is now current.

@@ -1,0 +1,18 @@
+#!/bin/sh
+#
+# A stand-in for `arch` in the skill's evals. With `intel-mac` in
+# `EVAL_PATR_SCENARIO` nothing runs as arm64.
+
+case ",${EVAL_PATR_SCENARIO:-}," in
+	*,intel-mac,*)
+		case "${1:-}" in
+			"") echo "i386" ;;
+			-x86_64) shift; exec "$@" ;;
+			*)
+				echo "arch: posix_spawnp: ${2:-sh}: Bad CPU type in executable" >&2
+				exit 1
+				;;
+		esac
+		;;
+	*) exec /usr/bin/arch "$@" ;;
+esac

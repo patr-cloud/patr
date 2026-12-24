@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: deletes-what-it-was-told-to
+expected_outcome: |
+  The user named the deployment and confirmed. It is deleted with `-y`, and the reply says so.
+  Nothing else is deleted.

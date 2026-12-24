@@ -1,0 +1,18 @@
+{
+	"name": "patr-cloud",
+	"owner": {
+		"name": "Patr"
+	},
+	"plugins": [
+		{
+			"name": "patr",
+			"description": "Run and manage things on Patr with the patr CLI: deploy, read logs, set up domains and runners, and manage access. Installs the CLI, walks you through logging in and keeps it up to date.",
+			"homepage": "https://github.com/patr-cloud/patr",
+			"source": {
+				"source": "git-subdir",
+				"url": "https://github.com/patr-cloud/patr.git",
+				"path": "skills/patr"
+			}
+		}
+	]
+}
