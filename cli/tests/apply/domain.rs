@@ -72,7 +72,7 @@ async fn create_when_none_matches() {
 		.mount(server)
 		.await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	super::apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
@@ -94,7 +94,7 @@ async fn existing_domain_is_a_no_op() {
 
 	mount_domain_list(server, &ids, vec![existing_domain(&ids)]).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	super::apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
@@ -109,7 +109,7 @@ async fn dry_run_does_not_write() {
 
 	mount_domain_list(server, &ids, vec![]).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
+	super::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
 		.await
 		.expect("dry run failed");
 

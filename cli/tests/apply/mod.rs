@@ -18,6 +18,23 @@ use wiremock::{
 
 use crate::setup;
 
+/// Run `patr apply` against the given config file contents.
+pub async fn apply(state: AppState, contents: &str, extra_args: &[&str]) -> Result<(), AppError> {
+	use clap::Parser;
+
+	let file = setup::config_file(contents);
+	let path = file.path().display().to_string();
+
+	let mut argv = vec!["patr", "apply", "--file", path.as_str()];
+	argv.extend_from_slice(extra_args);
+
+	let AppArgs { args, command } = AppArgs::try_parse_from(argv).expect("failed to parse args");
+
+	cli::commands::execute(command, args, state)
+		.await
+		.map(|_| ())
+}
+
 /// A runner the config files in these tests refer to by name.
 pub const RUNNER_NAME: &str = "test-runner";
 

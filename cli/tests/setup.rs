@@ -322,23 +322,6 @@ pub async fn run_binary(state: AppState, argv: &[&str]) -> std::process::Output 
 	.expect("failed to run patr")
 }
 
-/// Run `patr apply` against the given config file contents.
-pub async fn apply(state: AppState, contents: &str, extra_args: &[&str]) -> Result<(), AppError> {
-	use clap::Parser;
-
-	let file = config_file(contents);
-	let path = file.path().display().to_string();
-
-	let mut argv = vec!["patr", "apply", "--file", path.as_str()];
-	argv.extend_from_slice(extra_args);
-
-	let AppArgs { args, command } = AppArgs::try_parse_from(argv).expect("failed to parse args");
-
-	cli::commands::execute(command, args, state)
-		.await
-		.map(|_| ())
-}
-
 /// Every request the stub server saw, in order.
 pub async fn requests(server: &MockServer) -> Vec<Request> {
 	server

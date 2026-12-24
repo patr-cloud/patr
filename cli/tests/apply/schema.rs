@@ -51,7 +51,7 @@ async fn expect_rejected(config: &str, why: &str) -> String {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	let error = setup::apply(setup::state(ids.workspace), config, &[])
+	let error = apply(setup::state(ids.workspace), config, &[])
 		.await
 		.expect_err(why);
 
@@ -82,7 +82,7 @@ async fn create_body_for(config: &str) -> CreateDeploymentRequest {
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
 
-	setup::apply(setup::state(ids.workspace), config, &[])
+	apply(setup::state(ids.workspace), config, &[])
 		.await
 		.expect("apply failed");
 
@@ -242,7 +242,7 @@ async fn a_missing_environment_variable_is_an_error() {
 		"name:\n    from_env: PATR_TEST_UNSET_VARIABLE",
 	);
 
-	let error = setup::apply(setup::state(ids.workspace), &config, &[])
+	let error = apply(setup::state(ids.workspace), &config, &[])
 		.await
 		.expect_err("an unset environment variable should be an error");
 

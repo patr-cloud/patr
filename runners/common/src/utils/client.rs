@@ -174,6 +174,21 @@ where
 	ServerMsg: DeserializeOwned,
 	ClientMsg: Serialize,
 {
+	let query = match serde_qs::to_string(&request.query)
+		.map_err(|err| ApiErrorResponse {
+			status_code: StatusCode::INTERNAL_SERVER_ERROR,
+			body: ApiErrorResponseBody {
+				success: False,
+				error: ErrorType::server_error(&err),
+				message: err.to_string(),
+			},
+		})?
+		.as_str()
+	{
+		// A query with no fields is serialized as `=`
+		"" | "=" => String::new(),
+		query => format!("?{query}"),
+	};
 	let mut client_request = Uri::builder()
 		.scheme(
 			if base_url.starts_with("https") {
@@ -187,18 +202,7 @@ where
 				.trim_start_matches("https://")
 				.trim_start_matches("http://"),
 		)
-		.path_and_query(format!(
-			"{}?{}",
-			request.path,
-			serde_qs::to_string(&request.query).map_err(|err| ApiErrorResponse {
-				status_code: StatusCode::INTERNAL_SERVER_ERROR,
-				body: ApiErrorResponseBody {
-					success: False,
-					error: ErrorType::server_error(&err),
-					message: err.to_string(),
-				},
-			},)?
-		))
+		.path_and_query(format!("{}{}", request.path, query))
 		.build()
 		.map_err(|err| ApiErrorResponse {
 			status_code: StatusCode::INTERNAL_SERVER_ERROR,

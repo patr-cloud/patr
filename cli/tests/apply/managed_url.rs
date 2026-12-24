@@ -140,7 +140,7 @@ async fn create_when_none_matches() {
 		.mount(server)
 		.await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
@@ -178,7 +178,7 @@ async fn update_when_one_matches() {
 		.mount(server)
 		.await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
@@ -211,7 +211,7 @@ async fn rejects_a_port_the_deployment_does_not_expose() {
 
 	mount_managed_url_list(server, &ids, vec![]).await;
 
-	let error = setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	let error = apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect_err("apply should have rejected the unexposed port");
 
@@ -232,7 +232,7 @@ async fn dry_run_does_not_write() {
 
 	mount_managed_url_list(server, &ids, vec![existing_managed_url(&ids)]).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
+	apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
 		.await
 		.expect("dry run failed");
 

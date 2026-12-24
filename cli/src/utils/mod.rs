@@ -27,9 +27,9 @@ pub mod constants {
 	/// The base URL for the Patr API.
 	///
 	/// `PATR_TEST_API_BASE_URL` is a test-only hook: the integration suite sets
-	/// it so the CLI talks to a stub server instead of a real API. CI never
-	/// sets it for release builds, so shipped binaries always get the values
-	/// below.
+	/// it so the CLI talks to a stub server instead of a real API. Only a debug
+	/// build reads it, so a release binary always gets `https://api.patr.cloud`,
+	/// whatever it was built with.
 	pub const API_BASE_URL: &str = if cfg!(debug_assertions) {
 		match option_env!("PATR_TEST_API_BASE_URL") {
 			Some(url) => url,

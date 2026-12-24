@@ -74,8 +74,8 @@ When a plan assigns you runner work:
 - Verify with:
   - `cargo build -p docker`, run on its own and never in the same invocation as `api`;
   - `cargo clippy -p common` and `cargo clippy -p docker`;
-  - `cargo nextest run --package common`;
-  - `cargo check -p cli`, since the CLI embeds the runner;
+  - `cargo nextest run --package common`, with port 3000 free: its `managed_mode::` tests bind it, and so do `cargo api`, `just api test` and the e2e stack. If something holds it, say so in your report; don't stop it;
+  - `cargo check -p cli`, since the CLI embeds the runner, and `just cli::test` if you touched `stream_request`, which the CLI's `logs --follow` tests run against a stub;
   - `just prepare` if a runner `query!` or the runner schema changed (see the cache note in `runners/common/CLAUDE.md`), committing `runners/common/.sqlx/`.
 - Say in your report whether the change needs the runner fleet upgraded once it's released.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.

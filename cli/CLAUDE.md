@@ -69,7 +69,7 @@ Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "�
 - **The positional is the thing the command is about, whether it exists yet or not** (`registry create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag. The exception is `rename`, which takes the target and then its new name (`workspace rename old new`). A resource gets a `rename` only when its name is the one thing that can change; anything with more gets an `update` with `--name` (`secret update X --name Y`).
 - **A scope is a flag**, never a second positional: `registry image delete -r repo <digest>`.
 - **Env vars are always declared explicitly, with their full name** (`env = "PATR_DEPLOYMENT_IMAGE"`), and never on a positional. Nothing derives one from the field name.
-- **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`).
+- **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`). Except one that reads as another command: `uninstall` lost `delete`, a slip away from deleting something else.
 
 ### Groups — `#[tui(group)]` and `#[derive(TuiGroup)]`
 
@@ -132,7 +132,7 @@ A command that has more to ask than its missing required inputs asks for itself,
 - **When.** A create asks when a required input is missing. An update asks when none of the flags that change something was given, after its target is picked. With those given, nothing is asked, as on any other command, and without a terminal the errors are the usual ones.
 - **What.** Short labels (`Name`, `Role`, `Permissions`), in the order a person would give them. A flag that was given skips its question. An update shows the current value to edit, and sets only what was changed.
 - **Leaving.** Esc on a question is `Aborted`, and so is leaving a required one empty. An update that changes nothing is `InvalidInput` (`nothing was changed`).
-- **Prompts.** The kinds' own (`crate::tui::text`, `search`, `secret`, `file`), or `inquire` directly where a question needs a help line, a validator or its own choices. A choice is an enum with a `Display`, matched on, never an index into a list of strings.
+- **Prompts.** The kinds' own (`crate::tui::text`, `search`, `secret`, `file`), or `inquire` directly where a question needs a help line, a validator or its own choices. A choice is an enum with a `Display`, matched on, and a row of a list that was loaded is a struct with one that holds what it stands for (`RunnerChoice`, `WorkspaceChoice`); never an index into a list of strings, or a label compared as a string. The framework's own prompts and `runner setup`'s hold to this too.
 
 What each asks:
 
@@ -175,7 +175,7 @@ Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIN
 
 **Do not use `serde_json::json!`.** `json` is a typed value: a small local `#[derive(Serialize)]` struct, or an API response type — a named struct is the schema; `json!` drifts. Nothing to return → `ApiSuccessResponseBody::empty()`. A command with no JSON at all returns `Output<NoJson>`, and `-o json` on it is refused before it runs.
 
-**`Stream<T>`** is the output of a command whose items arrive over time (`deployment logs`, `runner logs`): `items`, a `BoxStream` of `Result<T, AppError>`, and `text`, a `fn(&T) -> String`. Each item is printed and flushed as it arrives, as its text on a line, or as one compact JSON object on a line (NDJSON) for both `-o json` and `-o pretty-json`, never an array. An error in the stream ends the command with it, after the items before it. A closed stdout (`| head`) ends it quietly. `run` returns an empty `Output` for one, so a test that wants the items calls `execute` and reads `items`, or `Stream::write` into a buffer.
+**`Stream<T>`** is the output of a command whose items arrive over time (`deployment logs`, `runner logs`): `items`, a `BoxStream` of `Result<T, AppError>`, and `text`, a `fn(&T) -> String`. Each item is printed and flushed as it arrives, as its text on a line, or as one compact JSON object on a line (NDJSON) for both `-o json` and `-o pretty-json`, never an array. An error in the stream ends the command with it, after the items before it. A closed stdout (`| head`) ends it quietly. `run` returns an empty `Output` for one, so a test that wants what it printed runs the binary and reads its stdout (see "Verification").
 
 **`Bytes<J>`** is the output of a command that prints something to be redirected to a file (`deployment config-mount`): `bytes` and `json`. As text, the bytes are written to stdout exactly as they are, with no newline after them, no trimming, no sanitising and no conversion, so what isn't UTF-8 is written too. A closed stdout ends it quietly. Under `-o json` and `-o pretty-json` it prints `json` as an `Output` does, and `Bytes<NoJson>` refuses them. `run` returns the bytes as text, with what isn't UTF-8 replaced, and the JSON. So there are three: `Output` for a result, `Stream` for items that arrive over time, and `Bytes` for contents that must come out untouched.
 
@@ -199,7 +199,7 @@ Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIN
 
 ## State
 
-`AppState` is persisted to `~/.local/share/patr/cli/config.json` (`utils::storage`), mode `0600` since it holds the token. Debug builds use the repo's `config/cli.json` instead, and `CONFIG_PATH` overrides both. Two fields: `target_channel: Channel` and `auth: AuthState` (an `#[serde(untagged)]` enum — `LoggedIn { token, current_workspace }` or `LoggedOut`). **The nested-enum shape is deliberate** — `current_workspace` can't exist without a `token`, so it's unrepresentable as two optional fields. To mutate: `load()` the full state, modify `state.auth`, `state.save()` — don't build a fresh `AppState` (you'd drop `target_channel`). When `load()` fails, `main` prints why and carries on with `Default`.
+`AppState` is persisted to `~/.local/share/patr/cli/config.json` (`utils::storage`), mode `0600` since it holds the token. Debug builds save to the repo's `config/cli.json` instead, and `CONFIG_PATH` overrides both. `load()` reads the OS-level file as well and lays that one over it key by key, so a key the override lacks still comes from the OS-level file; a test that runs the binary gives it a home directory of its own for that reason. Two fields: `target_channel: Channel` and `auth: AuthState` (an `#[serde(untagged)]` enum — `LoggedIn { token, current_workspace }` or `LoggedOut`). **The nested-enum shape is deliberate** — `current_workspace` can't exist without a `token`, so it's unrepresentable as two optional fields. To mutate: `load()` the full state, modify `state.auth`, `state.save()` — don't build a fresh `AppState` (you'd drop `target_channel`). When `load()` fails, `main` prints why and carries on with `Default`.
 
 ## Errors
 
@@ -259,7 +259,7 @@ reverted. Concretely:
 API and asserts on the exact request bodies. `constants::API_BASE_URL` is a compile-time
 constant, so the recipe builds the tests with `PATR_TEST_API_BASE_URL` set — plain
 `cargo test -p cli` will point them at a real API and fail. One fixed port means one shared
-server, hence `--test-threads=1`. `setup::reset()` mounts `GET /workspace/{id}` for any ID at
+server, hence `--test-threads=1`, and one run of the suite on a machine at a time, another worktree's included. `setup::reset()` mounts `GET /workspace/{id}` for any ID at
 the lowest priority, since every command that works on a workspace reads it first; a test that
 mounts its own gets its own, and one that counts requests uses `setup::requests_past_workspace`.
 The recipe sets `CONFIG_PATH` to a temp file, so a command that saves its state never writes the
@@ -299,4 +299,4 @@ repo's `config/cli.json`, and `setup::reset()` panics without it.
 
 `sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both.
 
-The tests build debug, so the release side of a `cfg!(debug_assertions)` branch (`AppState`'s config paths, `FRONTEND_BASE_URL`) never runs in them. Check it by hand.
+The tests build debug, so the release side of a `cfg!(debug_assertions)` branch (`AppState`'s config paths, `API_BASE_URL`, `FRONTEND_BASE_URL`) never runs in them. Check it by hand. Never pass the recipe `--release`: a release build doesn't read `PATR_TEST_API_BASE_URL`, so the commands would call `api.patr.cloud`.
