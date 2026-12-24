@@ -1,4 +1,10 @@
-use std::{collections::BTreeSet, iter, net::IpAddr, path::Path};
+use std::{
+	collections::BTreeSet,
+	fmt::{self, Display, Formatter},
+	iter,
+	net::IpAddr,
+	path::Path,
+};
 
 use clap::{Args as ClapArgs, Subcommand, ValueEnum};
 use common::prelude::{DatabaseConfig, RunnerSettings};
@@ -59,6 +65,51 @@ pub enum RunnerExposure {
 	PublicDns,
 }
 
+impl Display for RunnerExposure {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Private => "Private (tunnel via Patr)",
+			Self::PublicIp => "Public IP",
+			Self::PublicDns => "Public DNS",
+		})
+	}
+}
+
+/// What `patr runner setup` can set up, on the list it asks with
+enum SetupChoice {
+	/// A runner that doesn't exist yet
+	New,
+	/// A runner that already exists
+	Reconnect,
+}
+
+impl Display for SetupChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::New => "New runner",
+			Self::Reconnect => "Reconnect as an existing runner",
+		})
+	}
+}
+
+/// A row of the list that the public IP addresses of this machine are ticked
+/// on
+enum IpChoice {
+	/// The address of one of its network interfaces
+	Detected(IpAddr),
+	/// Asks for the addresses that aren't on the list
+	EnterManually,
+}
+
+impl Display for IpChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Detected(ip) => write!(f, "{ip}"),
+			Self::EnterManually => f.write_str("Enter more manually"),
+		}
+	}
+}
+
 /// JSON output of `patr runner setup`. Never includes the runner's token.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,13 +144,14 @@ pub async fn execute(
 				});
 			}
 
-			const NEW: &str = "New runner";
-			const RECONNECT: &str = "Reconnect as an existing runner";
+			let choice = Select::new(
+				"What would you like to set up?",
+				vec![SetupChoice::New, SetupChoice::Reconnect],
+			)
+			.prompt()?;
 
-			let selection =
-				Select::new("What would you like to set up?", vec![NEW, RECONNECT]).prompt()?;
-			if selection == NEW {
-				SetupAction::New(NewRunnerSetupArgs {
+			match choice {
+				SetupChoice::New => SetupAction::New(NewRunnerSetupArgs {
 					name: None,
 					config: None,
 					force: false,
@@ -116,9 +168,8 @@ pub async fn execute(
 						},
 						workspace: std::env::var("PATR_WORKSPACE").ok(),
 					},
-				})
-			} else {
-				SetupAction::Reconnect(ReconnectRunnerSetupArgs {
+				}),
+				SetupChoice::Reconnect => SetupAction::Reconnect(ReconnectRunnerSetupArgs {
 					runner: None,
 					runner_token: std::env::var("PATR_RUNNER_TOKEN").ok(),
 					workspace: std::env::var("PATR_WORKSPACE").ok(),
@@ -132,7 +183,7 @@ pub async fn execute(
 					ip_address: vec![],
 					dns_name: None,
 					context_flags: NoFlags {},
-				})
+				}),
 			}
 		}
 	};
@@ -303,22 +354,12 @@ fn prompt_settings(
 
 	let runner_exposure_type = match runner_exposure_type {
 		Some(runner_exposure_type) => runner_exposure_type,
-		None if ctx.interactable() => {
-			let exposure_selection = Select::new(
-				"How will deployments be reachable?",
-				vec!["Private (tunnel via Patr)", "Public IP", "Public DNS"],
-			)
-			.with_help_message("How your deployments will be reachable from the internet")
-			.prompt()?;
-
-			if exposure_selection.starts_with("Private") {
-				RunnerExposure::Private
-			} else if exposure_selection == "Public IP" {
-				RunnerExposure::PublicIp
-			} else {
-				RunnerExposure::PublicDns
-			}
-		}
+		None if ctx.interactable() => Select::new(
+			"How will deployments be reachable?",
+			RunnerExposure::value_variants().to_vec(),
+		)
+		.with_help_message("How your deployments will be reachable from the internet")
+		.prompt()?,
 		None => Input::new(None).require(
 			"--runner-exposure-type",
 			"How the deployments will be reachable from the internet",
@@ -337,34 +378,31 @@ fn prompt_settings(
 						.into_iter()
 						.map(|iface| iface.ip())
 						.filter(|ip| !ip.is_loopback())
-						.collect::<BTreeSet<_>>()
-						.into_iter()
-						.collect::<Vec<_>>();
-
-					const ENTER_MANUALLY: &str = "Enter more manually";
+						.collect::<BTreeSet<_>>();
 
 					let ip_selections = MultiSelect::new(
 						"Select public IP address(es):",
 						detected_ips
-							.iter()
-							.map(|ip| ip.to_string())
-							.chain(iter::once(ENTER_MANUALLY.to_string()))
+							.into_iter()
+							.map(IpChoice::Detected)
+							.chain(iter::once(IpChoice::EnterManually))
 							.collect(),
 					)
 					.with_help_message("Detected IPs from this machine's network interfaces. Select one or more, or choose 'Enter manually'")
 					.prompt()?;
 
-					let mut ip_addresses = ip_selections
+					let enter_manually = ip_selections
 						.iter()
-						.filter(|s| *s != ENTER_MANUALLY)
-						.map(|s| {
-							s.parse().map_err(|e| {
-								AppError::ParseError(format!("Invalid IP address: {e}"))
-							})
+						.any(|choice| matches!(choice, IpChoice::EnterManually));
+					let mut ip_addresses = ip_selections
+						.into_iter()
+						.filter_map(|choice| match choice {
+							IpChoice::Detected(ip) => Some(ip),
+							IpChoice::EnterManually => None,
 						})
-						.collect::<Result<Vec<_>, _>>()?;
+						.collect::<Vec<_>>();
 
-					if ip_selections.iter().any(|s| s == ENTER_MANUALLY) {
+					if enter_manually {
 						let ip_input = Text::new("Additional public IP address(es):")
 							.with_help_message(
 								"Enter additional public IP address(es), comma-separated",

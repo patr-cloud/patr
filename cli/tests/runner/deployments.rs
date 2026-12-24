@@ -4,7 +4,12 @@ use cli::prelude::*;
 
 use crate::{
 	apply::{RUNNER_NAME, mount_runner},
-	deployment::list::{assert_status_labels, mount_deployment_per_status},
+	deployment::list::{
+		assert_status_labels,
+		mount_deployment_pages,
+		mount_deployment_per_status,
+		mount_runner_info,
+	},
 	setup,
 };
 
@@ -40,4 +45,30 @@ async fn shows_a_label_for_every_status() {
 	.expect("listing the runner's deployments failed");
 
 	assert_status_labels(&output.text);
+}
+
+#[tokio::test]
+async fn reads_every_page() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_runner(server, ids.workspace, ids.runner).await;
+	mount_deployment_pages(server, ids.workspace, ids.runner, ids.machine_type, 45).await;
+	mount_runner_info(server, ids.workspace, ids.runner).await;
+
+	let output = setup::run(
+		setup::state(ids.workspace),
+		&["runner", "deployments", "--runner", RUNNER_NAME],
+	)
+	.await
+	.expect("listing the runner's deployments failed");
+
+	assert_eq!(
+		setup::pages_read(server, &format!("/workspace/{}/deployment", ids.workspace)).await,
+		["0", "1", "2"]
+	);
+	assert_eq!(
+		output.json["deployments"].as_array().map(Vec::len),
+		Some(45)
+	);
 }

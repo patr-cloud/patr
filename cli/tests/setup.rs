@@ -1,12 +1,18 @@
 //! Shared harness for the CLI integration tests.
 
-use std::{io::Write, net::TcpListener};
+use std::{io::Write, net::TcpListener, ops::Range, path::PathBuf, process::Stdio, time::Duration};
 
 use cli::prelude::*;
 use models::{
 	ApiErrorResponseBody,
 	ApiSuccessResponseBody,
-	api::workspace::{GetWorkspaceInfoResponse, Workspace},
+	api::workspace::{
+		GetResourcesInfoRequest,
+		GetResourcesInfoResponse,
+		GetWorkspaceInfoResponse,
+		ResourceInfo,
+		Workspace,
+	},
 	utils::BearerToken,
 };
 use serde::Serialize;
@@ -17,7 +23,7 @@ use wiremock::{
 	MockServer,
 	Request,
 	ResponseTemplate,
-	matchers::{method, path_regex},
+	matchers::{method, path, path_regex},
 };
 
 /// The name of every workspace the stub API is asked about, unless a test
@@ -29,6 +35,10 @@ pub const WORKSPACE_NAME: &str = "test-workspace";
 /// `constants::API_BASE_URL` is a compile-time constant, so the port is fixed
 /// and there can only ever be one server for the whole test binary. Tests must
 /// therefore run single-threaded and [`reset`] between cases.
+///
+/// What listens on that port is [`crate::stream`], which answers a stream
+/// itself and hands every other request to the wiremock server this returns,
+/// on a port of its own.
 pub async fn server() -> &'static MockServer {
 	static SERVER: OnceCell<MockServer> = OnceCell::const_new();
 
@@ -51,19 +61,26 @@ pub async fn server() -> &'static MockServer {
 
 			let listener = TcpListener::bind(address)
 				.unwrap_or_else(|err| panic!("failed to bind the stub API on `{address}`: {err}"));
+			let server = MockServer::start().await;
 
-			MockServer::builder().listener(listener).start().await
+			crate::stream::serve(listener, *server.address());
+
+			server
 		})
 		.await
 }
 
-/// Drop every mock and recorded request from the previous test, and mount
-/// what every command that works on a workspace reads first: the workspace
-/// itself, whose name it shows. It is mounted with the lowest priority, so a
-/// test that mounts `GET /workspace/{id}` itself gets its own.
+/// Drop every mock and recorded request from the previous test, and the
+/// state it saved, and mount what every command that works on a workspace
+/// reads first: the workspace itself, whose name it shows. It is mounted with
+/// the lowest priority, so a test that mounts `GET /workspace/{id}` itself
+/// gets its own.
 pub async fn reset() -> &'static MockServer {
 	let server = server().await;
 	server.reset().await;
+	crate::stream::reset();
+
+	let _ = std::fs::remove_file(state_path());
 
 	Mock::given(method("GET"))
 		.and(path_regex("^/workspace/[0-9a-f]{32}$"))
@@ -90,6 +107,34 @@ pub async fn reset() -> &'static MockServer {
 		.await;
 
 	server
+}
+
+/// Where a command that saves its state writes it.
+///
+/// Without `CONFIG_PATH` that is the repo's `config/cli.json` in a debug
+/// build, which holds the login of whoever runs the suite, so the recipe
+/// points it at a temp file.
+fn state_path() -> PathBuf {
+	std::env::var("CONFIG_PATH")
+		.map(PathBuf::from)
+		.unwrap_or_else(|_| {
+			panic!(
+				"the tests were run without CONFIG_PATH, so a command that saves its state would \
+				 write the repo's `config/cli.json`. Run them via `just cli::test`."
+			)
+		})
+}
+
+/// The state a command saved since the last [`reset`], if any did.
+pub fn saved_state() -> Option<AppState> {
+	let contents = std::fs::read(state_path()).ok()?;
+
+	Some(serde_json::from_slice(&contents).expect("the saved state isn't a valid one"))
+}
+
+/// The ID that is `number`, for a fixture that needs one of many.
+pub fn uuid(number: usize) -> Uuid {
+	Uuid::parse_str(&format!("{number:032x}")).expect("32 hex digits are an ID")
 }
 
 /// A logged-in state pointing at `workspace_id`.
@@ -132,6 +177,84 @@ pub fn error(error: ErrorType) -> ResponseTemplate {
 	)
 }
 
+/// Mount `GET <route>` as a list of `total` items that is served a page at a
+/// time, as the API serves one: `body` builds the response from the positions
+/// of the items on the page that was asked for, which is none of them past
+/// the last page.
+pub async fn mount_pages<B>(
+	server: &MockServer,
+	route: &str,
+	total: usize,
+	body: impl Fn(Range<usize>) -> B + Send + Sync + 'static,
+) where
+	B: Serialize,
+{
+	Mock::given(method("GET"))
+		.and(path(route))
+		.respond_with(move |request: &Request| {
+			let param = |name: &str, default: usize| {
+				request
+					.url
+					.query_pairs()
+					.find(|(key, _)| key == name)
+					.map_or(default, |(_, value)| {
+						value.parse::<usize>().expect("a number in the query")
+					})
+			};
+
+			let count = param("count", 20);
+			let start = (param("page", 0) * count).min(total);
+
+			success_list(body(start..(start + count).min(total)), total)
+		})
+		.mount(server)
+		.await;
+}
+
+/// Mount `POST /workspace/{id}/resources-info`, which is where the names of
+/// resources come from: each one that is asked about gets what `info` knows
+/// of it, and one it knows nothing of is left out, as the API leaves out one
+/// that is gone or that the caller can't view.
+pub async fn mount_resources_info(
+	server: &MockServer,
+	workspace_id: Uuid,
+	info: impl Fn(Uuid) -> Option<ResourceInfo> + Send + Sync + 'static,
+) {
+	Mock::given(method("POST"))
+		.and(path(format!("/workspace/{workspace_id}/resources-info")))
+		.respond_with(move |request: &Request| {
+			let GetResourcesInfoRequest { resource_ids } = request
+				.body_json()
+				.expect("the request names the resources it asks about");
+
+			success(GetResourcesInfoResponse {
+				resources: resource_ids
+					.into_iter()
+					.map(|id| info(id).map(|info| WithId::new(id, info)))
+					.collect(),
+			})
+		})
+		.mount(server)
+		.await;
+}
+
+/// The pages of `GET <route>` that were asked for, in order.
+pub async fn pages_read(server: &MockServer, route: &str) -> Vec<String> {
+	requests(server)
+		.await
+		.iter()
+		.filter(|request| request.method.as_str() == "GET" && request.url.path() == route)
+		.map(|request| {
+			request
+				.url
+				.query_pairs()
+				.find(|(key, _)| key == "page")
+				.map(|(_, page)| page.into_owned())
+				.expect("a list was read without saying which page")
+		})
+		.collect()
+}
+
 /// Write an IaaC config file to a temp file and hand back the handle.
 ///
 /// The handle must stay alive for as long as the path is used — dropping it
@@ -155,19 +278,120 @@ pub async fn run(state: AppState, argv: &[&str]) -> Result<Output<serde_json::Va
 	cli::commands::execute(command, args, state).await
 }
 
-/// Run `patr apply` against the given config file contents.
-pub async fn apply(state: AppState, contents: &str, extra_args: &[&str]) -> Result<(), AppError> {
-	use clap::Parser;
+/// Run `patr <argv>` where it can't ask for anything, wherever the suite is
+/// run from: under `-o json`, since a command only prompts when it prints
+/// text. The suite's own stdin is a terminal when it is run by hand, so
+/// without this a test of what a command refuses would stop at a prompt.
+pub async fn run_unattended(
+	state: AppState,
+	argv: &[&str],
+) -> Result<Output<serde_json::Value>, AppError> {
+	run(state, &[argv, &["-o", "json"]].concat()).await
+}
 
-	let file = config_file(contents);
-	let path = file.path().display().to_string();
+/// Run the `patr` binary with `argv`, with `state` as its saved login, a home
+/// directory of its own and no terminal, and hand back what it printed and
+/// how it ended. This is for what [`run`] can't show: what a stream prints,
+/// which is written as it arrives and not handed back.
+pub async fn run_binary(state: AppState, argv: &[&str]) -> std::process::Output {
+	let home = tempfile::tempdir().expect("failed to create a home directory");
+	let state_path = home.path().join("cli.json");
 
-	let mut argv = vec!["patr", "apply", "--file", path.as_str()];
-	argv.extend_from_slice(extra_args);
+	std::fs::write(
+		&state_path,
+		serde_json::to_string(&state).expect("failed to serialize the CLI state"),
+	)
+	.expect("failed to write the CLI state");
 
-	let AppArgs { args, command } = AppArgs::try_parse_from(argv).expect("failed to parse args");
+	tokio::time::timeout(
+		Duration::from_secs(30),
+		tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
+			.args(argv)
+			.env("HOME", home.path())
+			.env("CONFIG_PATH", &state_path)
+			.env_remove("XDG_DATA_HOME")
+			.env_remove("PATR_TOKEN")
+			.env_remove("PATR_WORKSPACE")
+			.env_remove("PATR_OUTPUT_TYPE")
+			.stdin(Stdio::null())
+			.kill_on_drop(true)
+			.output(),
+	)
+	.await
+	.expect("patr didn't end")
+	.expect("failed to run patr")
+}
 
-	cli::commands::execute(command, args, state)
+/// Every request the stub server saw, in order.
+pub async fn requests(server: &MockServer) -> Vec<Request> {
+	server
+		.received_requests()
 		.await
-		.map(|_| ())
+		.expect("the stub server isn't recording requests")
+}
+
+/// Every request the stub server saw past the read of the workspace, which is
+/// what every command that works on a workspace starts with, in order.
+pub async fn requests_past_workspace(server: &MockServer) -> Vec<Request> {
+	requests(server)
+		.await
+		.into_iter()
+		.filter(|request| {
+			let workspace_id = request.url.path().trim_start_matches("/workspace/");
+
+			!(request.method.as_str() == "GET" && workspace_id.parse::<Uuid>().is_ok())
+		})
+		.collect()
+}
+
+/// Every request the stub server saw past the read of the workspace, as its
+/// method and its path, in order.
+pub async fn routes(server: &MockServer) -> Vec<String> {
+	requests_past_workspace(server)
+		.await
+		.iter()
+		.map(|request| format!("{} {}", request.method, request.url.path()))
+		.collect()
+}
+
+/// The body of the single request matching `wanted_method` + `wanted_path`,
+/// deserialized. Panics if there isn't exactly one.
+pub async fn sole_body<T: serde::de::DeserializeOwned>(
+	server: &MockServer,
+	wanted_method: &str,
+	wanted_path: &str,
+) -> T {
+	let matching = requests(server)
+		.await
+		.into_iter()
+		.filter(|req| req.method.as_str() == wanted_method && req.url.path() == wanted_path)
+		.collect::<Vec<_>>();
+
+	assert_eq!(
+		matching.len(),
+		1,
+		"expected exactly one {wanted_method} {wanted_path}, got {}",
+		matching.len()
+	);
+
+	matching[0]
+		.body_json::<T>()
+		.expect("failed to deserialize the request body")
+}
+
+/// Assert the stub server saw no mutating request. Asking for the names of
+/// resources is a `POST`, but changes nothing.
+pub async fn assert_no_writes(server: &MockServer) {
+	let writes = requests(server)
+		.await
+		.into_iter()
+		.filter(|req| matches!(req.method.as_str(), "POST" | "PATCH" | "PUT" | "DELETE"))
+		.filter(|req| !req.url.path().ends_with("/resources-info"))
+		.map(|req| format!("{} {}", req.method, req.url.path()))
+		.collect::<Vec<_>>();
+
+	assert!(
+		writes.is_empty(),
+		"expected no mutating requests, got: {writes:?}"
+	);
 }

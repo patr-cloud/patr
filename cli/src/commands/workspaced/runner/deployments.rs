@@ -69,18 +69,28 @@ impl Command for ListRunnerDeployments {
 			(config.workspace_id, config.runner_id, config.api_token)
 		};
 
-		let deployments = make_request(
-			ApiRequest::<ListDeploymentRequest>::builder()
-				.path(ListDeploymentPath { workspace_id })
-				.headers(ListDeploymentRequestHeaders {
-					authorization: token.clone(),
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
+		let deployments = every_page(async |page| {
+			let response = make_request(
+				ApiRequest::<ListDeploymentRequest>::builder()
+					.path(ListDeploymentPath { workspace_id })
+					.headers(ListDeploymentRequestHeaders {
+						authorization: token.clone(),
+						user_agent: constants::USER_AGENT,
+					})
+					.query(ListResourceQuery {
+						page,
+						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+						search: Default::default(),
+						sort: Default::default(),
+						additional_query: (),
+					})
+					.build(),
+			)
+			.await?;
+
+			Ok((response.body.deployments, response.headers.total_count.0))
+		})
 		.await?
-		.body
-		.deployments
 		.into_iter()
 		.filter(|d| d.runner == runner_id)
 		.collect::<Vec<_>>();

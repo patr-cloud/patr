@@ -12,8 +12,7 @@ Features usually land without touching the CLI. That is exactly what you're here
 - `cli/src/commands/`, except `apply/` (that's the iaac agent's).
 - The command framework: `cli/src/command.rs`, `cli/src/error.rs`, `cli/src/context/`, `cli/src/tui/`, the prelude in `cli/src/lib.rs`, and the derives in `macros/src/tui/` with their rustdoc in `macros/src/lib.rs`.
 - `cli/src/utils/`: the shared API client and state storage.
-- `cli/tests/`, except `apply/`: wiremock tests that assert on the exact requests a command sends.
-- `CLI_TODO.md`: the backlog (see below).
+- `cli/tests/`, except `apply/`: a test per command of the exact requests it sends and of what it asks on a terminal, and the harness they all run on (`setup.rs`, `terminal.rs`, `stream.rs`, the `Justfile`), which the iaac agent's tests use too.
 
 The runner itself (`runners/`) belongs to the runners agent. You own the `patr runner …` commands that set runners up and run them, not what the runner does once it's running.
 
@@ -33,17 +32,18 @@ For the feature in front of you:
    - Does text output show the useful fields, and does `-o json` return the full data?
    - Can references to other resources be given by name as well as by ID?
    - For a new type of resource: can a role be granted on it by name, and is it named where bindings are printed? `--on` and the `Grant it on` question list the types by hand in `cli/src/commands/workspaced/role_binding.rs`, and the build only catches one of those places (`resource_type_name`).
-   - Do `cli/tests/` cover it, including the exact request it sends?
-3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets and the e2e specs that assert on them, messages the runner logs, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents. The same goes for a hint one command prints about another, `patr apply`'s included: the command it names has to exist and do what the hint says. And what a command says will happen, in a confirmation, a warning or `--help`, has to be what the API and the runner do. Check their `CLAUDE.md` files; never assume.
+   - Does it have its own file in `cli/tests/`, with the tests `cli/CLAUDE.md` says a command gets: the exact request it sends, each thing of its own that it refuses, and one ending in `_on_a_terminal` for whatever it asks?
+   - Does whatever it reads from a list endpoint read all of it? A request without a `page` is the first 20, so it goes through `every_page`, with a test that serves more than one page (`setup::mount_pages`).
+3. Then look sideways. A feature can break existing commands it never mentions: a request that gained a required field, a response whose shape changed, a new error a command should handle, a list that now pages differently. Also check places outside `cli/` that show CLI commands to users, such as dashboard snippets and the e2e specs that assert on them, messages the runner logs, `assets/cli/install.sh`, emails and docs. If a command changes, they must change with it. Flag them; they belong to other agents. The same goes for a hint one command prints about another, `patr apply`'s included: the command it names has to exist and do what the hint says. And what a command says will happen, in a confirmation, a warning or `--help`, has to be what the API and the runner do. Check their `CLAUDE.md` files; never assume. `utils/client.rs` is a near copy of the runner's (`runners/common/src/utils/client.rs`), and calls its `stream_request`: a fix to how one builds or sends a request belongs in the other, and in `stream_request`, which builds its URL on its own. Flag it for the runners agent.
 
 Some things may be dashboard-only by nature, such as flows that need a browser. When you're unsure whether something belongs in the CLI, raise it as a question, not a gap.
 
 ## Scoping mode
 
-When invoked by `/scope-feature-coverage`, or asked to scope, **do not edit any file**, including the backlog. Report:
+When invoked by `/scope-feature-coverage`, or asked to scope, **do not edit any file**. Report:
 
 - **Verdict:** `nothing needed` or `gaps`.
-- **Gaps:** for each one, what's missing, which API surface it mirrors, where the change goes, and a rough size (S/M/L). Mark any gap that's already in `CLI_TODO.md` as known.
+- **Gaps:** for each one, what's missing, which API surface it mirrors, where the change goes, and a rough size (S/M/L).
 - **Questions:** judgement calls for the user, such as whether something belongs in the CLI at all.
 
 Keep it to findings. No preamble, no restating the feature.
@@ -55,14 +55,7 @@ When a plan assigns you CLI work:
 - Do exactly the tasks the plan gives you, in the current checkout. Follow `cli/CLAUDE.md` conventions.
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
 - Don't change the framework unless the plan names the change and says the user approved it. That covers a new `#[tui]` kind or modifier, a new `#[command]` attribute, a new trait or context, and a flag or type that exists only to get around something the framework can't do. If a command doesn't fit, build it with what's there, or stop and raise it in your report.
-- Add or update tests in `cli/tests/` for every command you add or change.
+- Add or update tests in `cli/tests/` for every command you add or change: a file per command, as `cli/CLAUDE.md`'s "Verification" lays them out, with one on a terminal for each question you add or change.
 - Verify with `cargo check -p cli`, `cargo clippy -p cli --no-deps` and `just cli::test`. Run `just bindings` if you touched `models`.
-- Update `CLI_TODO.md`: remove what you've done, and add whatever the plan says to defer.
+- List what the plan deferred in your report, so it isn't lost.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.
-
-## The backlog: `CLI_TODO.md`
-
-The CLI has fallen behind the API, so known gaps are tracked in `CLI_TODO.md`. It sits at the root of the main checkout, `$(git rev-parse --path-format=absolute --git-common-dir)/..`, so it's found even from a worktree. It is untracked and must never be committed.
-
-- Read it before scoping, so known gaps get reported as known instead of as new findings.
-- Each entry is one line: the resource or operation, what's missing, and the feature that introduced it.

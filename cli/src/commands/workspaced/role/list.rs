@@ -14,10 +14,7 @@ impl Command for ListRoles {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
-		let mut roles = vec![];
-		let mut start = 0;
-
-		loop {
+		let roles = every_page(async |page| {
 			let response = make_request(
 				ApiRequest::<ListAllRolesRequest>::builder()
 					.path(ListAllRolesPath {
@@ -28,7 +25,7 @@ impl Command for ListRoles {
 						user_agent: constants::USER_AGENT,
 					})
 					.query(ListResourceQuery {
-						page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
 						sort: Default::default(),
@@ -38,13 +35,9 @@ impl Command for ListRoles {
 			)
 			.await?;
 
-			start += response.body.roles.len();
-			roles.extend(response.body.roles);
-
-			if start >= response.headers.total_count.0 {
-				break;
-			}
-		}
+			Ok((response.body.roles, response.headers.total_count.0))
+		})
+		.await?;
 
 		let formatted_rows = roles
 			.iter()

@@ -76,6 +76,7 @@ where
 		let response = time::timeout(
 			constants::WEBSOCKET_CONNECT_TIMEOUT,
 			client::stream_request(
+				models::utils::constants::API_BASE_URL,
 				ApiRequest::<StreamRunnerDataForWorkspaceRequest>::builder()
 					.path(StreamRunnerDataForWorkspacePath {
 						workspace_id,

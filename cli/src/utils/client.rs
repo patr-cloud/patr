@@ -42,18 +42,16 @@ where
 				message: err,
 			},
 		})?;
-	let query = serde_qs::to_string(&query)?;
+	let query = match serde_qs::to_string(&query)?.as_str() {
+		// A query with no fields is serialized as `=`
+		"" | "=" => String::new(),
+		query => format!("?{query}"),
+	};
 	let builder = REQUEST_CLIENT
 		.get_or_init(initialize_client)
 		.request(
 			E::METHOD,
-			format!(
-				"{}{}{}{}",
-				super::constants::API_BASE_URL,
-				path,
-				if query.is_empty() { "" } else { "?" },
-				query
-			),
+			format!("{}{}{}", super::constants::API_BASE_URL, path, query),
 		)
 		.headers({
 			let mut headers = headers.to_header_map();
@@ -148,18 +146,20 @@ where
 {
 	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-	Ok(common::utils::client::stream_request(request)
-		.await?
-		.map(|message| {
-			message.map_err(|error| ApiErrorResponse {
-				status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
-				body: ApiErrorResponseBody {
-					success: False,
-					error,
-					message: "the connection to the stream was lost".to_string(),
-				},
-			})
-		}))
+	Ok(
+		common::utils::client::stream_request(super::constants::API_BASE_URL, request)
+			.await?
+			.map(|message| {
+				message.map_err(|error| ApiErrorResponse {
+					status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+					body: ApiErrorResponseBody {
+						success: False,
+						error,
+						message: "the connection to the stream was lost".to_string(),
+					},
+				})
+			}),
+	)
 }
 
 /// Initialize a reqwest client that can be used across the application to make

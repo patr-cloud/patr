@@ -18,5 +18,10 @@ test *args:
 
     export SQLX_OFFLINE=true
 
+    # A command that saves its state (`login`, `logout`, `workspace switch`)
+    # writes it here. Without this, a debug build writes the repo's
+    # `config/cli.json`, which holds the developer's own login.
+    export CONFIG_PATH="$(mktemp -d)/cli.json"
+
     cargo test -p cli --lib "$@"
     cargo test -p cli --test integration-tests "$@" -- --test-threads=1

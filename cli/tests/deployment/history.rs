@@ -8,10 +8,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{
-	apply::{assert_no_writes, requests},
-	setup,
-};
+use crate::setup;
 
 /// The image [`DEPLOYMENT_NAME`] runs now.
 const LIVE: &str = "sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -63,7 +60,7 @@ async fn mount_history(server: &MockServer, ids: &Ids) {
 
 /// The requests that changed something, as `METHOD path`.
 async fn writes(server: &MockServer) -> Vec<String> {
-	requests(server)
+	setup::requests(server)
 		.await
 		.iter()
 		.filter(|req| req.method.as_str() != "GET")
@@ -97,7 +94,7 @@ async fn list_marks_the_image_that_is_live() {
 	assert!(!output.text.contains("sha256:"));
 	assert_eq!(output.json["deploys"][0]["imageDigest"], LIVE);
 	assert_eq!(output.json["deploys"][1]["imageDigest"], PREVIOUS);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -184,7 +181,7 @@ async fn revert_refuses_a_digest_it_cant_tell_apart() {
 		matches!(&output, Err(AppError::NotFound { name, .. }) if name == "fffffff"),
 		"an unknown digest wasn't refused: {output:?}"
 	);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]

@@ -2,11 +2,14 @@
 
 pub mod config_mount;
 pub mod create;
+pub mod delete;
 pub mod history;
+pub mod info;
 pub mod list;
 pub mod logs;
 pub mod start;
 pub mod stop;
+pub mod update;
 pub mod wait;
 
 use cli::prelude::*;
@@ -131,7 +134,7 @@ async fn mount_status(
 
 /// How many times the deployment was read.
 async fn status_reads(server: &MockServer, ids: &Ids) -> usize {
-	crate::apply::requests(server)
+	setup::requests(server)
 		.await
 		.iter()
 		.filter(|req| {

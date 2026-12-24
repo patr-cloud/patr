@@ -10,7 +10,6 @@ use wiremock::{
 	matchers::{method, path},
 };
 
-use super::*;
 use crate::setup;
 
 const CONFIG: &str = r#"
@@ -73,11 +72,11 @@ async fn create_when_none_matches() {
 		.mount(server)
 		.await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	super::apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<AddDomainToWorkspaceRequest>(
+	let body = setup::sole_body::<AddDomainToWorkspaceRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/domain", ids.workspace),
@@ -95,11 +94,11 @@ async fn existing_domain_is_a_no_op() {
 
 	mount_domain_list(server, &ids, vec![existing_domain(&ids)]).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	super::apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A dry run writes nothing.
@@ -110,9 +109,9 @@ async fn dry_run_does_not_write() {
 
 	mount_domain_list(server, &ids, vec![]).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
+	super::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
 		.await
 		.expect("dry run failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }

@@ -13,11 +13,27 @@ use time::OffsetDateTime;
 use wiremock::{
 	Mock,
 	MockServer,
-	Request,
 	matchers::{method, path},
 };
 
 use crate::setup;
+
+/// Run `patr apply` against the given config file contents.
+pub async fn apply(state: AppState, contents: &str, extra_args: &[&str]) -> Result<(), AppError> {
+	use clap::Parser;
+
+	let file = setup::config_file(contents);
+	let path = file.path().display().to_string();
+
+	let mut argv = vec!["patr", "apply", "--file", path.as_str()];
+	argv.extend_from_slice(extra_args);
+
+	let AppArgs { args, command } = AppArgs::try_parse_from(argv).expect("failed to parse args");
+
+	cli::commands::execute(command, args, state)
+		.await
+		.map(|_| ())
+}
 
 /// A runner the config files in these tests refer to by name.
 pub const RUNNER_NAME: &str = "test-runner";
@@ -227,66 +243,4 @@ pub fn running_details_with_volume() -> DeploymentRunningDetails {
 			.into_iter()
 			.collect(),
 	}
-}
-
-/// Every request the stub server saw, in order.
-pub async fn requests(server: &MockServer) -> Vec<Request> {
-	server
-		.received_requests()
-		.await
-		.expect("the stub server isn't recording requests")
-}
-
-/// Every request the stub server saw past the read of the workspace, which is
-/// what every command that works on a workspace starts with, in order.
-pub async fn requests_past_workspace(server: &MockServer) -> Vec<Request> {
-	requests(server)
-		.await
-		.into_iter()
-		.filter(|request| {
-			let workspace_id = request.url.path().trim_start_matches("/workspace/");
-
-			!(request.method.as_str() == "GET" && workspace_id.parse::<Uuid>().is_ok())
-		})
-		.collect()
-}
-
-/// The body of the single request matching `wanted_method` + `wanted_path`,
-/// deserialized. Panics if there isn't exactly one.
-pub async fn sole_body<T: serde::de::DeserializeOwned>(
-	server: &MockServer,
-	wanted_method: &str,
-	wanted_path: &str,
-) -> T {
-	let matching = requests(server)
-		.await
-		.into_iter()
-		.filter(|req| req.method.as_str() == wanted_method && req.url.path() == wanted_path)
-		.collect::<Vec<_>>();
-
-	assert_eq!(
-		matching.len(),
-		1,
-		"expected exactly one {wanted_method} {wanted_path}, got {}",
-		matching.len()
-	);
-
-	matching[0]
-		.body_json::<T>()
-		.expect("failed to deserialize the request body")
-}
-
-/// Assert the stub server saw no mutating request.
-pub async fn assert_no_writes(server: &MockServer) {
-	let writes = requests(server)
-		.await
-		.into_iter()
-		.filter(|req| matches!(req.method.as_str(), "POST" | "PATCH" | "PUT" | "DELETE"))
-		.map(|req| format!("{} {}", req.method, req.url.path()))
-		.collect::<Vec<_>>();
-
-	assert!(
-		writes.is_empty(),
-		"expected no mutating requests, got: {writes:?}"
-	);
 }

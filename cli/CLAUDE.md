@@ -6,7 +6,7 @@ The `patr` CLI — talks to the Patr API and manages on-host runners (systemd-in
 
 - `commands/` — one module per command. Top-level commands (`login`, `logout`, `apply`, `upgrade`, `uninstall`, …) sit directly under it; workspace-scoped ones under `commands/workspaced/{workspace,deployment,container_registry,runner,secret,domain,managed_url,role,permission,member,service_account}/`.
 - `command.rs` — the `Command` trait, `CommandResult` and the three things a command can hand back (`Output<J>`, `Stream<T>` and `Bytes<J>`), `NoJson` and `OutputType`. `context/` — `LocalContext`, `AuthContext`, `WorkspaceContext`. `tui/` — a command's inputs and how the missing ones are asked for (`form.rs`), one prompt per input kind, `Group`, `TuiStruct`, `Searchable` and the patch types (`patch.rs`). The derives are in `macros/src/tui/`: `command.rs`, `tui_group.rs` and `tui_struct.rs`, with what they share (`Tui`, `Kind`, `Input`, and `Spec`, which is what a field's code is generated from) in `mod.rs`. `attribute.rs` parses `#[tui(…)]`, and the code of each kind is generated in `scalar.rs`, `collection.rs` (`map` and `list`) and `nested.rs` (`group` and `struct`), patches included.
-- `utils/` — anything reused across ≥2 commands, re-exported through the `prelude` in `lib.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point, and `make_stream_request` for stream endpoints), `sanitise` and `format_log_line` (see "Output"), `resources_info` (one `GetResourcesInfo` for the names and types of any resources), and what the commands that wait share (`WAIT_POLL_INTERVAL`, `at_least_one_second`, `check_timeout`, `wait_for`; see "Deployment lifecycle"). Single-use helpers stay co-located with their command.
+- `utils/` — anything reused across ≥2 commands, re-exported through the `prelude` in `lib.rs`. `storage.rs` (`AppState` + disk IO), `client.rs` (`make_request` — the single HTTP entry point, and `make_stream_request` for stream endpoints), `sanitise` and `format_log_line` (see "Output"), `resources_info` (one `GetResourcesInfo` for the names and types of any resources), `every_page` (reads a whole list, a page at a time; anything that lists goes through it, since a request without a `page` is the first 20), and what the commands that wait share (`WAIT_POLL_INTERVAL`, `at_least_one_second`, `check_timeout`, `wait_for`; see "Deployment lifecycle"). Single-use helpers stay co-located with their command.
 
 ## Command anatomy
 
@@ -69,7 +69,7 @@ Modifiers: `positional`, `short = 'x'`, `alias = "…"` (repeatable), `env = "�
 - **The positional is the thing the command is about, whether it exists yet or not** (`registry create X`, `deployment delete X`). It is one value. Everything that describes or configures it is a flag. The exception is `rename`, which takes the target and then its new name (`workspace rename old new`). A resource gets a `rename` only when its name is the one thing that can change; anything with more gets an `update` with `--name` (`secret update X --name Y`).
 - **A scope is a flag**, never a second positional: `registry image delete -r repo <digest>`.
 - **Env vars are always declared explicitly, with their full name** (`env = "PATR_DEPLOYMENT_IMAGE"`), and never on a positional. Nothing derives one from the field name.
-- **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`).
+- **Aliases are kept and added liberally**, on flags (`alias = "repo"`) and on subcommands (`alias = "ls"`, `alias = "rm"`). Except one that reads as another command: `uninstall` lost `delete`, a slip away from deleting something else.
 
 ### Groups — `#[tui(group)]` and `#[derive(TuiGroup)]`
 
@@ -132,7 +132,7 @@ A command that has more to ask than its missing required inputs asks for itself,
 - **When.** A create asks when a required input is missing. An update asks when none of the flags that change something was given, after its target is picked. With those given, nothing is asked, as on any other command, and without a terminal the errors are the usual ones.
 - **What.** Short labels (`Name`, `Role`, `Permissions`), in the order a person would give them. A flag that was given skips its question. An update shows the current value to edit, and sets only what was changed.
 - **Leaving.** Esc on a question is `Aborted`, and so is leaving a required one empty. An update that changes nothing is `InvalidInput` (`nothing was changed`).
-- **Prompts.** The kinds' own (`crate::tui::text`, `search`, `secret`, `file`), or `inquire` directly where a question needs a help line, a validator or its own choices. A choice is an enum with a `Display`, matched on, never an index into a list of strings.
+- **Prompts.** The kinds' own (`crate::tui::text`, `search`, `secret`, `file`), or `inquire` directly where a question needs a help line, a validator or its own choices. A choice is an enum with a `Display`, matched on, and a row of a list that was loaded is a struct with one that holds what it stands for (`RunnerChoice`, `WorkspaceChoice`); never an index into a list of strings, or a label compared as a string. The framework's own prompts and `runner setup`'s hold to this too.
 
 What each asks:
 
@@ -159,7 +159,7 @@ What each asks:
 So every command works entirely from flags. A prompt a command writes itself must hold to the same rule: check `ctx.interactable()`, and propagate the `inquire` error with `?` (it becomes `AppError::Aborted` when the prompt was cancelled, and `AppError::Prompt` when it couldn't be shown).
 
 - **Confirmations:** a `Confirmation` field (`#[tui(flag, short = 'y')] pub yes: Confirmation`) with `ctx.confirm("…?", &yes)?`. Given → goes ahead. Not interactable → `ConfirmationRequired` naming the flag. Declined → `Aborted`. Every destructive command has one. On something in a workspace, its question names what is deleted and the workspace it is in, by `ctx.workspace_name`; a repository or an image is named by its path in the registry, which holds the workspace's ID.
-- **Optional yes/no:** `ctx.ask("…?", default)?` returns `default` when it can't prompt.
+- **Optional yes/no:** `ctx.ask("…?", default)?` returns `default` when it can't prompt. One whose answer has a flag is an `Option<bool>` (`--x`/`--no-x`), asked only when neither was given and the command can prompt: `ctx.interactable() && ctx.ask(…)?`, so without a terminal it is a no (`runner service install --start`, `workspace create --switch`). `workspace create` asks it after the workspace is created, since the question is about a workspace that exists: leaving it is `Aborted` with the workspace created, and `--switch` without a saved login is refused before anything is.
 
 ### `Searchable`
 
@@ -175,7 +175,7 @@ Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIN
 
 **Do not use `serde_json::json!`.** `json` is a typed value: a small local `#[derive(Serialize)]` struct, or an API response type — a named struct is the schema; `json!` drifts. Nothing to return → `ApiSuccessResponseBody::empty()`. A command with no JSON at all returns `Output<NoJson>`, and `-o json` on it is refused before it runs.
 
-**`Stream<T>`** is the output of a command whose items arrive over time (`deployment logs`, `runner logs`): `items`, a `BoxStream` of `Result<T, AppError>`, and `text`, a `fn(&T) -> String`. Each item is printed and flushed as it arrives, as its text on a line, or as one compact JSON object on a line (NDJSON) for both `-o json` and `-o pretty-json`, never an array. An error in the stream ends the command with it, after the items before it. A closed stdout (`| head`) ends it quietly. `run` returns an empty `Output` for one, so a test that wants the items calls `execute` and reads `items`, or `Stream::write` into a buffer.
+**`Stream<T>`** is the output of a command whose items arrive over time (`deployment logs`, `runner logs`): `items`, a `BoxStream` of `Result<T, AppError>`, and `text`, a `fn(&T) -> String`. Each item is printed and flushed as it arrives, as its text on a line, or as one compact JSON object on a line (NDJSON) for both `-o json` and `-o pretty-json`, never an array. An error in the stream ends the command with it, after the items before it. A closed stdout (`| head`) ends it quietly. `run` returns an empty `Output` for one, so a test that wants what it printed runs the binary and reads its stdout (see "Verification").
 
 **`Bytes<J>`** is the output of a command that prints something to be redirected to a file (`deployment config-mount`): `bytes` and `json`. As text, the bytes are written to stdout exactly as they are, with no newline after them, no trimming, no sanitising and no conversion, so what isn't UTF-8 is written too. A closed stdout ends it quietly. Under `-o json` and `-o pretty-json` it prints `json` as an `Output` does, and `Bytes<NoJson>` refuses them. `run` returns the bytes as text, with what isn't UTF-8 replaced, and the JSON. So there are three: `Output` for a result, `Stream` for items that arrive over time, and `Bytes` for contents that must come out untouched.
 
@@ -199,7 +199,7 @@ Anything named by name or ID implements `Searchable` (`tui/searchable.rs`): `KIN
 
 ## State
 
-`AppState` is persisted to `~/.local/share/patr/cli/config.json` (`utils::storage`), mode `0600` since it holds the token. Debug builds use the repo's `config/cli.json` instead, and `CONFIG_PATH` overrides both. Two fields: `target_channel: Channel` and `auth: AuthState` (an `#[serde(untagged)]` enum — `LoggedIn { token, current_workspace }` or `LoggedOut`). **The nested-enum shape is deliberate** — `current_workspace` can't exist without a `token`, so it's unrepresentable as two optional fields. To mutate: `load()` the full state, modify `state.auth`, `state.save()` — don't build a fresh `AppState` (you'd drop `target_channel`). When `load()` fails, `main` prints why and carries on with `Default`.
+`AppState` is persisted to `~/.local/share/patr/cli/config.json` (`utils::storage`), mode `0600` since it holds the token. Debug builds save to the repo's `config/cli.json` instead, and `CONFIG_PATH` overrides both. `load()` reads the OS-level file as well and lays that one over it key by key, so a key the override lacks still comes from the OS-level file; a test that runs the binary gives it a home directory of its own for that reason. Two fields: `target_channel: Channel` and `auth: AuthState` (an `#[serde(untagged)]` enum — `LoggedIn { token, current_workspace }` or `LoggedOut`). **The nested-enum shape is deliberate** — `current_workspace` can't exist without a `token`, so it's unrepresentable as two optional fields. To mutate: `load()` the full state, modify `state.auth`, `state.save()` — don't build a fresh `AppState` (you'd drop `target_channel`). When `load()` fails, `main` prints why and carries on with `Default`.
 
 ## Errors
 
@@ -207,7 +207,7 @@ Single `AppError` enum (`error.rs`), returned from every `execute`. API errors c
 
 ## API client
 
-`utils::client::make_request` is the **only** way to hit the API — pass a typed `ApiRequest<E>` where `E: ApiEndpoint` (from `models`). It handles path/query encoding, the typed headers and deserialization. Nothing is injected: the caller sets `authorization` (`ctx.actor.token().clone()`) and `user_agent` (`constants::USER_AGENT`) in the request's headers. The one exception is a stream endpoint (`declare_stream_endpoint!`), which is a WebSocket: `make_stream_request` takes the same typed `ApiRequest<E>` and hands back the server's messages as a stream. It wraps `common::utils::client::stream_request`, the runner's, so it goes to `models`' `API_BASE_URL` and the tests' stub API can't serve it, and it installs rustls' `aws-lc-rs` provider first, as the runner does, since both `ring` and `aws-lc-rs` are linked and a `wss://` connect panics without one. The reqwest client is a `OnceLock<Client>` — reuse it. `constants::{API_BASE_URL, FRONTEND_BASE_URL}` switch on `cfg!(debug_assertions)`.
+`utils::client::make_request` is the **only** way to hit the API — pass a typed `ApiRequest<E>` where `E: ApiEndpoint` (from `models`). It handles path/query encoding, the typed headers and deserialization. Nothing is injected: the caller sets `authorization` (`ctx.actor.token().clone()`) and `user_agent` (`constants::USER_AGENT`) in the request's headers. The one exception is a stream endpoint (`declare_stream_endpoint!`), which is a WebSocket: `make_stream_request` takes the same typed `ApiRequest<E>` and hands back the server's messages as a stream. It wraps `common::utils::client::stream_request`, the runner's, which takes the base URL to connect to: the CLI gives it its own `constants::API_BASE_URL`, so a stream goes where every other request does. It installs rustls' `aws-lc-rs` provider first, as the runner does, since both `ring` and `aws-lc-rs` are linked and a `wss://` connect panics without one. The reqwest client is a `OnceLock<Client>` — reuse it. `constants::{API_BASE_URL, FRONTEND_BASE_URL}` switch on `cfg!(debug_assertions)`.
 
 ## TTY / systemd / self-lifecycle
 
@@ -217,7 +217,7 @@ Single `AppError` enum (`error.rs`), returned from every `execute`. API errors c
 - `upgrade`/`uninstall` are gated off when built `--features package-managed` (Homebrew/distro builds) — the CLI refuses to touch its own install, no path-sniffing.
 - A flag that takes a secret may also read an env var, and `--help` never prints its value: the `secret` kind and the context's `--token` set `hide_env_values` (`--token`/`PATR_TOKEN`, `--runner-token`/`PATR_RUNNER_TOKEN`). Files holding a token are opened with `.mode(0o600)` and also `set_permissions(0o600)`, since `mode` only applies when the file is created. An error never quotes what a flag was given when that may hold a secret: a `map` entry that isn't written as `KEY=VALUE` is left out of it, and named by its place when there are several (`entry 2 of 3`), and an `--env-secret` that isn't found is named by its variable (`deployment::resolve_env_secret`).
 - `runner setup {new,reconnect}` writes `utils::runner_config_path()`, with the runner's SQLite beside it as `.db`. `new` needs a login. `reconnect` uses `--runner-token` if given (asked for when logged out); otherwise it regenerates the token (confirm, or `-y`). Reconnecting the runner already configured only swaps `apiToken`. Replacing another runner's config needs `-f` and a confirmation (or `-y`), because the new runner reconciles the old one's deployments, volumes included, off the host. Both ask every question before the call that creates or regenerates, so an aborted prompt changes nothing.
-- `runner current`, `runner deployments` (without `--runner`) and `reconnect --runner-token` call the API with the runner's own `patr_rn_…` token, which only reaches endpoints whose `client_type` lists `Runner`, within the runner's fixed permissions. A new call from them needs `Runner` added in `models`. `login` refuses a `patr_rn_` token before any request.
+- `runner current`, `runner deployments` (without `--runner`) and `reconnect --runner-token` call the API with the runner's own `patr_rn_…` token, which only reaches endpoints whose `client_type` lists `Runner`, within the runner's fixed permissions. A new call from them needs `Runner` added in `models`. `login` refuses a `patr_rn_` token before any request, and a service account's `patr_sa_` one, which only goes with `--token`.
 
 ## Library > shell
 
@@ -259,10 +259,44 @@ reverted. Concretely:
 API and asserts on the exact request bodies. `constants::API_BASE_URL` is a compile-time
 constant, so the recipe builds the tests with `PATR_TEST_API_BASE_URL` set — plain
 `cargo test -p cli` will point them at a real API and fail. One fixed port means one shared
-server, hence `--test-threads=1`. `setup::reset()` mounts `GET /workspace/{id}` for any ID at
+server, hence `--test-threads=1`, and one run of the suite on a machine at a time, another worktree's included. `setup::reset()` mounts `GET /workspace/{id}` for any ID at
 the lowest priority, since every command that works on a workspace reads it first; a test that
-mounts its own gets its own, and one that counts requests uses `apply::requests_past_workspace`.
+mounts its own gets its own, and one that counts requests uses `setup::requests_past_workspace`.
+The recipe sets `CONFIG_PATH` to a temp file, so a command that saves its state never writes the
+repo's `config/cli.json`, and `setup::reset()` panics without it.
 
-`sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both. Nothing tests `--follow`, since the stub API can't serve a stream (see "API client").
+- **Layout.** The tests mirror `commands/`: a directory per group and a file per command
+  (`tests/secret/update.rs`), with what the group shares in its `mod.rs` (its `Ids`, its fixtures
+  and its mounts). A command gets a test of the exact request it sends, one for each thing of
+  its own that it refuses, and, for a list, one that it reads every page. What every group needs
+  is in `setup.rs`.
+- **`setup.rs`.** `run` runs a command in the test's own process and hands back what it printed.
+  `run_unattended` does the same under `-o json`, which is how a test of what a command refuses
+  (`ConfirmationRequired`, `MissingInput`, `nothing to update`) keeps from stopping at a prompt
+  when the suite is run from a terminal. `saved_state` reads what a command saved. `sole_body`
+  is the body of the one request to a route, `routes` every request as `METHOD path`, and
+  `assert_no_writes` fails on any request that changes something. `mount_pages` serves a list a
+  page at a time and `pages_read` says which pages were asked for. `mount_resources_info`
+  answers `GetResourcesInfo` from a closure. `uuid(n)` is an ID for a fixture.
+- **On a terminal.** A command run in the test's process never prompts, so the questions are
+  tested by running the binary on a pseudo-terminal (`tests/terminal.rs`, over `expectrl`):
+  `Terminal::run(state, argv)`, then `sees("? Name")` to wait for a question, `answers("web")`
+  or `presses(Key::Down)`, and `ends()` for what was shown last. Always `sees` a question before
+  answering it, with text that only that question shows (`? Tag`, not `Tag`, when a list has a
+  `Tag: …` row): a key sent between two questions is lost. The terminal is 240 columns wide, so
+  a long question isn't wrapped, and has a home directory of its own. These tests end in
+  `_on_a_terminal`.
+- **Streams.** wiremock can't serve a websocket, so what listens on the stub API's port is
+  `tests/stream.rs`: it answers a request that opens one itself, and hands every other request
+  to wiremock, which is on a port of its own. `stream::script(messages, End::Closed)` says what
+  the next stream is sent and how it ends (`End::Lost` drops the connection), and
+  `stream::opened()` is the path, the query and the token each one was opened with. What a
+  stream prints is never handed back by `run`, so these run the binary with `setup::run_binary`
+  and read its stdout.
+- **Not tested.** What acts on the host and not on the API: `upgrade`, `uninstall`,
+  `runner run`, `runner service`, `registry login`, and `registry build` and `push` past the
+  point where they run `docker`.
 
-The tests build debug, so the release side of a `cfg!(debug_assertions)` branch (`AppState`'s config paths, `FRONTEND_BASE_URL`) never runs in them. Check it by hand.
+`sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both.
+
+The tests build debug, so the release side of a `cfg!(debug_assertions)` branch (`AppState`'s config paths, `API_BASE_URL`, `FRONTEND_BASE_URL`) never runs in them. Check it by hand. Never pass the recipe `--release`: a release build doesn't read `PATR_TEST_API_BASE_URL`, so the commands would call `api.patr.cloud`.

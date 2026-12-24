@@ -89,9 +89,9 @@ Each part of Patr has an agent in `.claude/agents/` that owns it: `api`, `access
   A plan that names an agent for a task is the go-ahead to hand that task over without asking again. Agents work in the current checkout and never commit. They run builds and tests in the foreground with a long `timeout` (build first, so each step fits), not in the background, where they've stalled waiting on commands that had already finished.
 - **Stages:**
   1. **Contract.** `api`, then `access-control`. Run `just bindings` at the end of the stage.
-  2. **Consumers, in parallel.** `runners`, `frontend`, `user-communication`, and `cli` then `iaac`. Those last two share a crate, so they run in that order.
+  2. **Consumers.** `runners` then `frontend`, since the tests of both need port 3000, and `cli` then `iaac`, since they share a crate. Those two pairs and `user-communication` run in parallel.
   3. **Cross-cutting.** `platform` (gating, config and deploy notes), then `security` (review only, unless the plan assigns a fix), then a full build and test, then `meta`.
 
   Agents with nothing to do in a feature drop out of their stage.
-- **Backlogs.** Areas that aren't fully built yet keep untracked backlogs at the repo root: `DOCS_TODO.md`, `IAAC_TODO.md` and `CLI_TODO.md`. Gaps a plan defers in those areas go there. Never commit them. Built areas have no backlog; their gaps go into the plan.
+- **Deferred gaps.** What a plan defers is written into the plan, under the agent that owns it.
 - **Migrations.** Every schema change goes through the `migrations` skill.

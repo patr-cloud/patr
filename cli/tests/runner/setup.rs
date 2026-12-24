@@ -1,6 +1,6 @@
 //! `patr runner setup`.
 
-use std::{iter, os::unix::fs::PermissionsExt, path::Path, process::Stdio};
+use std::{os::unix::fs::PermissionsExt, path::Path, process::Stdio};
 
 use cli::prelude::*;
 use common::prelude::{DatabaseConfig, RunnerSettings, RunningEnvironment};
@@ -14,29 +14,29 @@ use wiremock::{
 };
 
 use crate::{
-	apply::{assert_no_writes, requests, sole_body},
 	setup::{self, run},
+	terminal::{Key, Terminal},
 };
 
 /// The token a logged-in [`setup::state`] sends.
 const USER_TOKEN: &str = "patrv1.test-token";
 /// The token in a config written before the test runs.
-const OLD_TOKEN: &str = "patr_rn_old-token";
+pub const OLD_TOKEN: &str = "patr_rn_old-token";
 /// The token the stub API hands out, and the one tests pass on the command
 /// line.
 const NEW_TOKEN: &str = "patr_rn_new-token";
 
-struct Ids {
-	workspace: Uuid,
+pub struct Ids {
+	pub workspace: Uuid,
 	/// The runner being set up.
-	runner: Uuid,
+	pub runner: Uuid,
 	/// The runner a config already on the machine belongs to, when it isn't
 	/// [`Ids::runner`].
 	other_runner: Uuid,
 }
 
 impl Ids {
-	fn new() -> Self {
+	pub fn new() -> Self {
 		Self {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000021").unwrap(),
@@ -65,7 +65,7 @@ async fn mount_workspace(server: &MockServer, ids: &Ids) {
 
 /// Mount `GET /workspace/{id}/runner/{runner_id}` for a runner called `name`,
 /// answering only requests that carry `token`.
-async fn mount_runner_info(
+pub async fn mount_runner_info(
 	server: &MockServer,
 	ids: &Ids,
 	runner_id: Uuid,
@@ -95,7 +95,7 @@ async fn mount_runner_info(
 
 /// Write a config for `runner_id` holding [`OLD_TOKEN`], with an HTTP ingress
 /// port setup wouldn't default to, so a rewrite that loses it is visible.
-fn write_config(config_path: &Path, ids: &Ids, runner_id: Uuid) {
+pub fn write_config(config_path: &Path, ids: &Ids, runner_id: Uuid) {
 	let config = RunnerSettings {
 		workspace_id: ids.workspace,
 		runner_id,
@@ -218,7 +218,7 @@ async fn reconnect_rejects_a_user_token() {
 	.await;
 
 	assert!(result.is_err(), "a `patr_at_` token was accepted");
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -248,7 +248,7 @@ async fn reconnect_rejects_a_service_account_token() {
 	.await;
 
 	assert!(result.is_err(), "a `patr_sa_` token was accepted");
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -288,7 +288,7 @@ async fn reconnect_refuses_another_runners_config() {
 		),
 		"another runner's config wasn't refused, or the refusal doesn't name it: {result:?}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
 }
 
@@ -330,7 +330,7 @@ async fn reconnect_names_the_runner_this_machine_runs() {
 		"the refusal doesn't name the runner this machine runs: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -444,7 +444,7 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 		String::from_utf8_lossy(&output.stderr)
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -480,7 +480,7 @@ async fn new_needs_a_login() {
 	.await;
 
 	assert!(matches!(result, Err(AppError::NotLoggedIn)));
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -522,7 +522,7 @@ async fn new_names_the_runner_this_machine_runs() {
 		"the refusal doesn't name the runner this machine runs: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -588,7 +588,7 @@ async fn new_force_needs_yes_without_a_tty() {
 		"setup failed for another reason: {stderr}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -634,7 +634,7 @@ async fn new_refuses_an_unreadable_config() {
 		"an unreadable config wasn't refused: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -719,7 +719,7 @@ async fn new_takes_every_setting_from_its_flag() {
 	.expect("setup failed");
 
 	assert_eq!(
-		sole_body::<CreateRunnerRequest>(
+		setup::sole_body::<CreateRunnerRequest>(
 			server,
 			"POST",
 			&format!("/workspace/{}/runner", ids.workspace)
@@ -788,7 +788,7 @@ async fn new_refuses_a_setting_of_another_exposure() {
 		),
 		"--dns-name was taken with a private runner: {result:?}"
 	);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -893,7 +893,7 @@ async fn new_needs_the_exposure_without_a_tty() {
 		);
 	}
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -912,7 +912,7 @@ async fn setup_needs_new_or_reconnect_without_a_tty() {
 		stderr.contains("Missing a required input") && stderr.contains("new|reconnect"),
 		"setup failed for another reason: {stderr}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 }
 
 /// Without a TTY or a login, each thing `reconnect` would ask for is a
@@ -956,6 +956,51 @@ async fn reconnect_needs_its_inputs_without_a_tty() {
 		);
 	}
 
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
+}
+
+/// On a terminal, the runner to reconnect is picked from every runner of the
+/// workspace, and not only from the first page of them. Leaving the question
+/// that follows changes nothing.
+#[tokio::test]
+async fn reconnect_lists_every_runner_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let route = format!("/workspace/{}/runner", ids.workspace);
+	let last = setup::uuid(0x100 + 44);
+
+	setup::mount_pages(server, &route, 45, |page| ListRunnersForWorkspaceResponse {
+		runners: page
+			.map(|index| {
+				WithId::new(
+					setup::uuid(0x100 + index),
+					Runner {
+						name: format!("runner-{index}"),
+						connected: true,
+						last_seen: None,
+						version: "0.1.0".parse().expect("valid semver"),
+					},
+				)
+			})
+			.collect(),
+	})
+	.await;
+	mount_runner_info(server, &ids, last, "runner-44", USER_TOKEN).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(ids.workspace),
+		&["runner", "setup", "reconnect"],
+	);
+	let shown = terminal
+		.sees("Select the runner to reconnect")
+		.types("runner-44")
+		.presses(Key::Enter)
+		.sees("Regenerate the token of the runner `runner-44`")
+		.presses(Key::Escape)
+		.ends();
+
+	assert!(shown.contains("Aborted."), "{shown}");
+	assert_eq!(setup::pages_read(server, &route).await, ["0", "1", "2"]);
+	setup::assert_no_writes(server).await;
 }

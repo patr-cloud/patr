@@ -11,8 +11,7 @@ Features usually land without touching emails or docs. That is exactly what you'
 
 - `assets/emails/`: one directory per email under `templates/`, each holding `html.mjml` and `plain.txt`, built from the shared pieces in `components/`.
 - `api/src/worker/mailer/`: one module per email. A struct derives `EmailTemplate` (template path and subject), and an `EmailTemplateType` variant registers it. The MJML is compiled when the macro runs, so a broken template fails the build.
-- Docs. There is no docs site yet. Until there is, the docs a feature needs are tracked in `DOCS_TODO.md` (see below).
-- `DOCS_TODO.md`: the docs backlog.
+- Docs. There is no docs site yet. Until there is, the docs a feature needs go in your report, for the plan to carry.
 
 Code that queues an email lives where the event happens, usually in the API. That code belongs to whichever agent owns that part of the API. You own the email itself and say where it needs to be sent from.
 
@@ -59,11 +58,11 @@ Patr is a DevOps platform, and its emails read like one. People get them when so
 - **Plain text matches the HTML:** the same content in the same order. Use a spaced hyphen ( - ) where the existing emails do, not an em dash.
 ## Scoping mode
 
-When invoked by `/scope-feature-coverage`, or asked to scope, **do not edit any file**, including the backlog. Report:
+When invoked by `/scope-feature-coverage`, or asked to scope, **do not edit any file**. Report:
 
 - **Verdict:** `nothing needed` or `gaps`.
 - **Email gaps:** for each one, the event, who receives it, what it should say, and where it needs to be sent from. Include existing emails the feature makes wrong.
-- **Docs gaps:** the pages or sections the feature needs. Mark any that are already in `DOCS_TODO.md` as known.
+- **Docs gaps:** the pages or sections the feature needs.
 - **Questions:** judgement calls for the user, such as whether an event warrants an email at all.
 
 Keep it to findings. No preamble, no restating the feature.
@@ -76,12 +75,5 @@ When a plan assigns you emails or docs work:
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
 - For a new email, write `html.mjml` and `plain.txt` from the existing components, following "How Patr emails read" below. Add the struct and its `EmailTemplateType` variant, and send it from where the plan says.
 - Verify with `cargo check -p api`. Only the cloud flavour is verified for now.
-- Update `DOCS_TODO.md`: remove what's been written, and add whatever the plan says to defer.
+- List the docs the plan deferred in your report, so they aren't lost.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.
-
-## The docs backlog: `DOCS_TODO.md`
-
-Until docs exist, every docs gap is deferred into `DOCS_TODO.md`. That way, when the docs site is set up, the list of what to write is already there. The file sits at the root of the main checkout, `$(git rev-parse --path-format=absolute --git-common-dir)/..`, so it's found even from a worktree. It is untracked and must never be committed.
-
-- Read it before scoping, so known gaps get reported as known instead of as new findings.
-- Each entry is one line: the page or section, what it needs to cover, and the feature that introduced it.

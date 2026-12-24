@@ -14,10 +14,7 @@ impl Command for ListServiceAccounts {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
-		let mut service_accounts = vec![];
-		let mut start = 0;
-
-		loop {
+		let service_accounts = every_page(async |page| {
 			let response = make_request(
 				ApiRequest::<ListServiceAccountsRequest>::builder()
 					.path(ListServiceAccountsPath {
@@ -28,7 +25,7 @@ impl Command for ListServiceAccounts {
 						user_agent: constants::USER_AGENT,
 					})
 					.query(ListResourceQuery {
-						page: start / ListResourceQuery::DEFAULT_PAGE_SIZE,
+						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
 						sort: Default::default(),
@@ -38,13 +35,12 @@ impl Command for ListServiceAccounts {
 			)
 			.await?;
 
-			start += response.body.service_accounts.len();
-			service_accounts.extend(response.body.service_accounts);
-
-			if start >= response.headers.total_count.0 {
-				break;
-			}
-		}
+			Ok((
+				response.body.service_accounts,
+				response.headers.total_count.0,
+			))
+		})
+		.await?;
 
 		let formatted_rows = service_accounts
 			.iter()

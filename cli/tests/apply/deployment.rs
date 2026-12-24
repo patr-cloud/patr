@@ -89,11 +89,11 @@ async fn update_preserves_volumes_and_machine_type() {
 	let ids = Ids::new();
 	let server = mount_existing(&ids).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<UpdateDeploymentRequest>(
+	let body = setup::sole_body::<UpdateDeploymentRequest>(
 		server,
 		"PATCH",
 		&format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment),
@@ -117,11 +117,11 @@ async fn update_applies_declared_fields() {
 	let ids = Ids::new();
 	let server = mount_existing(&ids).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<UpdateDeploymentRequest>(
+	let body = setup::sole_body::<UpdateDeploymentRequest>(
 		server,
 		"PATCH",
 		&format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment),
@@ -157,15 +157,15 @@ async fn update_is_idempotent() {
 	let server = mount_existing(&ids).await;
 	let state = setup::state(ids.workspace);
 
-	setup::apply(state.clone(), CONFIG, &[])
+	apply(state.clone(), CONFIG, &[])
 		.await
 		.expect("first apply failed");
-	setup::apply(state, CONFIG, &[])
+	apply(state, CONFIG, &[])
 		.await
 		.expect("second apply failed");
 
 	let update_path = format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment);
-	let bodies = requests(server)
+	let bodies = setup::requests(server)
 		.await
 		.into_iter()
 		.filter(|req| req.method.as_str() == "PATCH" && req.url.path() == update_path)
@@ -207,7 +207,7 @@ async fn update_rejects_a_registry_change() {
 	.await;
 	mount_deployment_update(server, ids.workspace, ids.deployment).await;
 
-	let error = setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	let error = apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect_err("apply should have rejected the registry change");
 
@@ -217,7 +217,7 @@ async fn update_rejects_a_registry_change() {
 		"the error should name both registries, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A Patr-registry deployment is named in the error the way a user would write
@@ -252,7 +252,7 @@ async fn registry_change_error_spells_out_a_patr_repository() {
 	.await;
 	mount_repository_info(server, ids.workspace, repository_id, "my-app").await;
 
-	let error = setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	let error = apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect_err("apply should have rejected the registry change");
 
@@ -266,7 +266,7 @@ async fn registry_change_error_spells_out_a_patr_repository() {
 		"the repository UUID shouldn't leak into the message, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A Patr image is written `registry.patr.cloud/{workspace}/{repo}`, but a
@@ -299,11 +299,11 @@ async fn patr_image_resolves_the_repository_after_the_workspace() {
 		),
 	);
 
-	setup::apply(setup::state(ids.workspace), &config, &[])
+	apply(setup::state(ids.workspace), &config, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -339,7 +339,7 @@ async fn patr_image_from_another_workspace_is_rejected() {
 		&format!(r#"image: "registry.patr.cloud/{other_workspace}/my-app:1.27""#),
 	);
 
-	let error = setup::apply(setup::state(ids.workspace), &config, &[])
+	let error = apply(setup::state(ids.workspace), &config, &[])
 		.await
 		.expect_err("apply should have rejected another workspace's image");
 
@@ -350,7 +350,7 @@ async fn patr_image_from_another_workspace_is_rejected() {
 		"the error should name both workspaces, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// Repository names can contain slashes, so a leading segment that isn't a
@@ -379,11 +379,11 @@ async fn patr_image_keeps_a_slashed_repository_name() {
 		r#"image: "registry.patr.cloud/team/my-app:1.27""#,
 	);
 
-	setup::apply(setup::state(ids.workspace), &config, &[])
+	apply(setup::state(ids.workspace), &config, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -417,11 +417,11 @@ async fn create_when_no_deployment_matches() {
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &[])
+	apply(setup::state(ids.workspace), CONFIG, &[])
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -450,11 +450,11 @@ async fn dry_run_does_not_write() {
 	let ids = Ids::new();
 	let server = mount_existing(&ids).await;
 
-	setup::apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
+	apply(setup::state(ids.workspace), CONFIG, &["--dry-run"])
 		.await
 		.expect("dry run failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A dry run against a file naming a runner that doesn't exist still fails —
@@ -468,7 +468,7 @@ async fn dry_run_still_reports_unresolvable_references() {
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 
 	let config = CONFIG.replace("test-runner", "runner-that-does-not-exist");
-	let error = setup::apply(setup::state(ids.workspace), &config, &["--dry-run"])
+	let error = apply(setup::state(ids.workspace), &config, &["--dry-run"])
 		.await
 		.expect_err("dry run should have failed on the missing runner");
 

@@ -10,8 +10,9 @@ use wiremock::{
 
 use super::*;
 use crate::{
-	apply::{assert_no_writes, sole_body},
+	apply::mount_runner,
 	setup,
+	terminal::{Key, Terminal},
 };
 
 /// A secret an environment variable is set from.
@@ -92,7 +93,7 @@ async fn sends_everything_it_was_given() {
 	server.verify().await;
 
 	assert_eq!(
-		sole_body::<CreateDeploymentRequest>(server, "POST", &route)
+		setup::sole_body::<CreateDeploymentRequest>(server, "POST", &route)
 			.await
 			.running_details,
 		DeploymentRunningDetails {
@@ -155,7 +156,7 @@ async fn refuses_a_variable_that_is_set_twice() {
 		AppError::InvalidInput(message)
 			if message == "`TOKEN` is set by both --env and --env-secret"
 	));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -176,7 +177,7 @@ async fn refuses_a_probe_of_a_port_that_is_not_exposed() {
 		AppError::InvalidInput(message)
 			if message == "--startup-probe-port: 9000 isn't one of the ports given with --port"
 	));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -197,7 +198,7 @@ async fn names_the_line_of_an_env_file_that_cannot_be_read() {
 		env_file.path().display()
 	)));
 	assert!(!message.contains("not a variable"));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -252,5 +253,81 @@ async fn wait_needs_the_deployment_to_be_started() {
 		),
 		"--wait was taken with --no-deploy-on-create: {output:?}"
 	);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
+}
+
+/// On a terminal, a deployment is asked for a question at a time: its name,
+/// where its image is and the image itself, whose tag isn't asked for when
+/// the image names it, the runner, the ports until an empty answer, the
+/// variables on a list, and whether to start it.
+#[tokio::test]
+async fn asks_for_the_deployment_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let route = format!("/workspace/{}/deployment", ids.workspace);
+
+	Mock::given(method("POST"))
+		.and(path(route.clone()))
+		.respond_with(setup::success(CreateDeploymentResponse {
+			id: OnlyId::only_id(ids.deployment),
+		}))
+		.mount(server)
+		.await;
+	mount_runner(server, ids.workspace, ids.runner).await;
+
+	let mut terminal = Terminal::run(setup::state(ids.workspace), &["deployment", "create"]);
+	let shown = terminal
+		.sees("? Name")
+		.answers(DEPLOYMENT_NAME)
+		.sees("Where is the image?")
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.sees("? Image")
+		.answers("nginx:1.27")
+		.sees("? Runner")
+		.presses(Key::Enter)
+		.sees("HTTP port to expose (empty for none)")
+		.answers("8080")
+		.sees("Another HTTP port to expose")
+		.answers("")
+		.sees("+ Add one")
+		.presses(Key::Enter)
+		.sees("Variable name")
+		.answers("MODE")
+		.sees("Value of MODE")
+		.answers("prod")
+		.sees("MODE=prod")
+		.presses(Key::Down)
+		.presses(Key::Down)
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.sees("Start the deployment now?")
+		.answers("n")
+		.ends();
+
+	let body = setup::sole_body::<CreateDeploymentRequest>(server, "POST", &route).await;
+
+	assert_eq!(body.name, DEPLOYMENT_NAME);
+	assert_eq!(
+		body.registry,
+		DeploymentRegistry::ExternalRegistry {
+			registry: "docker.io".to_string(),
+			image_name: "nginx".to_string(),
+		}
+	);
+	assert_eq!(body.image_tag, "1.27");
+	assert_eq!(body.runner, ids.runner);
+	assert_eq!(
+		body.running_details.ports,
+		BTreeMap::from([(StringifiedU16::new(8080), ExposedPortType::Http)])
+	);
+	assert_eq!(
+		body.running_details.environment_variables,
+		BTreeMap::from([(
+			"MODE".to_string(),
+			EnvironmentVariableValue::String("prod".to_string()),
+		)])
+	);
+	assert!(!body.deploy_on_create);
+	assert!(!shown.contains("Monitor the deployment"), "{shown}");
 }

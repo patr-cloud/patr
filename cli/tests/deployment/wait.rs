@@ -204,11 +204,7 @@ async fn needs_a_deployment_and_a_status_to_wait_for() {
 		),
 		"the wait went ahead without a deployment: {output:?}"
 	);
-	assert!(
-		crate::apply::requests_past_workspace(server)
-			.await
-			.is_empty()
-	);
+	assert!(setup::requests_past_workspace(server).await.is_empty());
 
 	let (output, reads) = wait(
 		DeploymentStatus::Observed(ObservedDeploymentStatus::Running),

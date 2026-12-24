@@ -187,9 +187,5 @@ async fn does_nothing_when_the_saved_workspace_cant_be_read() {
 		),
 		"the stop went ahead in a workspace that couldn't be read: {output:?}"
 	);
-	assert!(
-		crate::apply::requests_past_workspace(server)
-			.await
-			.is_empty()
-	);
+	assert!(setup::requests_past_workspace(server).await.is_empty());
 }
