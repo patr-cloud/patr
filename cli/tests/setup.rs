@@ -118,6 +118,11 @@ pub fn saved_state() -> Option<AppState> {
 	Some(serde_json::from_slice(&contents).expect("the saved state isn't a valid one"))
 }
 
+/// The ID that is `number`, for a fixture that needs one of many.
+pub fn uuid(number: usize) -> Uuid {
+	Uuid::parse_str(&format!("{number:032x}")).expect("32 hex digits are an ID")
+}
+
 /// A logged-in state pointing at `workspace_id`.
 pub fn state(workspace_id: Uuid) -> AppState {
 	AppState {

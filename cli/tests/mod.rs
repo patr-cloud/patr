@@ -19,6 +19,8 @@ pub mod info;
 pub mod login;
 /// Tests for `patr logout`.
 pub mod logout;
+/// Tests for `patr registry`.
+pub mod registry;
 /// Tests for `patr runner`.
 pub mod runner;
 /// Tests for `patr uninstall`.
