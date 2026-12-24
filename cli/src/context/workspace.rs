@@ -1,4 +1,7 @@
-use std::ops::Deref;
+use std::{
+	fmt::{self, Display, Formatter},
+	ops::Deref,
+};
 
 use inquire::Select;
 use models::api::{user::*, workspace::*};
@@ -20,6 +23,15 @@ pub struct WorkspaceFlags {
 		env = "PATR_WORKSPACE"
 	)]
 	pub workspace: Option<String>,
+}
+
+/// A workspace on the list that the one to work on is picked from
+struct WorkspaceChoice(WithId<Workspace>);
+
+impl Display for WorkspaceChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.0.name)
+	}
 }
 
 /// The context of a command that works on a workspace
@@ -97,7 +109,7 @@ impl Context for WorkspaceContext {
 			});
 		}
 
-		let mut workspaces = make_request(
+		let workspaces = make_request(
 			ApiRequest::<ListUserWorkspacesRequest>::builder()
 				.headers(ListUserWorkspacesRequestHeaders {
 					authorization: auth.actor.token().clone(),
@@ -122,17 +134,12 @@ impl Context for WorkspaceContext {
 					return Err(AppError::NoWorkspace);
 				}
 
-				let index = Select::new(
+				Select::new(
 					"Select a workspace",
-					workspaces
-						.iter()
-						.map(|workspace| workspace.name.clone())
-						.collect(),
+					workspaces.into_iter().map(WorkspaceChoice).collect(),
 				)
-				.raw_prompt()?
-				.index;
-
-				workspaces.swap_remove(index)
+				.prompt()?
+				.0
 			}
 		};
 

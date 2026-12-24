@@ -1,4 +1,5 @@
 use std::{
+	fmt::{self, Display, Formatter},
 	fs::{OpenOptions, Permissions},
 	io::Write,
 	os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -24,6 +25,21 @@ use crate::{
 	prelude::*,
 	tui::Input,
 };
+
+/// A runner on the list that the one to reconnect is picked from
+struct RunnerChoice {
+	/// The runner's ID
+	id: Uuid,
+	/// What it is listed as: its name, which says when it is the one this
+	/// host is already set up to run
+	shown: String,
+}
+
+impl Display for RunnerChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.shown)
+	}
+}
 
 /// Set this host up to run an existing runner
 #[derive(Command)]
@@ -186,24 +202,26 @@ impl Command for ReconnectRunnerSetup {
 					));
 				}
 
-				let names = runners
-					.iter()
-					.map(|r| {
-						if Some(r.id) == configured_runner_id {
-							format!("{} (this machine)", r.name)
+				let choices = runners
+					.into_iter()
+					.map(|runner| RunnerChoice {
+						shown: if Some(runner.id) == configured_runner_id {
+							format!("{} (this machine)", runner.name)
 						} else {
-							r.name.clone()
-						}
+							runner.data.name
+						},
+						id: runner.id,
 					})
-					.collect::<Vec<String>>();
-				let starting_cursor = runners
+					.collect::<Vec<_>>();
+				let starting_cursor = choices
 					.iter()
-					.position(|r| Some(r.id) == configured_runner_id)
+					.position(|choice| Some(choice.id) == configured_runner_id)
 					.unwrap_or(0);
-				let selected = Select::new("Select the runner to reconnect:", names)
+
+				Select::new("Select the runner to reconnect:", choices)
 					.with_starting_cursor(starting_cursor)
-					.raw_prompt()?;
-				runners[selected.index].id
+					.prompt()?
+					.id
 			}
 			(None, None) => {
 				let runner = Text::new("Runner ID:").prompt()?;

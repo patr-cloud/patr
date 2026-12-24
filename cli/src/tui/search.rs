@@ -1,3 +1,5 @@
+use std::fmt::{self, Display, Formatter};
+
 use crossterm::{
 	cursor::MoveToPreviousLine,
 	terminal::{Clear, ClearType},
@@ -7,12 +9,33 @@ use inquire::{InquireError, Select, Text};
 use super::Input;
 use crate::prelude::*;
 
-/// The row of a picker that asks what to search for
-const SEARCH: &str = "🔍 Search...";
-/// The row of a picker that loads the next page
-const LOAD_MORE: &str = "Load more...";
-/// The row of a picker that goes back to the question it was opened from
-const BACK: &str = "Back";
+/// A row of a picker
+enum Row {
+	/// Asks what to search for
+	Search,
+	/// One that can be picked
+	Item {
+		/// Where it is among the ones loaded so far
+		place: usize,
+		/// What it is listed as
+		label: String,
+	},
+	/// Loads the next page
+	LoadMore,
+	/// Goes back to the question the picker was opened from
+	Back,
+}
+
+impl Display for Row {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Search => "🔍 Search...",
+			Self::Item { label, .. } => label,
+			Self::LoadMore => "Load more...",
+			Self::Back => "Back",
+		})
+	}
+}
 
 /// Finds what a name or ID given on the command line points at. An ID is
 /// taken as it is, and a name has to match exactly one in `scope`.
@@ -99,49 +122,63 @@ where
 			)));
 		}
 
-		let mut options = vec![SEARCH.to_string()];
-		options.extend(items.iter().map(|(_, item)| item.label()));
+		let mut rows = vec![Row::Search];
+		rows.extend(
+			items
+				.iter()
+				.enumerate()
+				.map(|(place, (_, item))| Row::Item {
+					place,
+					label: item.label(),
+				}),
+		);
 		if more {
-			options.push(LOAD_MORE.to_string());
+			rows.push(Row::LoadMore);
 		}
 		if back {
-			options.push(BACK.to_string());
+			rows.push(Row::Back);
 		}
 
 		let no_match = format!("No {} matches `{query}`", T::KIND);
-		let mut select = Select::new(description, options)
+		let mut select = Select::new(description, rows)
 			.without_filtering()
 			.with_starting_cursor((cursor + 1).min(items.len()));
 		if items.is_empty() {
 			select = select.with_help_message(&no_match);
 		}
 
-		let index = match select.raw_prompt() {
+		let picked = match select.prompt() {
 			Err(InquireError::OperationCanceled) if back => return Ok(false),
-			choice => choice?.index,
+			picked => picked?,
 		};
 
-		if (1..=items.len()).contains(&index) {
-			let (id, item) = items.swap_remove(index - 1);
-			input.set_labelled(id, item.label());
+		match picked {
+			Row::Item { place, label } => {
+				let (id, _) = items.swap_remove(place);
+				input.set_labelled(id, label);
 
-			return Ok(true);
-		}
-
-		erase_line();
-
-		if index == 0 {
-			if let Some(searched) = Text::new("Search").prompt_skippable()? {
-				query = searched;
+				return Ok(true);
 			}
+			Row::Search => {
+				erase_line();
 
-			erase_line();
-			items.clear();
-			page = 0;
-		} else if more && index == items.len() + 1 {
-			page += 1;
-		} else {
-			return Ok(false);
+				if let Some(searched) = Text::new("Search").prompt_skippable()? {
+					query = searched;
+				}
+
+				erase_line();
+				items.clear();
+				page = 0;
+			}
+			Row::LoadMore => {
+				erase_line();
+				page += 1;
+			}
+			Row::Back => {
+				erase_line();
+
+				return Ok(false);
+			}
 		}
 	}
 }
