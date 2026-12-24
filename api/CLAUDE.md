@@ -53,7 +53,7 @@ After renaming or changing any request/response type (in `models`), run `just bi
 
 ## Background jobs
 
-apalis job queue in `src/worker/` (`WorkerTaskType` enum, Postgres-backed). Cron jobs registered in `worker/mod.rs::run`. Add a background task by extending `WorkerTaskType` / cron registration there.
+apalis job queue in `src/worker/` (`WorkerTaskType` enum, Postgres-backed). Cron jobs registered in `worker/mod.rs::run`. Add a background task by extending `WorkerTaskType` / cron registration there. A new cron needs its own queue (`cron_queue`), or other crons take its ticks, and a name that changes every start (`worker_name`), or it stays off after a deploy.
 
 ## Tests (run from repo root)
 
