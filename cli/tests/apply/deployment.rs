@@ -93,7 +93,7 @@ async fn update_preserves_volumes_and_machine_type() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<UpdateDeploymentRequest>(
+	let body = setup::sole_body::<UpdateDeploymentRequest>(
 		server,
 		"PATCH",
 		&format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment),
@@ -121,7 +121,7 @@ async fn update_applies_declared_fields() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<UpdateDeploymentRequest>(
+	let body = setup::sole_body::<UpdateDeploymentRequest>(
 		server,
 		"PATCH",
 		&format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment),
@@ -165,7 +165,7 @@ async fn update_is_idempotent() {
 		.expect("second apply failed");
 
 	let update_path = format!("/workspace/{}/deployment/{}", ids.workspace, ids.deployment);
-	let bodies = requests(server)
+	let bodies = setup::requests(server)
 		.await
 		.into_iter()
 		.filter(|req| req.method.as_str() == "PATCH" && req.url.path() == update_path)
@@ -217,7 +217,7 @@ async fn update_rejects_a_registry_change() {
 		"the error should name both registries, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A Patr-registry deployment is named in the error the way a user would write
@@ -266,7 +266,7 @@ async fn registry_change_error_spells_out_a_patr_repository() {
 		"the repository UUID shouldn't leak into the message, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A Patr image is written `registry.patr.cloud/{workspace}/{repo}`, but a
@@ -303,7 +303,7 @@ async fn patr_image_resolves_the_repository_after_the_workspace() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -350,7 +350,7 @@ async fn patr_image_from_another_workspace_is_rejected() {
 		"the error should name both workspaces, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// Repository names can contain slashes, so a leading segment that isn't a
@@ -383,7 +383,7 @@ async fn patr_image_keeps_a_slashed_repository_name() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -421,7 +421,7 @@ async fn create_when_no_deployment_matches() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateDeploymentRequest>(
+	let body = setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -454,7 +454,7 @@ async fn dry_run_does_not_write() {
 		.await
 		.expect("dry run failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A dry run against a file naming a runner that doesn't exist still fails —

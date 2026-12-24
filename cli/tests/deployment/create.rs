@@ -9,10 +9,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{
-	apply::{assert_no_writes, sole_body},
-	setup,
-};
+use crate::setup;
 
 /// A secret an environment variable is set from.
 const SECRET_ID: &str = "00000000000000000000000000000005";
@@ -92,7 +89,7 @@ async fn sends_everything_it_was_given() {
 	server.verify().await;
 
 	assert_eq!(
-		sole_body::<CreateDeploymentRequest>(server, "POST", &route)
+		setup::sole_body::<CreateDeploymentRequest>(server, "POST", &route)
 			.await
 			.running_details,
 		DeploymentRunningDetails {
@@ -155,7 +152,7 @@ async fn refuses_a_variable_that_is_set_twice() {
 		AppError::InvalidInput(message)
 			if message == "`TOKEN` is set by both --env and --env-secret"
 	));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -176,7 +173,7 @@ async fn refuses_a_probe_of_a_port_that_is_not_exposed() {
 		AppError::InvalidInput(message)
 			if message == "--startup-probe-port: 9000 isn't one of the ports given with --port"
 	));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -197,7 +194,7 @@ async fn names_the_line_of_an_env_file_that_cannot_be_read() {
 		env_file.path().display()
 	)));
 	assert!(!message.contains("not a variable"));
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 #[tokio::test]
@@ -252,5 +249,5 @@ async fn wait_needs_the_deployment_to_be_started() {
 		),
 		"--wait was taken with --no-deploy-on-create: {output:?}"
 	);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }

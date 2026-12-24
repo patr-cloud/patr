@@ -5,7 +5,7 @@ use std::process::Stdio;
 use models::api::workspace::deployment::*;
 
 use super::*;
-use crate::{apply::assert_no_writes, setup};
+use crate::setup;
 
 /// A file that ends with a newline, and holds an escape sequence.
 const WITH_NEWLINE: &[u8] = b"key = 1\n\x1b[31mred\n";
@@ -65,7 +65,7 @@ async fn config_mount(path: &str, extra: &[&str]) -> Result<Output<serde_json::V
 	)
 	.await;
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 
 	output
 }

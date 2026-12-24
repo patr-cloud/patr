@@ -1,6 +1,6 @@
 //! `patr runner setup`.
 
-use std::{iter, os::unix::fs::PermissionsExt, path::Path, process::Stdio};
+use std::{os::unix::fs::PermissionsExt, path::Path, process::Stdio};
 
 use cli::prelude::*;
 use common::prelude::{DatabaseConfig, RunnerSettings, RunningEnvironment};
@@ -13,10 +13,7 @@ use wiremock::{
 	matchers::{header, method, path},
 };
 
-use crate::{
-	apply::{assert_no_writes, requests, sole_body},
-	setup::{self, run},
-};
+use crate::setup::{self, run};
 
 /// The token a logged-in [`setup::state`] sends.
 const USER_TOKEN: &str = "patrv1.test-token";
@@ -218,7 +215,7 @@ async fn reconnect_rejects_a_user_token() {
 	.await;
 
 	assert!(result.is_err(), "a `patr_at_` token was accepted");
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -248,7 +245,7 @@ async fn reconnect_rejects_a_service_account_token() {
 	.await;
 
 	assert!(result.is_err(), "a `patr_sa_` token was accepted");
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -288,7 +285,7 @@ async fn reconnect_refuses_another_runners_config() {
 		),
 		"another runner's config wasn't refused, or the refusal doesn't name it: {result:?}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
 }
 
@@ -330,7 +327,7 @@ async fn reconnect_names_the_runner_this_machine_runs() {
 		"the refusal doesn't name the runner this machine runs: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -444,7 +441,7 @@ async fn reconnect_regenerate_needs_yes_without_a_tty() {
 		String::from_utf8_lossy(&output.stderr)
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -480,7 +477,7 @@ async fn new_needs_a_login() {
 	.await;
 
 	assert!(matches!(result, Err(AppError::NotLoggedIn)));
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -522,7 +519,7 @@ async fn new_names_the_runner_this_machine_runs() {
 		"the refusal doesn't name the runner this machine runs: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -588,7 +585,7 @@ async fn new_force_needs_yes_without_a_tty() {
 		"setup failed for another reason: {stderr}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -634,7 +631,7 @@ async fn new_refuses_an_unreadable_config() {
 		"an unreadable config wasn't refused: {result:?}"
 	);
 	assert_eq!(
-		requests(server)
+		setup::requests(server)
 			.await
 			.iter()
 			.map(|req| format!("{} {}", req.method, req.url.path()))
@@ -719,7 +716,7 @@ async fn new_takes_every_setting_from_its_flag() {
 	.expect("setup failed");
 
 	assert_eq!(
-		sole_body::<CreateRunnerRequest>(
+		setup::sole_body::<CreateRunnerRequest>(
 			server,
 			"POST",
 			&format!("/workspace/{}/runner", ids.workspace)
@@ -788,7 +785,7 @@ async fn new_refuses_a_setting_of_another_exposure() {
 		),
 		"--dns-name was taken with a private runner: {result:?}"
 	);
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -893,7 +890,7 @@ async fn new_needs_the_exposure_without_a_tty() {
 		);
 	}
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 	assert!(!Path::new(&config_path).exists());
 }
 
@@ -912,7 +909,7 @@ async fn setup_needs_new_or_reconnect_without_a_tty() {
 		stderr.contains("Missing a required input") && stderr.contains("new|reconnect"),
 		"setup failed for another reason: {stderr}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 }
 
 /// Without a TTY or a login, each thing `reconnect` would ask for is a
@@ -956,6 +953,6 @@ async fn reconnect_needs_its_inputs_without_a_tty() {
 		);
 	}
 
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }

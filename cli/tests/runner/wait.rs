@@ -7,7 +7,7 @@ use wiremock::{
 	matchers::{method, path},
 };
 
-use crate::{apply::requests_past_workspace, setup};
+use crate::setup;
 
 /// Run `patr runner wait` with `extra` after it, for a runner called `prod-1`
 /// that stays connected.
@@ -38,7 +38,7 @@ async fn wait(extra: &[&str]) -> (Result<Output<serde_json::Value>, AppError>, u
 	)
 	.await;
 
-	(output, requests_past_workspace(server).await.len())
+	(output, setup::requests_past_workspace(server).await.len())
 }
 
 #[tokio::test]

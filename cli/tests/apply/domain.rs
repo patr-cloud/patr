@@ -10,7 +10,6 @@ use wiremock::{
 	matchers::{method, path},
 };
 
-use super::*;
 use crate::setup;
 
 const CONFIG: &str = r#"
@@ -77,7 +76,7 @@ async fn create_when_none_matches() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<AddDomainToWorkspaceRequest>(
+	let body = setup::sole_body::<AddDomainToWorkspaceRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/domain", ids.workspace),
@@ -99,7 +98,7 @@ async fn existing_domain_is_a_no_op() {
 		.await
 		.expect("apply failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A dry run writes nothing.
@@ -114,5 +113,5 @@ async fn dry_run_does_not_write() {
 		.await
 		.expect("dry run failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }

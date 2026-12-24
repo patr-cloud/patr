@@ -2,7 +2,7 @@
 
 use cli::prelude::*;
 
-use crate::{apply::requests, setup};
+use crate::setup;
 
 /// A runner's token can't log in, and is refused before anything is sent.
 #[tokio::test]
@@ -23,5 +23,5 @@ async fn login_refuses_a_runner_token() {
 		),
 		"a `patr_rn_` token wasn't refused: {result:?}"
 	);
-	assert!(requests(server).await.is_empty());
+	assert!(setup::requests(server).await.is_empty());
 }

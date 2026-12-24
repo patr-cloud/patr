@@ -144,7 +144,7 @@ async fn create_when_none_matches() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<CreateManagedURLRequest>(
+	let body = setup::sole_body::<CreateManagedURLRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/managed-url", ids.workspace),
@@ -182,7 +182,7 @@ async fn update_when_one_matches() {
 		.await
 		.expect("apply failed");
 
-	let body = sole_body::<UpdateManagedURLRequest>(
+	let body = setup::sole_body::<UpdateManagedURLRequest>(
 		server,
 		"POST",
 		&format!(
@@ -221,7 +221,7 @@ async fn rejects_a_port_the_deployment_does_not_expose() {
 		"the error should list the available ports, got: {message}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// A dry run writes nothing.
@@ -236,5 +236,5 @@ async fn dry_run_does_not_write() {
 		.await
 		.expect("dry run failed");
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }

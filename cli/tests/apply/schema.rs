@@ -58,7 +58,7 @@ async fn expect_rejected(config: &str, why: &str) -> String {
 	// Nothing about the file was usable, so nothing past the workspace it would
 	// have been applied to should have been asked of the API either.
 	assert!(
-		requests_past_workspace(server).await.is_empty(),
+		setup::requests_past_workspace(server).await.is_empty(),
 		"a config file that can't be parsed shouldn't hit the API"
 	);
 
@@ -86,7 +86,7 @@ async fn create_body_for(config: &str) -> CreateDeploymentRequest {
 		.await
 		.expect("apply failed");
 
-	sole_body::<CreateDeploymentRequest>(
+	setup::sole_body::<CreateDeploymentRequest>(
 		server,
 		"POST",
 		&format!("/workspace/{}/deployment", ids.workspace),
@@ -251,7 +251,7 @@ async fn a_missing_environment_variable_is_an_error() {
 		"the error should name the variable, got: {error}"
 	);
 
-	assert_no_writes(server).await;
+	setup::assert_no_writes(server).await;
 }
 
 /// The sample config shipped in `assets/` has to stay applyable — it's the
