@@ -13,27 +13,30 @@ use wiremock::{
 	matchers::{header, method, path},
 };
 
-use crate::setup::{self, run};
+use crate::{
+	setup::{self, run},
+	terminal::{Key, Terminal},
+};
 
 /// The token a logged-in [`setup::state`] sends.
 const USER_TOKEN: &str = "patrv1.test-token";
 /// The token in a config written before the test runs.
-const OLD_TOKEN: &str = "patr_rn_old-token";
+pub const OLD_TOKEN: &str = "patr_rn_old-token";
 /// The token the stub API hands out, and the one tests pass on the command
 /// line.
 const NEW_TOKEN: &str = "patr_rn_new-token";
 
-struct Ids {
-	workspace: Uuid,
+pub struct Ids {
+	pub workspace: Uuid,
 	/// The runner being set up.
-	runner: Uuid,
+	pub runner: Uuid,
 	/// The runner a config already on the machine belongs to, when it isn't
 	/// [`Ids::runner`].
 	other_runner: Uuid,
 }
 
 impl Ids {
-	fn new() -> Self {
+	pub fn new() -> Self {
 		Self {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000021").unwrap(),
@@ -62,7 +65,7 @@ async fn mount_workspace(server: &MockServer, ids: &Ids) {
 
 /// Mount `GET /workspace/{id}/runner/{runner_id}` for a runner called `name`,
 /// answering only requests that carry `token`.
-async fn mount_runner_info(
+pub async fn mount_runner_info(
 	server: &MockServer,
 	ids: &Ids,
 	runner_id: Uuid,
@@ -92,7 +95,7 @@ async fn mount_runner_info(
 
 /// Write a config for `runner_id` holding [`OLD_TOKEN`], with an HTTP ingress
 /// port setup wouldn't default to, so a rewrite that loses it is visible.
-fn write_config(config_path: &Path, ids: &Ids, runner_id: Uuid) {
+pub fn write_config(config_path: &Path, ids: &Ids, runner_id: Uuid) {
 	let config = RunnerSettings {
 		workspace_id: ids.workspace,
 		runner_id,
@@ -955,4 +958,49 @@ async fn reconnect_needs_its_inputs_without_a_tty() {
 
 	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
+}
+
+/// On a terminal, the runner to reconnect is picked from every runner of the
+/// workspace, and not only from the first page of them. Leaving the question
+/// that follows changes nothing.
+#[tokio::test]
+async fn reconnect_lists_every_runner_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let route = format!("/workspace/{}/runner", ids.workspace);
+	let last = setup::uuid(0x100 + 44);
+
+	setup::mount_pages(server, &route, 45, |page| ListRunnersForWorkspaceResponse {
+		runners: page
+			.map(|index| {
+				WithId::new(
+					setup::uuid(0x100 + index),
+					Runner {
+						name: format!("runner-{index}"),
+						connected: true,
+						last_seen: None,
+						version: "0.1.0".parse().expect("valid semver"),
+					},
+				)
+			})
+			.collect(),
+	})
+	.await;
+	mount_runner_info(server, &ids, last, "runner-44", USER_TOKEN).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(ids.workspace),
+		&["runner", "setup", "reconnect"],
+	);
+	let shown = terminal
+		.sees("Select the runner to reconnect")
+		.types("runner-44")
+		.presses(Key::Enter)
+		.sees("Regenerate the token of the runner `runner-44`")
+		.presses(Key::Escape)
+		.ends();
+
+	assert!(shown.contains("Aborted."), "{shown}");
+	assert_eq!(setup::pages_read(server, &route).await, ["0", "1", "2"]);
+	setup::assert_no_writes(server).await;
 }

@@ -5,6 +5,7 @@ use std::io::Write;
 use tempfile::NamedTempFile;
 
 use super::*;
+use crate::terminal::{Key, Terminal};
 
 /// Mount `POST /workspace/{id}/secret`.
 async fn mount_create(server: &MockServer, ids: &Ids) {
@@ -121,5 +122,48 @@ async fn needs_a_name_and_a_value() {
 			"`{missing}` wasn't asked for: {result:?}"
 		);
 	}
+	setup::assert_no_writes(server).await;
+}
+
+/// On a terminal, the name is asked for and then the value, which is never
+/// shown as it is typed.
+#[tokio::test]
+async fn asks_for_the_name_and_the_value_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_create(server, &ids).await;
+
+	let mut terminal = Terminal::run(setup::state(ids.workspace), &["secret", "create"]);
+	let shown = terminal
+		.sees("Name")
+		.answers(SECRET_NAME)
+		.sees("Value")
+		.answers("hunter2")
+		.ends();
+
+	let body = setup::sole_body::<CreateSecretRequest>(server, "POST", &ids.list_route()).await;
+
+	assert_eq!(body.name, SECRET_NAME);
+	assert_eq!(body.value, "hunter2");
+	assert!(
+		shown.contains(&format!("Secret `{SECRET_NAME}` created")),
+		"{shown}"
+	);
+	assert!(!shown.contains("hunter2"), "{shown}");
+}
+
+/// Esc on a question ends the command, having done nothing.
+#[tokio::test]
+async fn escape_on_a_question_aborts() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_create(server, &ids).await;
+
+	let mut terminal = Terminal::run(setup::state(ids.workspace), &["secret", "create"]);
+	let shown = terminal.sees("Name").presses(Key::Escape).ends();
+
+	assert!(shown.contains("Aborted."), "{shown}");
 	setup::assert_no_writes(server).await;
 }

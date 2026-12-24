@@ -2,11 +2,14 @@
 
 pub mod config_mount;
 pub mod create;
+pub mod delete;
 pub mod history;
+pub mod info;
 pub mod list;
 pub mod logs;
 pub mod start;
 pub mod stop;
+pub mod update;
 pub mod wait;
 
 use cli::prelude::*;

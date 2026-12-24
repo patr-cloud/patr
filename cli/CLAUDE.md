@@ -262,9 +262,33 @@ constant, so the recipe builds the tests with `PATR_TEST_API_BASE_URL` set — p
 server, hence `--test-threads=1`. `setup::reset()` mounts `GET /workspace/{id}` for any ID at
 the lowest priority, since every command that works on a workspace reads it first; a test that
 mounts its own gets its own, and one that counts requests uses `setup::requests_past_workspace`.
-`setup::mount_pages` serves a list a page at a time, and `setup::pages_read` says which pages a
-command asked for. The recipe sets `CONFIG_PATH` to a temp file, so a command that saves its
-state never writes the repo's `config/cli.json`.
+The recipe sets `CONFIG_PATH` to a temp file, so a command that saves its state never writes the
+repo's `config/cli.json`, and `setup::reset()` panics without it.
+
+- **Layout.** The tests mirror `commands/`: a directory per group and a file per command
+  (`tests/secret/update.rs`), with what the group shares in its `mod.rs` (its `Ids`, its fixtures
+  and its mounts). A command gets a test of the exact request it sends, one for each thing of
+  its own that it refuses, and, for a list, one that it reads every page. What every group needs
+  is in `setup.rs`.
+- **`setup.rs`.** `run` runs a command in the test's own process and hands back what it printed.
+  `run_unattended` does the same under `-o json`, which is how a test of what a command refuses
+  (`ConfirmationRequired`, `MissingInput`, `nothing to update`) keeps from stopping at a prompt
+  when the suite is run from a terminal. `saved_state` reads what a command saved. `sole_body`
+  is the body of the one request to a route, `routes` every request as `METHOD path`, and
+  `assert_no_writes` fails on any request that changes something. `mount_pages` serves a list a
+  page at a time and `pages_read` says which pages were asked for. `mount_resources_info`
+  answers `GetResourcesInfo` from a closure. `uuid(n)` is an ID for a fixture.
+- **On a terminal.** A command run in the test's process never prompts, so the questions are
+  tested by running the binary on a pseudo-terminal (`tests/terminal.rs`, over `expectrl`):
+  `Terminal::run(state, argv)`, then `sees("? Name")` to wait for a question, `answers("web")`
+  or `presses(Key::Down)`, and `ends()` for what was shown last. Always `sees` a question before
+  answering it, with text that only that question shows (`? Tag`, not `Tag`, when a list has a
+  `Tag: …` row): a key sent between two questions is lost. The terminal is 240 columns wide, so
+  a long question isn't wrapped, and has a home directory of its own. These tests end in
+  `_on_a_terminal`.
+- **Not tested.** What acts on the host and not on the API: `upgrade`, `uninstall`,
+  `runner run`, `runner service`, `registry login`, and `registry build` and `push` past the
+  point where they run `docker`.
 
 `sanitise`'s unit tests are in `utils/mod.rs`, outside that suite; the recipe runs them first, with `cargo test -p cli --lib`. CI runs the recipe on every pull request (`cli-tests` in `.github/workflows/test.yml`), so it runs both. Nothing tests `--follow`, since the stub API can't serve a stream (see "API client").
 

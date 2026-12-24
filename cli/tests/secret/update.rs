@@ -5,6 +5,7 @@ use std::io::Write;
 use tempfile::NamedTempFile;
 
 use super::*;
+use crate::terminal::{Key, Terminal};
 
 /// The name is the only thing sent, so the value stays as it is.
 #[tokio::test]
@@ -143,4 +144,34 @@ async fn refuses_a_value_along_with_a_file() {
 		"--value and --value-file can't be given together"
 	);
 	setup::assert_no_writes(server).await;
+}
+
+/// On a terminal, a secret given with nothing to change is asked for its
+/// name, with the one it has to edit, and whether to change its value.
+#[tokio::test]
+async fn asks_what_to_change_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_secret(server, &ids).await;
+	mount_update(server, &ids).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(ids.workspace),
+		&["secret", "update", SECRET_NAME],
+	);
+	let shown = terminal
+		.sees("Name")
+		.presses(Key::Enter)
+		.sees("Change its value?")
+		.answers("y")
+		.sees("Value")
+		.answers("hunter3")
+		.ends();
+
+	let body = setup::sole_body::<UpdateSecretRequest>(server, "PATCH", &ids.route()).await;
+
+	assert_eq!(body.name, SECRET_NAME);
+	assert_eq!(body.value.as_deref(), Some("hunter3"));
+	assert!(!shown.contains("hunter3"), "{shown}");
 }

@@ -2,6 +2,7 @@
 //! workspace finds the one to work on.
 
 use super::*;
+use crate::terminal::{Key, Terminal};
 
 #[tokio::test]
 async fn prints_the_workspace_the_saved_login_is_in() {
@@ -142,4 +143,40 @@ async fn a_service_account_token_needs_the_id_of_the_workspace() {
 		"--workspace: a service account token needs the workspace's ID, not its name"
 	);
 	assert!(setup::requests(server).await.is_empty());
+}
+
+/// On a terminal, someone who is logged in without a workspace picks one of
+/// theirs from a list.
+#[tokio::test]
+async fn asks_which_workspace_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_workspaces(server, &ids).await;
+
+	let mut terminal = Terminal::run(
+		AppState {
+			auth: AuthState::LoggedIn {
+				token: "patrv1.test-token".parse().unwrap(),
+				current_workspace: None,
+			},
+			..Default::default()
+		},
+		&["workspace", "info"],
+	);
+	let shown = terminal
+		.sees("Select a workspace")
+		.sees(OTHER_NAME)
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.ends();
+
+	assert!(shown.contains(&ids.other.to_string()), "{shown}");
+	assert_eq!(
+		routes(server).await,
+		[
+			"GET /user/workspaces".to_string(),
+			format!("GET /workspace/{}", ids.other),
+		]
+	);
 }

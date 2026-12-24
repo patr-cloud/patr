@@ -3,7 +3,15 @@
 use models::api::workspace::domain::*;
 
 use super::*;
-use crate::apply::{external_deployment, mount_deployment_list};
+use crate::{
+	apply::{
+		external_deployment,
+		mount_deployment_info,
+		mount_deployment_list,
+		running_details_with_volume,
+	},
+	terminal::{Key, Terminal},
+};
 
 /// Mount what `create` looks up and calls: the domain and the deployment it
 /// is given by name, the call that creates the managed URL, and its name.
@@ -229,4 +237,103 @@ async fn names_what_is_missing() {
 		);
 	}
 	assert!(setup::routes(server).await.is_empty());
+}
+
+/// Mount the domain `create` reads once it is picked, `verified` or not, and
+/// the deployment, whose ports are the ones on offer.
+async fn mount_picked(server: &MockServer, ids: &Ids, verified: bool) {
+	Mock::given(method("GET"))
+		.and(path(format!(
+			"/workspace/{}/domain/{}",
+			ids.workspace, ids.domain
+		)))
+		.respond_with(setup::success(GetDomainInfoInWorkspaceResponse {
+			workspace_domain: WithId::new(
+				ids.domain,
+				WorkspaceDomain {
+					name: DOMAIN_NAME.to_string(),
+					last_verified: None,
+					is_verified: verified,
+				},
+			),
+		}))
+		.mount(server)
+		.await;
+	mount_deployment_info(
+		server,
+		ids.workspace,
+		WithId::new(
+			ids.deployment,
+			external_deployment(DEPLOYMENT_NAME, setup::uuid(5), setup::uuid(6), "1.27"),
+		),
+		running_details_with_volume(),
+	)
+	.await;
+}
+
+/// On a terminal, the URL is asked for part by part, and then what it does:
+/// the deployment is picked, and its port from the ones it exposes.
+#[tokio::test]
+async fn asks_for_the_url_and_what_it_does_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_create(server, &ids).await;
+	mount_picked(server, &ids, true).await;
+
+	let mut terminal = Terminal::run(setup::state(ids.workspace), &["managed-url", "create"]);
+	let shown = terminal
+		.sees("? Sub-domain")
+		.answers("app")
+		.sees("? Domain")
+		.presses(Key::Enter)
+		.sees("? Path")
+		.answers("api")
+		.sees("What should it do?")
+		.presses(Key::Enter)
+		.sees("? Deployment")
+		.presses(Key::Enter)
+		.sees("? Port")
+		.presses(Key::Enter)
+		.ends();
+
+	assert_eq!(
+		setup::sole_body::<CreateManagedURLRequest>(server, "POST", &ids.list_route()).await,
+		CreateManagedURLRequest {
+			sub_domain: "app".to_string(),
+			domain_id: ids.domain,
+			path: "/api".to_string(),
+			url_type: ids.proxy_deployment(),
+		}
+	);
+	assert!(
+		shown.contains(&format!("Managed URL `{URL}` created")),
+		"{shown}"
+	);
+}
+
+/// A domain that isn't verified can't serve a URL, so the command ends as
+/// soon as one is picked, and not after the questions that follow.
+#[tokio::test]
+async fn ends_at_a_domain_that_is_not_verified_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_create(server, &ids).await;
+	mount_picked(server, &ids, false).await;
+
+	let mut terminal = Terminal::run(setup::state(ids.workspace), &["managed-url", "create"]);
+	let shown = terminal
+		.sees("? Sub-domain")
+		.answers("app")
+		.sees("? Domain")
+		.presses(Key::Enter)
+		.ends();
+
+	assert!(
+		shown.contains(&format!("the domain `{DOMAIN_NAME}` isn't verified yet")),
+		"{shown}"
+	);
+	assert!(!shown.contains("? Path"), "{shown}");
+	setup::assert_no_writes(server).await;
 }

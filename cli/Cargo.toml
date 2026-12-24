@@ -69,6 +69,7 @@ zip                 = { workspace = true, features = ["deflate"] }
 time = { workspace = true, features = [] }
 
 [dev-dependencies]
+expectrl = { workspace = true, features = [] }
 wiremock = { workspace = true, features = [] }
 
 [[test]]

@@ -1,6 +1,7 @@
 //! `patr managed-url update`.
 
 use super::*;
+use crate::terminal::{Key, Terminal};
 
 /// Mount `POST /workspace/{id}/managed-url/{managed_url_id}`.
 async fn mount_update(server: &MockServer, ids: &Ids) {
@@ -122,4 +123,55 @@ async fn a_type_needs_what_it_takes() {
 		"{result:?}"
 	);
 	setup::assert_no_writes(server).await;
+}
+
+/// On a terminal, a managed URL given with nothing to change is asked for
+/// its path, with the one it has to edit, and whether to change what it
+/// does, which is said first.
+#[tokio::test]
+async fn asks_what_to_change_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_managed_url(server, &ids, ids.proxy_deployment()).await;
+	mount_update(server, &ids).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(ids.workspace),
+		&["managed-url", "update", &ids.managed_url.to_string()],
+	);
+	let shown = terminal
+		.sees("? Path")
+		.presses(Key::Enter)
+		.sees(&format!(
+			"It does this now: proxy to deployment {DEPLOYMENT_NAME}:8080. Change that?"
+		))
+		.answers("y")
+		.sees("What should it do?")
+		.presses(Key::Down)
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.sees("? URL")
+		.answers("https://example.org")
+		.sees("Redirect permanently?")
+		.answers("y")
+		.sees("Is it HTTP only?")
+		.presses(Key::Enter)
+		.ends();
+
+	assert_eq!(
+		setup::sole_body::<UpdateManagedURLRequest>(server, "POST", &ids.route()).await,
+		UpdateManagedURLRequest {
+			path: "/api".to_string(),
+			url_type: ManagedUrlType::Redirect {
+				url: "https://example.org".to_string(),
+				permanent_redirect: true,
+				http_only: false,
+			},
+		}
+	);
+	assert!(
+		shown.contains(&format!("Updated managed URL `{URL}`")),
+		"{shown}"
+	);
 }

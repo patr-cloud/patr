@@ -55,6 +55,7 @@ derive_more                    = { default-features = false, version = "2" }
 dirs                           = { default-features = false, version = "7" }
 docker                         = { default-features = false, path = "runners/docker" }
 either                         = { default-features = false, version = "1" }
+expectrl                       = { default-features = false, version = "0.9" }
 flate2                         = { default-features = false, version = "1" }
 futures                        = { default-features = false, version = "0.3" }
 getrandom                      = { default-features = false, version = "0.4" }
