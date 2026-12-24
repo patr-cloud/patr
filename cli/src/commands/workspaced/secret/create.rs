@@ -5,6 +5,9 @@ use models::api::workspace::secret::*;
 use crate::{prelude::*, tui::Input};
 
 /// Create a new secret
+///
+/// On a terminal, a secret that is given without its name or its value is
+/// asked for.
 #[derive(Command)]
 #[command(form = false)]
 pub struct CreateSecret {
@@ -22,6 +25,17 @@ pub struct CreateSecret {
 impl Command for CreateSecret {
 	type Context = WorkspaceContext;
 	type Output = Output<CreateSecretResponse>;
+
+	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		if ctx.interactable() &&
+			inputs.name.get().is_none() &&
+			(!crate::tui::text("Name", &mut inputs.name)? || inputs.name.get().is_none())
+		{
+			return Err(AppError::Aborted);
+		}
+
+		Ok(())
+	}
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {
@@ -45,7 +59,7 @@ impl Command for CreateSecret {
 				let mut input = Input::new(None);
 
 				if ctx.interactable() {
-					crate::tui::secret("The value of the secret", &mut input)?;
+					crate::tui::secret("Value", &mut input)?;
 
 					input.into_value().ok_or(AppError::Aborted)?
 				} else {
