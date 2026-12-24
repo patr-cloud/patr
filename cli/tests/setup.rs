@@ -287,6 +287,16 @@ pub async fn requests_past_workspace(server: &MockServer) -> Vec<Request> {
 		.collect()
 }
 
+/// Every request the stub server saw past the read of the workspace, as its
+/// method and its path, in order.
+pub async fn routes(server: &MockServer) -> Vec<String> {
+	requests_past_workspace(server)
+		.await
+		.iter()
+		.map(|request| format!("{} {}", request.method, request.url.path()))
+		.collect()
+}
+
 /// The body of the single request matching `wanted_method` + `wanted_path`,
 /// deserialized. Panics if there isn't exactly one.
 pub async fn sole_body<T: serde::de::DeserializeOwned>(

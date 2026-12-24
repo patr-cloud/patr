@@ -85,7 +85,9 @@ async fn mount_workspaces(server: &MockServer, ids: &Ids) {
 		.await;
 }
 
-/// Every request the stub API saw, as its method and its path.
+/// Every request the stub API saw, as its method and its path. Unlike
+/// [`setup::routes`], it has the reads of a workspace, which are what these
+/// commands are about.
 async fn routes(server: &MockServer) -> Vec<String> {
 	setup::requests(server)
 		.await

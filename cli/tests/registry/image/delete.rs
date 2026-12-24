@@ -31,7 +31,7 @@ async fn deletes_the_image_given_by_digest() {
 	.expect("deleting the image failed");
 
 	assert_eq!(
-		routes(server).await,
+		setup::routes(server).await,
 		[
 			format!("GET /workspace/{}/container-registry", ids.workspace),
 			format!("GET {}", ids.route()),

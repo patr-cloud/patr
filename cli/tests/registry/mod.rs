@@ -63,13 +63,3 @@ async fn mount_repository(server: &MockServer, ids: &Ids) {
 	mount_repository_list(server, ids.workspace, ids.repository, REPOSITORY_NAME).await;
 	mount_repository_info(server, ids.workspace, ids.repository, REPOSITORY_NAME).await;
 }
-
-/// Every request the stub API saw past the read of the workspace, as its
-/// method and its path.
-async fn routes(server: &MockServer) -> Vec<String> {
-	setup::requests_past_workspace(server)
-		.await
-		.iter()
-		.map(|request| format!("{} {}", request.method, request.url.path()))
-		.collect()
-}

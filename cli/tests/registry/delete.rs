@@ -22,7 +22,7 @@ async fn deletes_the_repository_given_by_name() {
 	.expect("deleting the repository failed");
 
 	assert_eq!(
-		routes(server).await,
+		setup::routes(server).await,
 		[
 			format!("GET /workspace/{}/container-registry", ids.workspace),
 			format!("GET {}", ids.route()),

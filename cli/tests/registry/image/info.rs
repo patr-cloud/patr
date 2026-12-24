@@ -35,7 +35,7 @@ async fn prints_the_image_given_by_tag() {
 	.expect("image info failed");
 
 	assert_eq!(
-		routes(server).await,
+		setup::routes(server).await,
 		[
 			format!("GET /workspace/{}/container-registry", ids.workspace),
 			format!("GET {route}"),

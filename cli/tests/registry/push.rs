@@ -31,7 +31,7 @@ async fn needs_a_tag_before_it_pushes() {
 		"{result:?}"
 	);
 	assert_eq!(
-		routes(server).await.last(),
+		setup::routes(server).await.last(),
 		Some(&format!("GET {}", ids.route()))
 	);
 }
