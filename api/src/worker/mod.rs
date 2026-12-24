@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use apalis::prelude::*;
 use apalis_cron::CronScheduler;
-use apalis_postgres::{PostgresStorage, factory::PostgresStorageFactory};
+use apalis_postgres::{Config, PostgresStorage, factory::PostgresStorageFactory};
 use cron::Schedule;
 use futures::FutureExt;
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,20 @@ pub async fn initialize(state: &AppState) -> Result<(), apalis_postgres::Error> 
 	PostgresStorage::setup(&state.database).await
 }
 
+/// The name a worker registers under, which is different every time the API
+/// starts. apalis turns down a name that was in use in the last 5 minutes, and
+/// doesn't try again, so a fixed name would leave the worker off after a deploy.
+fn worker_name(name: &str) -> String {
+	format!("{name}-{}", Uuid::new_v4())
+}
+
+/// The queue that a cron's ticks go through. By default, it's named after the
+/// type of the task, which would put every cron on the same queue and let any of
+/// them take another's tick.
+fn cron_queue(name: &str) -> Config {
+	Config::default().queue(name)
+}
+
 /// Sets up the monitor for the worker. This monitor is used to monitor the
 /// worker and its jobs.
 pub async fn run(state: &AppState) {
@@ -80,10 +94,10 @@ pub async fn run(state: &AppState) {
 					let state = state.clone();
 					move |_| {
 						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create()
+							.create_with_config(cron_queue("verify-unverified-domains"))
 							.expect("Failed to create postgres storage for worker");
 
-						WorkerBuilder::new("verify-unverified-domains")
+						WorkerBuilder::new(worker_name("verify-unverified-domains"))
 							.backend(
 								CronScheduler::new(
 									// Every 2 hours
@@ -101,10 +115,10 @@ pub async fn run(state: &AppState) {
 					let state = state.clone();
 					move |_| {
 						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create()
+							.create_with_config(cron_queue("reverify-verified-domains"))
 							.expect("Failed to create postgres storage for worker");
 
-						WorkerBuilder::new("reverify-verified-domains")
+						WorkerBuilder::new(worker_name("reverify-verified-domains"))
 							.backend(
 								CronScheduler::new(
 									// Every 6 hours
@@ -122,10 +136,10 @@ pub async fn run(state: &AppState) {
 					let state = state.clone();
 					move |_| {
 						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create()
+							.create_with_config(cron_queue("verify-managed-url-active"))
 							.expect("Failed to create postgres storage for worker");
 
-						WorkerBuilder::new("verify-managed-url-active")
+						WorkerBuilder::new(worker_name("verify-managed-url-active"))
 							.backend(
 								CronScheduler::new(
 									// Every 2 hours
@@ -143,10 +157,10 @@ pub async fn run(state: &AppState) {
 					let state = state.clone();
 					move |_| {
 						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create()
+							.create_with_config(cron_queue("cleanup-unverified-domains"))
 							.expect("Failed to create postgres storage for worker");
 
-						WorkerBuilder::new("cleanup-unverified-domains")
+						WorkerBuilder::new(worker_name("cleanup-unverified-domains"))
 							.backend(
 								CronScheduler::new(
 									// Every 6 hours
@@ -164,10 +178,10 @@ pub async fn run(state: &AppState) {
 					let state = state.clone();
 					move |_| {
 						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create()
+							.create_with_config(cron_queue("cleanup-inactive-managed-urls"))
 							.expect("Failed to create postgres storage for worker");
 
-						WorkerBuilder::new("cleanup-inactive-managed-urls")
+						WorkerBuilder::new(worker_name("cleanup-inactive-managed-urls"))
 							.backend(
 								CronScheduler::new(
 									// Every 6 hours
@@ -196,10 +210,10 @@ pub async fn run(state: &AppState) {
 			let state = state.clone();
 			move |_| {
 				let backend = PostgresStorageFactory::new(state.database.clone())
-					.create()
+					.create_with_config(cron_queue("cleanup-expired-invites"))
 					.expect("Failed to create postgres storage for worker");
 
-				WorkerBuilder::new("cleanup-expired-invites")
+				WorkerBuilder::new(worker_name("cleanup-expired-invites"))
 					.backend(
 						CronScheduler::new(
 							// Every day at 03:00
@@ -218,7 +232,7 @@ pub async fn run(state: &AppState) {
 			move |_| {
 				let backend = PostgresStorage::new(&state.database);
 
-				WorkerBuilder::new("background-worker")
+				WorkerBuilder::new(worker_name("background-worker"))
 					.backend(backend)
 					.data(state.clone())
 					.build(
