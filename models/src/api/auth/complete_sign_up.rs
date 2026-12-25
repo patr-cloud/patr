@@ -15,7 +15,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user verifying their account
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The OTP which will validate the verification
 		#[preprocess(trim, length(min = 6, max = 7), regex = OTP_VERIFICATION_TOKEN_REGEX)]

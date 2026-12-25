@@ -4,7 +4,7 @@ The Patr dashboard. **SolidJS + SolidStart (vinxi)** — _not Leptos_ (README/AR
 
 ## Stack
 
-SolidJS 1.9, SolidStart/vinxi (Vite), TanStack Solid Router (file-based routing) + Solid Query (server state), TailwindCSS v4, chart.js. pnpm (pinned `11.1.1`), Node ≥22. SSR is on by default — keep it.
+SolidJS 1.9, SolidStart/vinxi (Vite), TanStack Solid Router (file-based routing) + Solid Query (server state), TailwindCSS v4, chart.js. pnpm (pinned `11.1.1`), Node ≥22. SSR is on by default — keep it. It doesn't render pages yet, though: nothing loads the router on the server, so every route is sent as an empty `#app`, and its guards and queries run in the browser. What does run there is `src/middleware.ts` (renews an expired login) and the providers in `app.tsx`.
 
 ## secretlint is pinned — never bump it without a source audit
 
@@ -43,7 +43,8 @@ Every value a user types into the deployment environment-variable editor runs th
 - **A managed URL is named by the URL it serves**, the way `GetResourcesInfo` names it: `@` is the bare domain, and a `/` path is left out. Build it with `managedUrlName` (`utils/func.ts`), never by joining `subDomain` and the domain inline. The managed URL list returns no `name`, so the resource picker (`useWorkspaceResourcesQuery`) takes it from `GetResourcesInfo`; a new list without a `name` needs the same.
 - **Routes that put a path param into an API URL validate it in `beforeLoad`** and `throw notFound()` when it doesn't match: `requireUuidParam` (`utils/validation.ts`) for IDs. TanStack decodes `%2F`, so an unchecked param can send the request to another API path. Add new ones to `e2e/specs/navigation/route-params.spec.ts`.
 - **Paginated lists use `validateSearch: paginationSearch`** (`hooks/pagination.ts`). Keep search values that look like numbers as numbers: TanStack JSON-quotes number-like strings, so `"2"` lands in the URL as `?page=%222%22`.
-- **Every way to log in ends in `useFinishLogin`** (`hooks/use-finish-login.ts`), which also takes the user back to an invite they arrived with (`utils/pending-invite.ts`).
+- **Read any other search value with `searchString`** (`utils/validation.ts`) in `validateSearch`, never `as string`. TanStack parses values as JSON, so a crafted link can turn one into an object, and Solid's server renderer prints an object's `t` as raw HTML.
+- **Every way to log in ends in `useFinishLogin`** (`hooks/use-finish-login.ts`), which also takes the user back to an invite they arrived with (`utils/pending-invite.ts`). Logging out goes through `useLogout` (`hooks/use-logout.ts`): going to `/login` doesn't end the session.
 - **The password from the sign-up form stays in memory** (`utils/pending-sign-up.ts`) until `/auth/join` takes it along with the code. Never put it in web storage, the URL or the router's history state. Both forms are laid out for password managers: a real `<form>`, the email in a visible `autocomplete="username"` field, and the values still in place when it submits.
 - **Read dates from the API with `parseDate`** (`utils/func.ts`). `new Date()` can't parse their offset, and comparing an invalid date is always false.
 - `console.log` is fine — the production build strips it (`esbuild.pure`). Don't flag it as cleanup.

@@ -20,7 +20,7 @@ import { useFinishLogin } from "~/hooks/use-finish-login";
 import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
-import { validatePassword } from "~/utils/validation";
+import { searchString, validatePassword } from "~/utils/validation";
 
 const ConfirmSignUp = () => {
 	const navigate = useNavigate();
@@ -330,9 +330,8 @@ const ConfirmSignUp = () => {
 
 export const Route = createFileRoute("/_logged-out/sign-up/confirm")({
 	validateSearch: (search: Record<string, unknown>): { email?: string; otp?: string } => ({
-		email: (search.email as string) || undefined,
-		// The router parses a code that doesn't start with 0 as a number.
-		otp: String(search.otp ?? "") || undefined,
+		email: searchString(search.email),
+		otp: searchString(search.otp),
 	}),
 	component: ConfirmSignUp,
 });

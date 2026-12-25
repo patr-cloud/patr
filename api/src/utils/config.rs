@@ -271,7 +271,8 @@ pub struct EmailConfig {
 	pub host: String,
 	/// The SMTP server port
 	pub port: u16,
-	/// Whether to use TLS for the SMTP connection
+	/// Whether to connect over TLS (usually port 465). If false, the connection
+	/// is upgraded with STARTTLS instead (usually port 587)
 	pub secure: bool,
 	/// The SMTP username for authentication
 	pub username: String,

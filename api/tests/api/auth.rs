@@ -988,11 +988,9 @@ async fn docker_login_invalid_token() {
 async fn sign_up_and_login_are_case_insensitive() {
 	let setup = setup().await.expect("failed to setup test server");
 
-	// `email` is CITEXT on both `"user"` and `user_to_sign_up`, so every
-	// lookup matches case-insensitively while the column still stores what
-	// the user typed. Sign up with one casing, confirm with a second, log in
-	// with a third — all three have to land on the same account, and the
-	// stored address keeps the casing used at sign-up.
+	// Every email is lowercased before it reaches a handler. Sign up with one
+	// casing, confirm with a second, log in with a third — all three have to
+	// land on the same account, and the stored address is lowercase.
 	let local_part = random_name(8);
 	let signup_email = format!("{}@Example.COM", local_part.to_uppercase());
 	let password = random_password();
@@ -1047,9 +1045,7 @@ async fn sign_up_and_login_are_case_insensitive() {
 		.await
 		.json::<ApiSuccessResponseBody<GetUserInfoResponse>>();
 
-	// Case preserved as entered at sign-up, not normalised and not overwritten
-	// by the casing used on the confirmation form.
-	assert_eq!(signup_email, info.response.email);
+	assert_eq!(signup_email.to_lowercase(), info.response.email);
 }
 
 #[tokio::test]

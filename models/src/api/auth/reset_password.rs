@@ -14,7 +14,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user resetting their password
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The new password entered by the user
 		#[preprocess(trim, length(min = 8), custom = "validate_password")]

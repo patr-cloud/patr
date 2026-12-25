@@ -234,6 +234,17 @@ export function requireUuidParam(id: string): void {
 	}
 }
 
+/**
+ * Reads a search param as a string. Use it in `validateSearch` instead of a
+ * cast: the router parses values as JSON, so `?otp=123456` arrives as a number,
+ * and a crafted link can make a value an object. Solid's server renderer takes
+ * an object for finished HTML and doesn't escape it.
+ */
+export function searchString(value: unknown): string | undefined {
+	if (typeof value === "number") return String(value);
+	return typeof value === "string" && value ? value : undefined;
+}
+
 export {
 	RESOURCE_NAME_REGEX,
 	EMAIL_REGEX,

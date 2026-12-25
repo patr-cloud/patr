@@ -6,6 +6,7 @@
 	},
 	"passwordPepper": "keyboard cat",
 	"jwtSecret": "keyboard cat",
+	"signUpMode": "inviteOnly",
 	"database": {
 		"host": "postgres",
 		"port": 5432,
@@ -32,7 +33,7 @@
 	},
 	"email": {
 		"host": "smtp.example.com",
-		"port": 587,
+		"port": 465,
 		"secure": true,
 		"username": "no-reply@example.com",
 		"from": "no-reply@example.com",

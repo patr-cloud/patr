@@ -11,7 +11,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 	},
 	client_type = [WebLogin],

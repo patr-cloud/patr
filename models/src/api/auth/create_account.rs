@@ -13,7 +13,7 @@ macros::declare_api_endpoint!(
 	request = {
 		/// The email address of the user signing up. This is their unique
 		/// identifier, and where their verification OTP is sent.
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The first name of the user
 		#[preprocess(trim, regex = USER_NAME_REGEX)]

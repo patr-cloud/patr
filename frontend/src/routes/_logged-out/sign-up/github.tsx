@@ -8,6 +8,7 @@ import { createAsyncAction } from "~/hooks";
 import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import { searchString } from "~/utils/validation";
 import GithubInviteRequired from "../-components/github-invite-required";
 
 interface FieldErrors {
@@ -213,10 +214,10 @@ export const Route = createFileRoute("/_logged-out/sign-up/github")(
 			lastName?: string;
 			email?: string;
 		} => ({
-			setupToken: (search.setupToken as string) || undefined,
-			firstName: (search.firstName as string) || undefined,
-			lastName: (search.lastName as string) || undefined,
-			email: (search.email as string) || undefined,
+			setupToken: searchString(search.setupToken),
+			firstName: searchString(search.firstName),
+			lastName: searchString(search.lastName),
+			email: searchString(search.email),
 		}),
 		component: CompleteGithubSignup,
 	})

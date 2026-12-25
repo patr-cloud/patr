@@ -8,6 +8,7 @@ import { useAcceptInvite } from "~/hooks/use-accept-invite";
 import { useLogout } from "~/hooks/use-logout";
 import { httpRequest } from "~/utils/http-request";
 import { clearPendingInvite, stashPendingInvite } from "~/utils/pending-invite";
+import { searchString } from "~/utils/validation";
 import { ErrorType } from "~/bindings";
 import { PreviewWorkspaceInviteRequest } from "~/bindings/PreviewWorkspaceInviteRequest";
 import { PreviewWorkspaceInviteResponse } from "~/bindings/PreviewWorkspaceInviteResponse";
@@ -230,8 +231,8 @@ const AcceptInvite = () => {
 // Links sent before the token was dropped still carry one, which is ignored.
 export const Route = createFileRoute("/accept-invite")({
 	validateSearch: (search: Record<string, unknown>): { inviteId?: string; email?: string } => ({
-		inviteId: (search.inviteId as string) || undefined,
-		email: (search.email as string) || undefined,
+		inviteId: searchString(search.inviteId),
+		email: searchString(search.email),
 	}),
 	component: AcceptInvite,
 });

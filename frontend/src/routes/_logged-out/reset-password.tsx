@@ -18,7 +18,7 @@ import {
 import { createAsyncAction } from "~/hooks";
 import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
-import { validatePassword } from "~/utils/validation";
+import { searchString, validatePassword } from "~/utils/validation";
 
 const ResetPassword = () => {
 	const navigate = useNavigate();
@@ -249,9 +249,8 @@ const ResetPassword = () => {
 
 export const Route = createFileRoute("/_logged-out/reset-password")({
 	validateSearch: (search: Record<string, unknown>): { email?: string; otp?: string } => ({
-		email: (search.email as string) || undefined,
-		// The router parses a code that doesn't start with 0 as a number.
-		otp: String(search.otp ?? "") || undefined,
+		email: searchString(search.email),
+		otp: searchString(search.otp),
 	}),
 	component: ResetPassword,
 });

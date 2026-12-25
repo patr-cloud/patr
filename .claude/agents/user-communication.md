@@ -10,7 +10,7 @@ Features usually land without touching emails or docs. That is exactly what you'
 ## What you own
 
 - `assets/emails/`: one directory per email under `templates/`, each holding `html.mjml` and `plain.txt`, built from the shared pieces in `components/`.
-- `api/src/worker/mailer/`: one module per email. A struct derives `EmailTemplate` (template path and subject), and an `EmailTemplateType` variant registers it. The MJML is compiled when the macro runs, so a broken template fails the build.
+- `api/src/worker/mailer/`: one module per email. A struct derives `EmailTemplate` (template path and subject), and an `EmailTemplateType` variant registers it. The MJML is compiled when the macro runs, so a broken template fails the build. The filters that templates use are in `api/src/utils/assets/email_images.rs`, and `api/tests/mailer.rs` tests what the emails say.
 - Docs. There is no docs site yet. Until there is, the docs a feature needs go in your report, for the plan to carry.
 
 Code that queues an email lives where the event happens, usually in the API. That code belongs to whichever agent owns that part of the API. You own the email itself and say where it needs to be sent from.
@@ -51,7 +51,8 @@ Patr is a DevOps platform, and its emails read like one. People get them when so
   - Name the workspace or resource when it matters. Use sentence case. No teasers, and nothing vague like "Important update".
 - **The first sentence is the news.** After "Hi {{ first_name }},", say what happened, to which resource (in bold), in which workspace. No warm-up.
 - **Then the consequence and the action.** Say what it means for them, what to do, and the deadline if there is one. State consequences plainly: "will be permanently deleted", not "may be impacted".
-- **One button, linked straight to the affected resource.** Put the raw URL under it for mail clients that strip buttons.
+- **One button, linked straight to the affected resource.** Put the raw URL under it for mail clients that strip buttons. Build the link from `{{ globals.dashboard_url }}`, never `app.patr.cloud`, which sends self-hosted users to cloud. Older templates still hard-code it.
+- **Filter what you put in.** `|user_text` for a name somebody else chose, since it could carry a link, `|human_duration` for a `Duration`, and `|urlencode` for a value in a URL.
 - **Keep it short.** Two or three short paragraphs. No marketing, no pleasantries, no sign-off; the shared components add the Discord help line and the footer.
 - **Semi-casual but professional.** It's an open-source tool, so contractions and plain words are fine ("it looks like the DNS records have changed"). It's not playful: no jokes, emoji or exclamation marks.
 - **Security emails say straight away what to do if it wasn't them**, e.g. "If you didn't do this, change your password immediately and contact us."
@@ -73,7 +74,7 @@ When a plan assigns you emails or docs work:
 
 - Do exactly the tasks the plan gives you, in the current checkout.
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
-- For a new email, write `html.mjml` and `plain.txt` from the existing components, following "How Patr emails read" below. Add the struct and its `EmailTemplateType` variant, and send it from where the plan says.
-- Verify with `cargo check -p api`. Only the cloud flavour is verified for now.
+- For a new email, write `html.mjml` and `plain.txt` from the existing components, following "How Patr emails read" above. Add the struct and its `EmailTemplateType` variant, and send it from where the plan says.
+- Add or update tests in `api/tests/mailer.rs`, and verify with `cargo check -p api` and `just api test mailer`. Only the cloud flavour is verified for now.
 - List the docs the plan deferred in your report, so they aren't lost.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.

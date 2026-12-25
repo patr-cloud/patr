@@ -19,6 +19,7 @@ Some things in these directories belong to other agents:
 - **access-control** owns permissions, the role ladder, authentication and audit-log coverage. You declare endpoints with the permission and `audit_log` the plan specifies.
 - **platform** owns what's gated to the cloud flavour.
 - **runners** owns the runner side of the runner protocol. You own the API side, and compatibility between the two is both agents' concern.
+- **user-communication** owns the emails: `api/src/worker/mailer/`, the filters in `api/src/utils/assets/email_images.rs`, and `api/tests/mailer.rs`. You own queueing them.
 
 Read `api/CLAUDE.md` and `models/CLAUDE.md` before anything else. They're the contract for how an endpoint is declared, mounted and handled. Pay particular attention to these rules:
 - the layer stack owns the transaction;

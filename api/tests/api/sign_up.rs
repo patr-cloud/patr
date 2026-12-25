@@ -291,6 +291,28 @@ async fn invite_only_allows_a_sign_up_with_a_live_invite() {
 	);
 }
 
+/// Postgres lowercases `İ` to a plain `i`, but mail to the two domains goes to
+/// different places, so an invite for one mustn't let the other in.
+#[tokio::test]
+async fn invite_only_refuses_a_look_alike_of_an_invited_email() {
+	let mut setup = setup().await.expect("failed to setup test server");
+	let inviter = Inviter::new(&setup).await;
+	setup.set_sign_up_mode(SignUpMode::InviteOnly).await;
+
+	let local_part = random_name(8);
+	inviter
+		.invite(&setup, &format!("{local_part}@initech.com"))
+		.await;
+	let look_alike = format!("{local_part}@İnitech.com");
+
+	assert_eq!(
+		error_of(&sign_up(&setup, &look_alike, "Test").await),
+		ErrorType::InviteRequired
+	);
+	assert_eq!(pending_otp_hash(&setup, &look_alike).await, None);
+	assert_eq!(queued_otp_emails(&setup, &look_alike).await, 0);
+}
+
 /// An invite that is gone by the time the OTP is entered no longer allows the
 /// sign-up, and a new one lets the user finish the same sign-up.
 #[tokio::test]
