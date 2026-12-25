@@ -210,6 +210,89 @@ export const enterReplacement = (loadingState: Element, wasShown: boolean) => {
 	});
 };
 
+/** How long a skeleton takes to turn into rows, and to go when there are none. */
+const SKELETON_FADE_MS = 500;
+const SKELETON_EXIT_MS = 100;
+
+/**
+ * Turns a list's skeleton into the list. A copy of the skeleton stays on top of
+ * the rows and slowly fades away. If there turn out to be no rows it goes quickly,
+ * and an empty state waits for it to be gone. Call it just before the skeleton is
+ * removed.
+ *
+ * @param wasShown  see `enterReplacement`, which this leaves it to if the
+ *                  skeleton hasn't become visible yet
+ */
+export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean) => {
+	const visibility = Number(getComputedStyle(skeleton).opacity);
+	const parent = skeleton.parentElement;
+	const container = skeleton.offsetParent;
+	if (!visibility || !parent || !container) {
+		enterReplacement(skeleton, wasShown);
+		return;
+	}
+
+	const leftAt = performance.now();
+	const before = new Set(parent.children);
+	const { left, top, width } = skeleton.getBoundingClientRect();
+	const origin = container.getBoundingClientRect();
+	const headHeight = skeleton.querySelector("thead")?.offsetHeight ?? 0;
+	const shimmer = skeleton
+		.getAnimations({ subtree: true })
+		.find((animation) => animation instanceof CSSAnimation && animation.animationName === "motion-shimmer");
+
+	const copy = skeleton.lastElementChild!.cloneNode(true) as HTMLElement;
+	copy.style.opacity = String(visibility);
+	copy.style.setProperty("--shimmer-delay", `-${shimmer?.currentTime ?? 0}ms`);
+
+	const overlay = document.createElement("div");
+	overlay.inert = true;
+	overlay.ariaHidden = "true";
+	overlay.append(copy);
+	Object.assign(overlay.style, {
+		position: "absolute",
+		overflow: "hidden",
+		left: `${left - origin.left}px`,
+		top: `${top - origin.top}px`,
+		width: `${width}px`,
+		bottom: "0",
+	});
+
+	queueMicrotask(() => {
+		// The page was left, or the tab was and the new one is already coming in.
+		if (!container.isConnected || cascadedAt >= leftAt) return;
+
+		const added = [...parent.children].filter((child) => !before.has(child));
+		const hasRows = added.some((child) => child.querySelector("tbody .table-row"));
+		if (added.some((child) => child.querySelector("table"))) {
+			// The headings are the same in both, so only what's under them is covered.
+			overlay.style.top = `${top - origin.top + headHeight}px`;
+			overlay.style.background = getComputedStyle(container).backgroundColor;
+			copy.style.marginTop = `-${headHeight}px`;
+			const head = copy.querySelector("thead");
+			if (head) {
+				head.textContent = "";
+				head.style.height = `${headHeight}px`;
+			}
+			for (const child of added) {
+				child.querySelector("thead")?.animate([{ opacity: visibility }], { duration: SKELETON_FADE_MS });
+			}
+		} else {
+			for (const child of added) enter(child, "none", 150, SKELETON_EXIT_MS);
+		}
+
+		container.append(overlay);
+		overlay
+			.animate([{ opacity: 1 }, { opacity: 0 }], {
+				duration: hasRows ? SKELETON_FADE_MS : SKELETON_EXIT_MS,
+				easing: "ease",
+				fill: "forwards",
+			})
+			.finished.catch(() => {})
+			.finally(() => overlay.remove());
+	});
+};
+
 /**
  * Slides a page in. A `PageContainer` stays in place and moves what's in it, so
  * that it can cut off what sticks out. That would otherwise flash a scrollbar.

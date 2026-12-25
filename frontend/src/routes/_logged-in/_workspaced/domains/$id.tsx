@@ -19,6 +19,7 @@ import {
 	ErrorState,
 	Input,
 	InputDropdown,
+	ListSkeleton,
 	LoadingState,
 	PageContainer,
 	PageContainerBody,
@@ -49,6 +50,9 @@ import ManageUrlRow from "./-components/managed-url-component";
 import { requireUuidParam } from "~/utils/validation";
 
 type urlTypeT = "proxyUrl" | "redirect" | "proxyDeployment";
+
+const URL_COLUMN_GRIDS = ["flex-4", "flex-4", "flex-2", "flex-2"];
+const URL_HEADINGS = ["URL", "Type", "Served by Patr", "Actions"];
 
 const DomainInfo = () => {
 	const params = Route.useParams();
@@ -468,13 +472,22 @@ const DomainInfo = () => {
 									</form>
 								</Show>
 
-								<Suspense fallback={<LoadingState label="Loading managed URLs..." />}>
-									<div class="flex flex-col gap-2 items-start w-5/5 mt-4">
+								<div class="flex flex-col gap-2 items-start w-5/5 mt-4">
+									<Suspense
+										fallback={
+											<ListSkeleton
+												label="Loading managed URLs..."
+												column_grids={URL_COLUMN_GRIDS}
+												headings={URL_HEADINGS}
+												cells={["text", "text", "icon", "icon"]}
+											/>
+										}
+									>
 										<Table
 											stale={managedUrlsQuery.isPlaceholderData}
-											column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
+											column_grids={URL_COLUMN_GRIDS}
 											rows={managedUrlsQuery.data?.urls || []}
-											headings={["URL", "Type", "Served by Patr", "Actions"]}
+											headings={URL_HEADINGS}
 											renderRow={(item) =>
 												domainInfo() && (
 													<ManageUrlRow
@@ -491,8 +504,8 @@ const DomainInfo = () => {
 											state={pagination}
 											loading={managedUrlsQuery.isPlaceholderData}
 										/>
-									</div>
-								</Suspense>
+									</Suspense>
+								</div>
 							</Show>
 						</PageContainerBody>
 					</Show>

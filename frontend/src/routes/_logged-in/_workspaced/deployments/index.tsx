@@ -13,7 +13,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -97,6 +97,9 @@ const DeploymentListRow = (props: { item: WithId<Deployment>; runnerName: string
 	);
 };
 
+const COLUMN_GRIDS = ["flex-4", "flex-2", "flex-3", "flex-3"];
+const HEADINGS = ["Name", "Status", "Runner", "ID"];
+
 const ListDeploymentsPage = () => {
 	const isAllowedCreate = useIsAllowed("deployment", "create", undefined);
 	const navigate = useNavigate();
@@ -129,6 +132,8 @@ const ListDeploymentsPage = () => {
 	// Read by the rows, so that the list waits for the names and not the whole page.
 	const runnerName = (id: string) => runnersQuery.data?.runners.find((runner) => runner.id === id)?.name ?? "Unknown";
 
+	const isEmpty = () => !deploymentsQuery.isPending && (deploymentsQuery.data?.deployments?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>Deployments | Patr</Title>
@@ -141,13 +146,7 @@ const ListDeploymentsPage = () => {
 					]}
 					subText="A deployment represents a containerized application running on a runner."
 					actions={() => (
-						<Show
-							when={
-								isAllowedCreate() &&
-								deploymentsQuery.isSuccess &&
-								(deploymentsQuery.data?.deployments?.length ?? 0) > 0
-							}
-						>
+						<Show when={isAllowedCreate() && !isEmpty()}>
 							<Link href="/deployments/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Create Deployment
 							</Link>
@@ -161,7 +160,20 @@ const ListDeploymentsPage = () => {
 							<ErrorState message={`Error loading deployments: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading deployments..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading deployments..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "chip", "text", "long"]}
+									card={{
+										chip: true,
+										fields: [{ label: "Runner" }, { label: "ID", copyable: true }],
+									}}
+								/>
+							}
+						>
 							<Show
 								when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
 								fallback={
@@ -197,9 +209,9 @@ const ListDeploymentsPage = () => {
 								<div class="hidden md:block">
 									<Table
 										stale={deploymentsQuery.isPlaceholderData}
-										column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
+										column_grids={COLUMN_GRIDS}
 										rows={deploymentsQuery.data?.deployments || []}
-										headings={["Name", "Status", "Runner", "ID"]}
+										headings={HEADINGS}
 										renderRow={(item) => (
 											<DeploymentListRow item={item} runnerName={runnerName(item.runner)} />
 										)}

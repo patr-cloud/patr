@@ -16,13 +16,13 @@ import {
 	CopyableFieldVariant,
 	EmptyState,
 	Link,
+	ListSkeleton,
 	Pagination,
 	StatusChip,
 	ClickableCard,
 	ClickableRow,
 	ErrorState,
 	IconButton,
-	LoadingState,
 	morphTarget,
 } from "~/components";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
@@ -151,7 +151,7 @@ const VerificationIcon = (props: { domain: WorkspaceDomain }) => {
 		<Show when={!props.domain.isVerified && canVerify()} fallback={null}>
 			<Modal
 				renderTrigger={(setOpen) => (
-					<IconButton label="Verify domain" onClick={() => setOpen(true)}>
+					<IconButton label="Verify domain" onClick={() => setOpen(true)} class="-my-1">
 						<FiAlertCircle size={14} class="text-yellow-500" />
 					</IconButton>
 				)}
@@ -184,6 +184,9 @@ const DomainCard = (props: { item: WorkspaceDomain }) => {
 	);
 };
 
+const COLUMN_GRIDS = ["flex-5", "flex-4"];
+const HEADINGS = ["Domain", "Status"];
+
 const ListDomainsPage = () => {
 	const navigate = useNavigate();
 
@@ -212,6 +215,8 @@ const ListDomainsPage = () => {
 		pagination
 	);
 
+	const isEmpty = () => !domainsQuery.isPending && (domainsQuery.data?.domains?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>Domains | Patr</Title>
@@ -224,13 +229,7 @@ const ListDomainsPage = () => {
 					]}
 					subText="Configure custom domains to route traffic to your deployments."
 					actions={() => (
-						<Show
-							when={
-								isCreateAllowed() &&
-								domainsQuery.isSuccess &&
-								(domainsQuery.data?.domains?.length ?? 0) > 0
-							}
-						>
+						<Show when={isCreateAllowed() && !isEmpty()}>
 							<Link href="/domains/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Add Domain
 							</Link>
@@ -243,7 +242,17 @@ const ListDomainsPage = () => {
 							<ErrorState message={`Error loading domains: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading domains..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading domains..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "chip"]}
+									card={{ chip: true }}
+								/>
+							}
+						>
 							<Show
 								when={(domainsQuery.data?.domains?.length ?? 0) > 0}
 								fallback={
@@ -276,9 +285,9 @@ const ListDomainsPage = () => {
 								<div class="hidden md:block">
 									<Table
 										stale={domainsQuery.isPlaceholderData}
-										column_grids={["flex-5", "flex-4"]}
+										column_grids={COLUMN_GRIDS}
 										rows={domainsQuery.data?.domains || []}
-										headings={["Domain", "Status"]}
+										headings={HEADINGS}
 										renderRow={(item) => (
 											<ClickableRow
 												link={linkOptions({ to: "/domains/$id", params: { id: item.id } })}
