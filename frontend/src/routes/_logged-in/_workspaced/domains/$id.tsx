@@ -63,7 +63,9 @@ const DomainInfo = () => {
 			? DEPLOYMENT_DOMAIN
 				? `ingress.${DEPLOYMENT_DOMAIN}`
 				: "your ingress hostname"
-			: (apiEnvironment.data?.baseDomain ?? "Loading...");
+			: apiEnvironment.data?.deploymentType === "selfHosted"
+				? apiEnvironment.data.baseDomain
+				: "Loading...";
 
 	const [subDomain, setSubDomain] = createSignal("");
 	const [path, setPath] = createSignal("");

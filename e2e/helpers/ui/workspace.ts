@@ -4,7 +4,8 @@ import { DASHBOARD_URL } from '@/helpers/urls';
 import { HYDRATION_TIMEOUT } from '@/helpers/config';
 
 // Frontend reference:
-//   frontend/src/components/create-first-workspace.tsx  (zero-workspace screen)
+//   frontend/src/components/no-workspace.tsx  (zero-workspace screen)
+//   frontend/src/components/create-first-workspace.tsx  (its create form)
 //   frontend/src/routes/_logged-in/_workspaced/workspace_/new.tsx
 //   frontend/src/routes/_logged-in/_workspaced/workspace/index.tsx
 //   frontend/src/components/sidebar/workspace-switcher.tsx
@@ -41,12 +42,18 @@ export async function submitFirstWorkspace(page: Page): Promise<void> {
 	await firstWorkspaceButton(page).click();
 }
 
-// Asserts the zero-workspace create screen is showing. Keys off the distinct
-// heading, since this screen and /workspace/new both use `#workspace-name`.
+// Asserts the zero-workspace create screen is showing, for someone without any
+// invites. Keys off the distinct heading, since this screen and /workspace/new
+// both use `#workspace-name`.
 export async function expectFirstWorkspaceScreen(page: Page, timeout = 10_000): Promise<void> {
 	await expect(page.getByRole('heading', { name: /Create your workspace/i })).toBeVisible({
 		timeout,
 	});
+}
+
+// The Join button of one invite on the zero-workspace screen.
+export function joinWorkspaceButton(page: Page, workspaceName: string) {
+	return page.getByRole('button', { name: `Join ${workspaceName}`, exact: true });
 }
 
 // ---------- /workspace/new ----------

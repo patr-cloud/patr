@@ -193,12 +193,13 @@ pub async fn invite_user_to_workspace(
 	state
 		.worker
 		.send_email(
-			email.into_owned(),
+			email.to_string(),
 			WorkspaceInviteEmail {
 				workspace_name,
 				invited_by: actor_data.actor.display_name(),
+				email: email.into_owned(),
 				accept_url: accept_url.clone(),
-				expiry: constants::WORKSPACE_INVITE_VALIDITY.to_string(),
+				expiry: constants::WORKSPACE_INVITE_VALIDITY,
 			},
 		)
 		.await

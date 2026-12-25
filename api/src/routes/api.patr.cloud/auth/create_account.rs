@@ -174,7 +174,7 @@ pub async fn create_account(
 					first_name: first_name.to_string(),
 					email: email.to_string(),
 					otp,
-					otp_expiry: constants::OTP_VALIDITY.to_string(),
+					otp_expiry: constants::OTP_VALIDITY,
 				},
 			)
 			.await

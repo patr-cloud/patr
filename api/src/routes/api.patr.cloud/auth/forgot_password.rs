@@ -153,7 +153,7 @@ pub async fn forgot_password(
 				first_name: user_data.first_name,
 				email: user_data.email,
 				otp_code: password_reset_token,
-				otp_expiry: constants::OTP_VALIDITY.to_string(),
+				otp_expiry: constants::OTP_VALIDITY,
 			},
 		)
 		.await?;

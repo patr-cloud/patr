@@ -16,6 +16,7 @@ import {
 	useToast,
 } from "~/components";
 import { createAsyncAction } from "~/hooks";
+import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { validatePassword } from "~/utils/validation";
 
@@ -75,7 +76,7 @@ const ResetPassword = () => {
 			return;
 		}
 
-		if (!turnstileToken()) {
+		if (IS_CLOUD && !turnstileToken()) {
 			toast("Please complete the security verification", "error");
 			return;
 		}
@@ -84,7 +85,7 @@ const ResetPassword = () => {
 			email: email().trim(),
 			password: pwd,
 			verificationToken: otpDigits().join(""),
-			cfTurnstileToken: turnstileToken(),
+			cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
 		};
 
 		const resp = await httpRequest("/api/auth/reset-password", {
@@ -115,12 +116,13 @@ const ResetPassword = () => {
 		<>
 			<Title>Reset Password | Patr</Title>
 			<form
+				method="post"
 				noValidate
 				onSubmit={onSubmit}
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
-				<div class="mb-10 items-center justify-between flex flex-row">
+				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
 					<h1 class="font-bold text-2xl text-white">Reset Password</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Remembered it?</div>
@@ -207,15 +209,17 @@ const ResetPassword = () => {
 				</Show>
 
 				{/* Turnstile Widget */}
-				<div class="mt-6 flex justify-center">
-					<Turnstile
-						ref={(handle) => (turnstile = handle)}
-						onVerify={setTurnstileToken}
-						onExpire={() => setTurnstileToken("")}
-						onError={() => setTurnstileToken("")}
-						action="reset-password"
-					/>
-				</div>
+				{IS_CLOUD && (
+					<div class="mt-6 flex justify-center">
+						<Turnstile
+							ref={(handle) => (turnstile = handle)}
+							onVerify={setTurnstileToken}
+							onExpire={() => setTurnstileToken("")}
+							onError={() => setTurnstileToken("")}
+							action="reset-password"
+						/>
+					</div>
+				)}
 
 				{/* Submit */}
 				<div class="pt-8 w-full flex flex-row items-center justify-between">
@@ -228,7 +232,7 @@ const ResetPassword = () => {
 						variant={ButtonVariant.Contained}
 						class="py-4 text-base font-semibold px-8"
 						type="submit"
-						disabled={!turnstileToken() || otpDigits().some((d) => d === "")}
+						disabled={(IS_CLOUD && !turnstileToken()) || otpDigits().some((d) => d === "")}
 					>
 						Reset Password
 					</Button>
@@ -246,7 +250,8 @@ const ResetPassword = () => {
 export const Route = createFileRoute("/_logged-out/reset-password")({
 	validateSearch: (search: Record<string, unknown>): { email?: string; otp?: string } => ({
 		email: (search.email as string) || undefined,
-		otp: (search.otp as string) || undefined,
+		// The router parses a code that doesn't start with 0 as a number.
+		otp: String(search.otp ?? "") || undefined,
 	}),
 	component: ResetPassword,
 });

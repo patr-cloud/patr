@@ -1,37 +1,21 @@
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/solid-router";
+import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { onMount } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import type { SocialLoginCallbackResponse } from "~/bindings";
 import { useToast } from "~/components";
-import { useAuthState } from "~/hooks";
+import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import GithubInviteRequired from "../-components/github-invite-required";
 
 const GithubCallback = () => {
-	const [, setAuthState] = useAuthState();
-	const router = useRouter();
+	const finishLogin = useFinishLogin();
 	const navigate = useNavigate();
 	const toast = useToast();
 
 	const search = Route.useSearch();
 
-	const setLoggedIn = async (accessToken: string, refreshToken: string) => {
-		const newAuth = {
-			type: "LoggedIn" as const,
-			accessToken,
-			refreshToken,
-		};
-		setAuthState(newAuth);
-		router.update({
-			...router.options,
-			context: {
-				...router.options.context,
-				auth: newAuth,
-			},
-		});
-		await router.invalidate();
-		navigate({ to: "/", replace: true });
-	};
+	const [isInviteRequired, setIsInviteRequired] = createSignal(false);
 
 	onMount(async () => {
 		const { code, state } = search();
@@ -48,6 +32,11 @@ const GithubCallback = () => {
 		});
 
 		if (!resp.ok) {
+			if (resp.data?.error === "inviteRequired") {
+				setIsInviteRequired(true);
+				return;
+			}
+
 			toast(
 				resp.data?.error === "socialLoginFailed"
 					? "GitHub sign-in failed. Please try again."
@@ -62,7 +51,7 @@ const GithubCallback = () => {
 
 		switch (data.status) {
 			case "loggedIn":
-				await setLoggedIn(data.accessToken, data.refreshToken);
+				await finishLogin(data);
 				break;
 
 			case "setupRequired":
@@ -84,9 +73,11 @@ const GithubCallback = () => {
 		<>
 			<Title>GitHub Sign-In | Patr</Title>
 
-			<div class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium text-center">
-				<p class="text-gray-300 text-base">Signing in with GitHub...</p>
-			</div>
+			<Show when={!isInviteRequired()} fallback={<GithubInviteRequired />}>
+				<div class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium text-center">
+					<p class="text-gray-300 text-base">Signing in with GitHub...</p>
+				</div>
+			</Show>
 
 			<div class="absolute bottom-6 left-0 right-0 text-center">
 				<p class="text-gray-500 text-xs">&copy; {new Date().getFullYear()} Patr. All rights reserved.</p>

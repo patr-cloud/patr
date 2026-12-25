@@ -101,12 +101,13 @@ pub async fn resend_workspace_invite(
 	state
 		.worker
 		.send_email(
-			invite.email,
+			invite.email.clone(),
 			WorkspaceInviteEmail {
 				workspace_name,
 				invited_by: actor_data.actor.display_name(),
+				email: invite.email,
 				accept_url: accept_url.clone(),
-				expiry: constants::WORKSPACE_INVITE_VALIDITY.to_string(),
+				expiry: constants::WORKSPACE_INVITE_VALIDITY,
 			},
 		)
 		.await

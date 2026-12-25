@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, Show } from "solid-js";
+import { createSignal, ErrorBoundary, onMount, Show, Suspense } from "solid-js";
 import { CreateAccountRequest, SocialLoginInitiateResponse } from "~/bindings";
 import {
 	Alert,
@@ -14,9 +14,12 @@ import {
 	type TurnstileHandle,
 } from "~/components";
 import { createAsyncAction } from "~/hooks";
+import { useApiEnvironmentQuery } from "~/hooks/fetch";
 import { ButtonVariant } from "~/utils/color";
-import { cloudOnly, IS_CLOUD } from "~/utils/env";
+import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import { readPendingInvite } from "~/utils/pending-invite";
+import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { validateEmail, validateNameField, validatePassword } from "~/utils/validation";
 
 interface FieldErrors {
@@ -33,6 +36,19 @@ const emptyErrors: FieldErrors = {
 	email: "",
 	password: "",
 	confirmPassword: "",
+};
+
+const InviteOnlyNotice = () => {
+	const apiEnvironmentQuery = useApiEnvironmentQuery({ silent: true });
+
+	return (
+		<Show when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly"}>
+			<p class="mb-6 p-4 bg-secondary-light border border-border-color rounded-xs text-grey text-sm">
+				You need an invite to sign up. Use the email address your invite was sent to. No invite? Ask a workspace
+				admin to send you one.
+			</p>
+		</Show>
+	);
 };
 
 const SignUp = () => {
@@ -71,6 +87,15 @@ const SignUp = () => {
 	const [turnstileToken, setTurnstileToken] = createSignal<string>("");
 	let turnstile: TurnstileHandle | undefined;
 	const [errors, setErrors] = createSignal<FieldErrors>({ ...emptyErrors });
+	/** Whether the email was turned down in a way that logging in could solve. */
+	const [suggestLogin, setSuggestLogin] = createSignal(false);
+	/** An error with the sign-up as a whole, rather than with one field. */
+	const [formError, setFormError] = createSignal("");
+
+	onMount(() => {
+		const invitedEmail = readPendingInvite()?.email;
+		if (invitedEmail && !email()) setEmail(invitedEmail);
+	});
 
 	const [showPasswordStrength, setShowPasswordStrength] = createSignal(false);
 	const [passwordAnchor, setPasswordAnchor] = createSignal<HTMLDivElement>();
@@ -118,6 +143,8 @@ const SignUp = () => {
 	};
 
 	const { execute: submitSignUp, isLoading } = createAsyncAction(async () => {
+		setFormError("");
+		setSuggestLogin(false);
 		if (!validateInputs()) return;
 
 		if (IS_CLOUD && !turnstileToken()) {
@@ -125,9 +152,9 @@ const SignUp = () => {
 			return;
 		}
 
+		// No password: it's only sent along with the code, from the next page.
 		const requestBody: CreateAccountRequest = {
-			email: email(),
-			password: password(),
+			email: email().trim(),
 			firstName: firstName(),
 			lastName: lastName(),
 			cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
@@ -141,14 +168,30 @@ const SignUp = () => {
 		turnstile?.reset();
 
 		if (resp.ok) {
-			navigate({ to: "/sign-up/confirm", search: { email: email(), otp: undefined } });
+			const previous = pendingSignUp();
+			const isCodeReused =
+				previous?.email === requestBody.email && Date.now() - previous.codeSentAt < SIGN_UP_CODE_COOLDOWN_MS;
+			setPendingSignUp({
+				email: requestBody.email,
+				password: password(),
+				codeSentAt: isCodeReused ? previous.codeSentAt : Date.now(),
+			});
+			navigate({ to: "/sign-up/confirm", search: { email: requestBody.email, otp: undefined } });
 		} else {
 			switch (resp.data.error) {
 				case "emailUnavailable":
 					setErrors((prev) => ({ ...prev, email: "Email is already in use." }));
+					setSuggestLogin(true);
+					break;
+				case "inviteRequired":
+					setErrors((prev) => ({
+						...prev,
+						email: "There's no active invite for this email. Check that it's the address your invite was sent to, or ask for a new one.",
+					}));
+					setSuggestLogin(true);
 					break;
 				default:
-					toast("Error creating account: " + resp.statusText, "error");
+					setFormError("Couldn't sign you up. Please try again.");
 					break;
 			}
 		}
@@ -159,16 +202,17 @@ const SignUp = () => {
 			<Title>Sign Up | Patr</Title>
 			{/* Sign Up Card */}
 			<form
+				method="post"
 				noValidate
 				onSubmit={async (e) => {
 					e.preventDefault();
 					await submitSignUp().catch((e) => {
-						toast("An unexpected error occurred. Please try again.", "error");
+						setFormError("Couldn't sign you up. Please try again.");
 						console.error("Unexpected error during sign-up:", e);
 						setTurnstileToken("");
 					});
 				}}
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row">
@@ -180,6 +224,13 @@ const SignUp = () => {
 						</Link>
 					</div>
 				</div>
+
+				{/* Signing up has to work without knowing the sign-up mode */}
+				<ErrorBoundary fallback={null}>
+					<Suspense>
+						<InviteOnlyNotice />
+					</Suspense>
+				</ErrorBoundary>
 
 				{/* Form */}
 				<div>
@@ -232,7 +283,7 @@ const SignUp = () => {
 					<Input
 						type={InputType.Email}
 						placeholder="Email Address"
-						autocomplete="email"
+						autocomplete="username"
 						required={true}
 						name="email"
 						id="email"
@@ -247,6 +298,14 @@ const SignUp = () => {
 					<Show when={errors().email}>
 						<div class="mt-1">
 							<Alert message={errors().email} type="error" />
+							<Show when={suggestLogin()}>
+								<p class="mt-1 text-gray-400 text-sm">
+									Already have an account?&nbsp;
+									<Link class="text-primary hover:underline" to="/login">
+										Log in
+									</Link>
+								</p>
+							</Show>
 						</div>
 					</Show>
 
@@ -314,6 +373,12 @@ const SignUp = () => {
 						</div>
 					)}
 
+					<Show when={formError()}>
+						<div class="mt-6">
+							<Alert message={formError()} type="error" />
+						</div>
+					</Show>
+
 					{/* Sign Up Button */}
 					<div class="pt-8 w-full flex flex-row items-center justify-between">
 						<Link
@@ -329,7 +394,7 @@ const SignUp = () => {
 							type="submit"
 							loading={isLoading}
 							loadingContent={() => <span>Signing up...</span>}
-							disabled={!turnstileToken()}
+							disabled={IS_CLOUD && !turnstileToken()}
 						>
 							Sign Up
 						</Button>
@@ -374,8 +439,6 @@ const SignUp = () => {
 	);
 };
 
-export const Route = createFileRoute("/_logged-out/sign-up/")(
-	cloudOnly({
-		component: SignUp,
-	})
-);
+export const Route = createFileRoute("/_logged-out/sign-up/")({
+	component: SignUp,
+});

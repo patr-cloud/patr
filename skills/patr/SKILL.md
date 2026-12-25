@@ -53,7 +53,7 @@ that applies before starting on the task:
 | `update=available` | Offer the upgrade. See "Upgrade". |
 | `logged_in=no` | Walk the user through logging in. See "Log in". |
 | `logged_in=unknown` | Read the reason after it. A refused or expired token means logging in again; a network error means trying again. |
-| `workspace=none` | List them with `patr workspaces` and ask the user which one, then `patr workspace switch <name>`. |
+| `workspace=none` | List them with `patr workspaces` and ask the user which one, then `patr workspace switch <name>`. If the list is empty, they join or create one at <https://app.patr.cloud>, which shows the invites waiting for them. If the switch is refused, see "The token can't do it" in `references/troubleshooting.md`. |
 | `newer_than_skill=` | See "When the CLI and this skill disagree". |
 
 With none of those, the CLI is ready: go on to the task, and leave the check out of your reply. If
@@ -95,14 +95,17 @@ Give them every step below, with the names of the fields: people get stuck on th
 "create a token" alone is where they give up.
 
 1. They open <https://app.patr.cloud/profile/api-tokens/new>, signing in first, or signing up if
-   they have no account.
+   they have no account. Signing up may need an invite, and then only works with the address it was
+   sent to. Someone in no workspace can't make a token yet: they first join or create one at
+   <https://app.patr.cloud>, which shows the invites waiting for them.
 2. **Token Name**: anything they will recognise, such as `CLI on my laptop`.
 3. **Allowed IP(s)** and **Token Validity**: leave both empty unless they want the token limited.
    Empty means any address, and valid until they delete it.
 4. **Workspace Permissions**: switch on every workspace the CLI should work in. For each one, pick
    **Super Admin**, which is offered in workspaces they own and lets the token do everything they
    can, or **Specific Permissions** and the roles to give it. The token can't reach a workspace
-   that is left off.
+   that is left off, or one they join or create later, until they switch it on for the token in
+   the dashboard.
 5. They create it and copy the token. It is shown once.
 6. **In their own terminal, not through you**, they run `patr login` and paste the token when it
    asks. The input is hidden.

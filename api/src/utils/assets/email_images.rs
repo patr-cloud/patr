@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use aws_config::Region;
 use aws_credential_types::Credentials;
 use aws_sdk_s3::{Client as S3Client, config::Builder as S3Builder, primitives::ByteStream};
@@ -28,6 +30,56 @@ pub fn asset_url(filename: &str, _env: &dyn askama::Values) -> askama::Result<St
 		} else {
 			"https://assets.patr.cloud"
 		}
+	))
+}
+
+#[askama::filter_fn]
+/// Askama custom filter for a name that somebody other than the recipient may
+/// have chosen, such as the one on a sign-up. Keeps it on one line, and puts a
+/// zero-width space after the characters that would make a mail client turn it
+/// into a link.
+///
+/// Usage in templates: `{{ first_name|user_text }}`
+pub fn user_text(text: impl Display, _env: &dyn askama::Values) -> askama::Result<String> {
+	let mut result = String::new();
+	for character in text.to_string().chars() {
+		// The last two are Unicode's own line and paragraph separators
+		if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+			result.push(' ');
+			continue;
+		}
+
+		result.push(character);
+		if matches!(character, '.' | ':' | '/' | '@') {
+			result.push('\u{200B}');
+		}
+	}
+	Ok(result)
+}
+
+#[askama::filter_fn]
+/// Askama custom filter that writes out how long something is valid for, in the
+/// largest unit that gives a whole number, such as `7 days` or `15 minutes`.
+///
+/// Usage in templates: `{{ expiry|human_duration }}`
+pub fn human_duration(
+	duration: &time::Duration,
+	_env: &dyn askama::Values,
+) -> askama::Result<String> {
+	let seconds = duration.whole_seconds();
+	let (amount, unit) = if seconds % 86_400 == 0 {
+		(duration.whole_days(), "day")
+	} else if seconds % 3_600 == 0 {
+		(duration.whole_hours(), "hour")
+	} else if seconds % 60 == 0 {
+		(duration.whole_minutes(), "minute")
+	} else {
+		(seconds, "second")
+	};
+
+	Ok(format!(
+		"{amount} {unit}{}",
+		if amount == 1 { "" } else { "s" }
 	))
 }
 

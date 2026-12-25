@@ -89,6 +89,11 @@ export const inviteKeys = {
 	list: (workspaceId: string) => [...inviteKeys.all(workspaceId), "list"] as const,
 };
 
+export const userInviteKeys = {
+	all: () => ["userInvites"] as const,
+	list: () => [...userInviteKeys.all(), "list"] as const,
+};
+
 export const apiTokenKeys = {
 	all: () => ["apiTokens"] as const,
 	list: (page: string | undefined, count: string | undefined) =>

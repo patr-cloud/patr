@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT workspace_user_invite.workspace_id, workspace_user_invite.email, workspace_user_invite.expiry, workspace_user_invite.invited_by FROM workspace_user_invite INNER JOIN workspace ON workspace.id = workspace_user_invite.workspace_id WHERE workspace_user_invite.id = $1 AND workspace.deleted IS NULL FOR UPDATE OF workspace_user_invite;",
+  "query": "SELECT workspace_user_invite.workspace_id, workspace_user_invite.email, workspace_user_invite.expiry, workspace_user_invite.invited_by, workspace.name::TEXT AS \"workspace_name!\" FROM workspace_user_invite INNER JOIN workspace ON workspace.id = workspace_user_invite.workspace_id WHERE workspace_user_invite.id = $1 AND workspace.deleted IS NULL FOR UPDATE OF workspace_user_invite;",
   "describe": {
     "columns": [
       {
@@ -51,6 +51,12 @@
             "name": "invited_by"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "workspace_name!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -62,8 +68,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "15027bbe41bfd5f510cbbdc54c236f6b2078dd86e69009ef4dd77b59981249a1"
+  "hash": "db541bf17358504563f264277094ce2655d4f7bd4009aee75b6ad383f08b7a58"
 }

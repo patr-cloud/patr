@@ -114,3 +114,41 @@ export async function markDomainVerified(domainId: string): Promise<void> {
 		[domainId],
 	);
 }
+
+// With sign-ups set to invite-only, an account needs an invite and an invite
+// needs an account to send it. This breaks the circle: it invites an email from
+// a workspace whose owner only exists as rows, and nobody can log in as.
+// Returns the invite's ID.
+export async function seedWorkspaceInvite(email: string): Promise<string> {
+	const { rows } = await pool.query<{ id: string }>(
+		`WITH inviter_actor AS (
+			INSERT INTO actor(id, actor_type, created)
+			VALUES (gen_random_uuid(), 'user', NOW())
+			RETURNING id
+		), inviter AS (
+			INSERT INTO "user"(id, password, first_name, last_name, created, email, workspace_limit)
+			SELECT id, '', 'Seeded', 'Inviter', NOW(), 'inviter-' || id::text || '@example.com', 1
+			FROM inviter_actor
+			RETURNING id
+		), workspace_id AS (
+			SELECT gen_random_uuid() AS id
+		), workspace_resource AS (
+			INSERT INTO resource(id, resource_type_id, workspace_id, created)
+			SELECT workspace_id.id, resource_type.id, workspace_id.id, NOW()
+			FROM workspace_id, resource_type
+			WHERE resource_type.name = 'workspace'
+			RETURNING id
+		), seeded_workspace AS (
+			INSERT INTO workspace(id, name, super_admin_id)
+			SELECT workspace_resource.id, 'seeded-' || workspace_resource.id::text, inviter.id
+			FROM workspace_resource, inviter
+			RETURNING id, super_admin_id
+		)
+		INSERT INTO workspace_user_invite(id, workspace_id, email, expiry, invited_by, created)
+		SELECT gen_random_uuid(), id, $1::citext, NOW() + INTERVAL '1 day', super_admin_id, NOW()
+		FROM seeded_workspace
+		RETURNING REPLACE(id::text, '-', '') AS id`,
+		[email],
+	);
+	return rows[0]!.id;
+}

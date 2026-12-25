@@ -93,17 +93,7 @@ const InviteMember = () => {
 
 			queryClient.invalidateQueries({ queryKey: inviteKeys.all(workspaceId) });
 			toast("Invite sent", "success");
-			// The accept token is returned exactly once — it is stored hashed —
-			// so hand it back through history state rather than dropping it on
-			// navigation. Not a search param: it would put a live invite token
-			// in the URL, the history and any referrer.
-			navigate({
-				to: "/workspace/members",
-				state: (prev) => ({
-					...prev,
-					newInvite: { id: response.data.id, acceptUrl: response.data.acceptUrl },
-				}),
-			});
+			backToMembers();
 		},
 		() => {
 			if (!email().trim()) {
@@ -153,6 +143,7 @@ const InviteMember = () => {
 									value={email()}
 									onInput={(e) => setEmail(e.currentTarget.value)}
 								/>
+								<p class="text-grey text-xs">They'll need to sign up with this exact address.</p>
 							</div>
 
 							<div class="flex flex-col gap-2">

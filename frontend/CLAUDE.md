@@ -18,7 +18,7 @@ Every value a user types into the deployment environment-variable editor runs th
 ## Structure
 
 - `src/routes/` — file-based routes. `_logged-in/` is auth-guarded (`beforeLoad` redirect); route-local components go in a `-components/` subdir (the `-` prefix excludes them from routing); a trailing `_` opts out of layout nesting.
-  - **There is no `/onboard` route.** When a user has no workspace, `_workspaced.tsx` renders `<CreateFirstWorkspace />` inline in the content area instead of redirecting — don't reintroduce a redirect (it raced the workspace query and hung). Non-workspaced pages like `profile/` sit directly under `_logged-in/`.
+  - **There is no `/onboard` route.** When a user has no workspace, `_workspaced.tsx` renders `<NoWorkspace />` (their pending invites and, on cloud, the create-workspace form) inline in the content area instead of redirecting — don't reintroduce a redirect (it raced the workspace query and hung). Non-workspaced pages like `profile/` sit directly under `_logged-in/`.
 - `src/components/` — reusable components, exported through the `components/index.tsx` barrel. **Import from `~/components`, never deep paths.**
 - `src/hooks/` — `state-hooks.tsx` (auth/workspace context), `actions.tsx` (async action wrappers), `query-keys.ts` (centralized query-key factories), `hooks/fetch/*` (one file per domain).
 - `src/bindings/` — **generated** from Rust `models` via ts-rs. Only `index.ts` + `.gitkeep` are committed; the rest is gitignored.
@@ -43,6 +43,9 @@ Every value a user types into the deployment environment-variable editor runs th
 - **A managed URL is named by the URL it serves**, the way `GetResourcesInfo` names it: `@` is the bare domain, and a `/` path is left out. Build it with `managedUrlName` (`utils/func.ts`), never by joining `subDomain` and the domain inline. The managed URL list returns no `name`, so the resource picker (`useWorkspaceResourcesQuery`) takes it from `GetResourcesInfo`; a new list without a `name` needs the same.
 - **Routes that put a path param into an API URL validate it in `beforeLoad`** and `throw notFound()` when it doesn't match: `requireUuidParam` (`utils/validation.ts`) for IDs. TanStack decodes `%2F`, so an unchecked param can send the request to another API path. Add new ones to `e2e/specs/navigation/route-params.spec.ts`.
 - **Paginated lists use `validateSearch: paginationSearch`** (`hooks/pagination.ts`). Keep search values that look like numbers as numbers: TanStack JSON-quotes number-like strings, so `"2"` lands in the URL as `?page=%222%22`.
+- **Every way to log in ends in `useFinishLogin`** (`hooks/use-finish-login.ts`), which also takes the user back to an invite they arrived with (`utils/pending-invite.ts`).
+- **The password from the sign-up form stays in memory** (`utils/pending-sign-up.ts`) until `/auth/join` takes it along with the code. Never put it in web storage, the URL or the router's history state. Both forms are laid out for password managers: a real `<form>`, the email in a visible `autocomplete="username"` field, and the values still in place when it submits.
+- **Read dates from the API with `parseDate`** (`utils/func.ts`). `new Date()` can't parse their offset, and comparing an invalid date is always false.
 - `console.log` is fine — the production build strips it (`esbuild.pure`). Don't flag it as cleanup.
 - **JSX whitespace: use `&nbsp;`, not `{" "}`.** Prefix unused variables with `_`.
 
@@ -60,7 +63,7 @@ Build-time gating via `VITE_CLOUD_MODE` (default off; cloud CI sets `VITE_CLOUD_
 - `{IS_CLOUD && <Foo />}` **drops** `<Foo />` from the self-hosted bundle. `<Show when={IS_CLOUD}>` does **not** — don't use it for cloud gating.
 - For orphan components, gate a `lazy()` import on `IS_CLOUD` so the chunk never enters the main bundle. For event handlers, use a ternary at the definition site (`const handle = IS_CLOUD ? async () => {…} : undefined`).
 
-Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/login/github` `/sign-up/github` `/profile/github/callback` routes, Profile → Connected Accounts, the "Patr Registry" deploy option + registry image-name prefix, domain hints, and the add-runner form + CLI steps on `runners/new` (self-hosted shows a note instead). **Gotcha:** the `cfTurnstileToken` request field is `String` (not `Option`) with a `min-length` preprocess, so send `"self-hosted"` as a placeholder — the server's validation is `cfg`-gated and ignores it.
+Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/login/github` `/sign-up/github` `/profile/github/callback` routes, creating workspaces (`/workspace/new`, the form on the no-workspace screen) and the workspace switcher, Profile → Connected Accounts, the "Patr Registry" deploy option + registry image-name prefix, domain hints, and the add-runner form + CLI steps on `runners/new` (self-hosted shows a note instead). **Gotcha:** the `cfTurnstileToken` request field is `String` (not `Option`) with a `min-length` preprocess, so send `"self-hosted"` as a placeholder — the server's validation is `cfg`-gated and ignores it. Signing up, confirming it and resetting a password work in both flavours, so their submit buttons can only wait for a Turnstile token when `IS_CLOUD`.
 
 ## Commands (from `frontend/`)
 

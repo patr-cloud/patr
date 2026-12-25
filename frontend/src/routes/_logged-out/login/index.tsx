@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/solid-router";
+import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import {
 	Alert,
@@ -13,11 +13,14 @@ import {
 	type TurnstileHandle,
 } from "~/components";
 import { ButtonVariant } from "~/utils/color";
-import { createSignal, Show } from "solid-js";
+import { createSignal, ErrorBoundary, onMount, Show, Suspense } from "solid-js";
 import { SocialLoginInitiateResponse, LoginRequest, LoginResponse } from "~/bindings";
 import { httpRequest } from "~/utils/http-request";
-import { createAsyncAction, useAuthState } from "~/hooks";
+import { createAsyncAction } from "~/hooks";
+import { useApiEnvironmentQuery } from "~/hooks/fetch";
+import { useFinishLogin } from "~/hooks/use-finish-login";
 import { IS_CLOUD } from "~/utils/env";
+import { readPendingInvite } from "~/utils/pending-invite";
 import { EMAIL_PATTERN, validateEmail } from "~/utils/validation";
 
 interface InputFields {
@@ -26,10 +29,33 @@ interface InputFields {
 	mfaOtp: string;
 }
 
+const SignUpLink = () => (
+	<div class="flex flex-row items-end">
+		<div class="text-gray-400 font-extralight text-sm mr-2">New User?</div>
+		<Link class="text-primary font-thin text-sm hover:underline" to="/sign-up">
+			Sign Up
+		</Link>
+	</div>
+);
+
+/** How to get an account, which depends on who this instance lets sign up. */
+const SignUpPrompt = (props: { hasInvite: boolean }) => {
+	const apiEnvironmentQuery = useApiEnvironmentQuery({ silent: true });
+
+	return (
+		<Show
+			when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly" && !props.hasInvite}
+			fallback={<SignUpLink />}
+		>
+			<p class="w-full text-gray-400 font-light text-sm">
+				New here? Sign-up is by invite only. Open the link in your invite email to get started.
+			</p>
+		</Show>
+	);
+};
+
 const Login = () => {
-	const [, setAuthState] = useAuthState();
-	const router = useRouter();
-	const navigate = useNavigate();
+	const finishLogin = useFinishLogin();
 	const toast = useToast();
 	const [githubLoading, setGithubLoading] = createSignal(false);
 	const [showMfa, setShowMfa] = createSignal(false);
@@ -45,6 +71,14 @@ const Login = () => {
 		email: "",
 		password: "",
 		mfaOtp: "",
+	});
+
+	const [hasInvite, setHasInvite] = createSignal(false);
+	onMount(() => {
+		const invite = readPendingInvite();
+		if (!invite) return;
+		setHasInvite(true);
+		setInputs((prev) => ({ ...prev, email: prev.email || (invite.email ?? "") }));
 	});
 
 	const handleInput = (e: InputEventT) => {
@@ -123,27 +157,7 @@ const Login = () => {
 
 		if (loginResp.ok) {
 			console.log("Login successful");
-			const newAuth = {
-				type: "LoggedIn" as const,
-				accessToken: loginResp.data.accessToken,
-				refreshToken: loginResp.data.refreshToken,
-			};
-			setAuthState(newAuth);
-			router.update({
-				...router.options,
-				context: {
-					...router.options.context,
-					auth: newAuth,
-				},
-			});
-			await router.invalidate();
-			// If the user arrived here from a workspace invite link, resume that
-			// flow instead of dropping them on the dashboard.
-			if (sessionStorage.getItem("pendingWorkspaceInvite")) {
-				navigate({ to: "/accept-invite", replace: true });
-			} else {
-				navigate({ to: "/", replace: true });
-			}
+			await finishLogin(loginResp.data);
 		} else {
 			console.error("Error during login:", loginResp);
 			switch (loginResp.data.error) {
@@ -183,19 +197,17 @@ const Login = () => {
 						toast("An unexpected error occurred. Please try again.", "error");
 					});
 				}}
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
-				<div class="mb-10 items-center justify-between flex flex-row">
+				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-3">
 					<h1 class="font-bold text-2xl text-white">Login</h1>
-					<Show when={IS_CLOUD}>
-						<div class="flex flex-row items-end">
-							<div class="text-gray-400 font-extralight text-sm mr-2">New User?</div>
-							<Link class="text-primary font-thin text-sm hover:underline" to="/sign-up">
-								Sign Up
-							</Link>
-						</div>
-					</Show>
+					{/* Logging in has to work without knowing the sign-up mode */}
+					<ErrorBoundary fallback={<SignUpLink />}>
+						<Suspense fallback={<SignUpLink />}>
+							<SignUpPrompt hasInvite={hasInvite()} />
+						</Suspense>
+					</ErrorBoundary>
 				</div>
 
 				{/* Form */}

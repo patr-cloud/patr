@@ -9,7 +9,7 @@ use crate::utils::assets::email_images as filters;
 #[derive(Debug, Clone, Serialize, Deserialize, EmailTemplate)]
 #[template(
 	path = "workspace-invite",
-	subject = "You've been invited to join {{ workspace_name }} | Patr"
+	subject = "{{ invited_by|user_text }} invited you to {{ workspace_name|user_text }} on Patr"
 )]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceInviteEmail {
@@ -17,8 +17,11 @@ pub struct WorkspaceInviteEmail {
 	pub workspace_name: String,
 	/// The name of the user who sent the invite.
 	pub invited_by: String,
+	/// The email address that was invited, which is the only one that can
+	/// accept.
+	pub email: String,
 	/// The full accept link (built from the configured dashboard URL).
 	pub accept_url: String,
-	/// The validity duration of the invite, in a human-readable format.
-	pub expiry: String,
+	/// How long the invite is valid for.
+	pub expiry: time::Duration,
 }

@@ -1,14 +1,14 @@
-Hi {{ first_name }},
+Hi {{ first_name|user_text }},
 
-Enter the code below to verify your email address and complete your Patr sign-up:
+Use this code to finish creating your Patr account for {{ email }}:
 
 {{ otp }}
 
-Or visit: https://app.patr.cloud/sign-up/confirm?otp={{ otp }}&email={{ email }}
+Verify Email: {{ globals.dashboard_url }}/sign-up/confirm?otp={{ otp|urlencode }}&email={{ email|urlencode }}
 
-This code will expire in {{ otp_expiry }}.
+This code expires in {{ otp_expiry|human_duration }}.
 
-If you did not create an account, you can safely ignore this email.
+If you didn't ask for this, you can ignore this email. No account is created without the code.
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

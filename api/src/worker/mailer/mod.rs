@@ -65,6 +65,8 @@ mod unverified_domain_delete;
 mod user_sign_up;
 /// The workspace invite email template.
 mod workspace_user_invite;
+/// The workspace invite accepted email template.
+mod workspace_user_invite_accepted;
 
 pub use self::{
 	bill_not_paid_delete_resources::*,
@@ -93,6 +95,7 @@ pub use self::{
 	unverified_domain_delete::*,
 	user_sign_up::*,
 	workspace_user_invite::*,
+	workspace_user_invite_accepted::*,
 };
 
 /// The struct representing an email to be sent by the worker. This struct
@@ -112,10 +115,12 @@ pub struct Email {
 /// Render-time context shared by every email template.
 ///
 /// Constructed once per send in [`super::send_emails`] and passed to all
-/// of an email template's render methods. Empty for now — fields will be
-/// added here as templates need them.
+/// of an email template's render methods.
 #[derive(Debug, Clone, Default)]
-pub struct GlobalArgs {}
+pub struct GlobalArgs {
+	/// The URL of the dashboard, without a trailing slash.
+	pub dashboard_url: String,
+}
 
 /// The type of email to be sent. This is used to differentiate between
 /// different types of email tasks, such as sending a verification email or
@@ -212,6 +217,9 @@ pub enum EmailTemplateType {
 	/// address that has been invited to join a workspace, and contains a link
 	/// to accept the invite.
 	WorkspaceInvite(workspace_user_invite::WorkspaceInviteEmail),
+	/// The workspace invite accepted email template. This email is sent to
+	/// whoever sent an invite when the person they invited joins the workspace.
+	WorkspaceInviteAccepted(workspace_user_invite_accepted::WorkspaceInviteAcceptedEmail),
 }
 
 impl EmailTemplateType {
@@ -244,6 +252,7 @@ impl EmailTemplateType {
 			Self::UnverifiedDomainDelete(template) => template.render_subject(globals),
 			Self::UserSignUp(template) => template.render_subject(globals),
 			Self::WorkspaceInvite(template) => template.render_subject(globals),
+			Self::WorkspaceInviteAccepted(template) => template.render_subject(globals),
 		}
 	}
 
@@ -275,6 +284,7 @@ impl EmailTemplateType {
 			Self::UnverifiedDomainDelete(template) => template.render_html(globals),
 			Self::UserSignUp(template) => template.render_html(globals),
 			Self::WorkspaceInvite(template) => template.render_html(globals),
+			Self::WorkspaceInviteAccepted(template) => template.render_html(globals),
 		}
 	}
 
@@ -306,6 +316,7 @@ impl EmailTemplateType {
 			Self::UnverifiedDomainDelete(template) => template.render_text(globals),
 			Self::UserSignUp(template) => template.render_text(globals),
 			Self::WorkspaceInvite(template) => template.render_text(globals),
+			Self::WorkspaceInviteAccepted(template) => template.render_text(globals),
 		}
 	}
 }
@@ -314,7 +325,15 @@ impl EmailTemplateType {
 /// the worker when an email needs to be sent. It takes in the email type, and
 /// the app state, and sends the email accordingly.
 pub(super) async fn send_emails(email: Email, state: Data<AppState>) -> Result<(), WorkerError> {
-	let globals = GlobalArgs::default();
+	// Cloud serves the dashboard on `app.`; self-hosted off the base domain.
+	let base_domain = &state.config.server.base_domain;
+	let globals = GlobalArgs {
+		dashboard_url: if cfg!(feature = "cloud") {
+			format!("https://app.{base_domain}")
+		} else {
+			format!("https://{base_domain}")
+		},
+	};
 	let subject = email.template.render_subject(&globals).map_err(|e| {
 		WorkerError::StateError(WorkerStateError::InvalidState(format!(
 			"Failed to render email template: {e}"

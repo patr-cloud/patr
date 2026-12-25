@@ -11,6 +11,9 @@ pub mod utils;
 pub mod api;
 /// All tests related to the loki.patr.cloud log proxy are in this module.
 pub mod loki;
+/// All tests related to what the emails say are in this module. That they're
+/// sent at all is tested with the endpoints that send them.
+pub mod mailer;
 /// All tests related to the openbao.patr.cloud OpenBao proxy are in this
 /// module.
 pub mod openbao;

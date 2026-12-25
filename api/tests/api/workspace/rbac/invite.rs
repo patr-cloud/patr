@@ -241,6 +241,31 @@ async fn queued_invite_emails(setup: &TestSetup, email: &str) -> i64 {
 	.expect("queued email query")
 }
 
+/// Who is told that the invited address joined a workspace, paired with the
+/// workspace and the name of the member that the email gives.
+async fn queued_invite_accepted_emails(
+	setup: &TestSetup,
+	email: &str,
+) -> Vec<(String, String, String)> {
+	sqlx::query_as::<_, (String, String, String)>(
+		r#"
+		SELECT
+			CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,to}',
+			CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,data,workspaceName}',
+			CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,data,memberName}'
+		FROM
+			apalis.jobs
+		WHERE
+			CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,type}' = 'workspaceInviteAccepted' AND
+			LOWER(CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,data,email}') = LOWER($1);
+		"#,
+	)
+	.bind(email)
+	.fetch_all(setup.database())
+	.await
+	.expect("queued email query")
+}
+
 /// How many role rows an invite has.
 async fn invite_role_rows(setup: &TestSetup, invite_id: Uuid) -> i64 {
 	sqlx::query_scalar::<_, i64>(
@@ -1992,5 +2017,211 @@ async fn joining_takes_effect_on_an_existing_login() {
 		list_workspace_invites().await.status_code(),
 		StatusCode::OK,
 		"they should have the invited role as soon as they've joined"
+	);
+}
+
+/// The invite email names the address that has to accept it, whether it's the
+/// first one or a resent one.
+#[tokio::test]
+async fn invite_emails_name_the_invited_address() {
+	let setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_test_role(&admin.access_token, workspace.id)
+		.await;
+	let email = format!("{}+work@example.com", random_name(8).to_lowercase());
+
+	let invite_id = invite_returning_id(
+		&setup,
+		&admin.access_token,
+		workspace.id,
+		&email,
+		vec![role.id],
+	)
+	.await;
+	resend(&setup, &admin.access_token, workspace.id, invite_id)
+		.await
+		.assert_status_ok();
+
+	assert_eq!(
+		sqlx::query_as::<_, (String, String)>(
+			r#"
+			SELECT
+				CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,data,email}',
+				CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,data,expiry}'
+			FROM
+				apalis.jobs
+			WHERE
+				CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,type}' = 'workspaceInvite' AND
+				CONVERT_FROM(job, 'UTF8')::JSONB #>> '{data,to}' = $1;
+			"#,
+		)
+		.bind(&email)
+		.fetch_all(setup.database())
+		.await
+		.expect("queued email query"),
+		vec![(email.clone(), "604800.000000000".to_string()); 2]
+	);
+}
+
+/// The owner of a workspace isn't one of its members, but still hears about who
+/// joined it.
+#[tokio::test]
+async fn accepting_emails_the_owner_who_invited() {
+	let setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_test_role(&admin.access_token, workspace.id)
+		.await;
+	let invitee = setup.create_test_user().await;
+
+	let invite_id = invite_returning_id(
+		&setup,
+		&admin.access_token,
+		workspace.id,
+		&invitee.email,
+		vec![role.id],
+	)
+	.await;
+	accept(&setup, &invitee.access_token, invite_id)
+		.await
+		.assert_status(StatusCode::ACCEPTED);
+
+	assert_eq!(
+		queued_invite_accepted_emails(&setup, &invitee.email).await,
+		vec![(admin.email, workspace.name, "Test User".to_string())]
+	);
+}
+
+/// A member who invited someone is told that they joined, and the owner isn't.
+/// Once they've left the workspace, nobody is.
+#[tokio::test]
+async fn accepting_emails_the_inviter_only_while_they_are_a_member() {
+	let setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_role_with_permissions(
+			&admin.access_token,
+			workspace.id,
+			vec![setup.get_permission_id(Permission::ModifyRoles)],
+		)
+		.await;
+
+	for has_left in [false, true] {
+		let inviter = setup
+			.add_user_to_workspace_with_role(&admin.access_token, workspace.id, role.id)
+			.await;
+		let invitee = setup.create_test_user().await;
+		let invite_id = invite_returning_id(
+			&setup,
+			&inviter.access_token,
+			workspace.id,
+			&invitee.email,
+			vec![role.id],
+		)
+		.await;
+
+		if has_left {
+			remove_member(
+				&setup,
+				&admin.access_token,
+				workspace.id,
+				inviter.user_id,
+				false,
+			)
+			.await
+			.assert_status(StatusCode::ACCEPTED);
+		}
+		accept(&setup, &invitee.access_token, invite_id)
+			.await
+			.assert_status(StatusCode::ACCEPTED);
+
+		assert_eq!(
+			queued_invite_accepted_emails(&setup, &invitee.email).await,
+			if has_left {
+				vec![]
+			} else {
+				vec![(
+					inviter.email,
+					workspace.name.clone(),
+					"Test User".to_string(),
+				)]
+			}
+		);
+	}
+}
+
+/// Nobody is told that someone joined when they didn't.
+#[tokio::test]
+async fn a_failed_accept_emails_nobody() {
+	let setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_test_role(&admin.access_token, workspace.id)
+		.await;
+	let member = setup
+		.add_user_to_workspace_with_role(&admin.access_token, workspace.id, role.id)
+		.await;
+	let invitee = setup.create_test_user().await;
+	let invite_id = invite_returning_id(
+		&setup,
+		&admin.access_token,
+		workspace.id,
+		&invitee.email,
+		vec![role.id],
+	)
+	.await;
+
+	assert_eq!(
+		accept(&setup, &member.access_token, invite_id)
+			.await
+			.json::<ApiErrorResponseBody>()
+			.error,
+		ErrorType::InviteEmailMismatch
+	);
+
+	setup
+		.execute_sql(&format!(
+			"UPDATE workspace_user_invite SET expiry = NOW() - INTERVAL '1 day' WHERE id = '{invite_id}'"
+		))
+		.await;
+	assert_eq!(
+		accept(&setup, &invitee.access_token, invite_id)
+			.await
+			.json::<ApiErrorResponseBody>()
+			.error,
+		ErrorType::InviteExpired
+	);
+
+	// Already a member, under the address that the invite is for.
+	setup
+		.execute_sql(&format!(
+			"UPDATE workspace_user_invite SET email = '{}', expiry = NOW() + INTERVAL '1 day' \
+			 WHERE id = '{invite_id}'",
+			member.email
+		))
+		.await;
+	assert_eq!(
+		accept(&setup, &member.access_token, invite_id)
+			.await
+			.json::<ApiErrorResponseBody>()
+			.error,
+		ErrorType::UserAlreadyMember
+	);
+
+	assert_eq!(
+		queued_invite_accepted_emails(&setup, &invitee.email).await,
+		vec![]
+	);
+	assert_eq!(
+		queued_invite_accepted_emails(&setup, &member.email)
+			.await
+			.len(),
+		1,
+		"only the invite that made them a member should have sent one"
 	);
 }

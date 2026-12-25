@@ -35,6 +35,7 @@ import TokenPermissionEditor from "~/components/token-permission-editor";
 import ScopePicker from "~/components/scope-picker";
 import DeleteModal from "~/components/modal/delete-resource-modal";
 import NoPermissionsPage from "~/components/no-permissions";
+import NoWorkspace from "~/components/no-workspace";
 import { LoadingSpinner } from "~/components/loading-spinner";
 import InfoPopup from "~/components/info-popup";
 import Tooltip from "~/components/tooltip";
@@ -94,6 +95,7 @@ export {
 	ScopePicker,
 	DeleteModal,
 	NoPermissionsPage,
+	NoWorkspace,
 	LoadingSpinner,
 	InfoPopup,
 	Tooltip,

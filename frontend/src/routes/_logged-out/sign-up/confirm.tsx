@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, onMount, Show } from "solid-js";
-import { CompleteSignUpRequest, ResendOtpRequest } from "~/bindings";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { CompleteSignUpRequest, CompleteSignUpResponse, ResendOtpRequest } from "~/bindings";
 import {
 	Alert,
 	Button,
@@ -9,16 +9,22 @@ import {
 	Input,
 	InputType,
 	OtpInput,
+	PasswordInput,
+	PasswordStrength,
 	useToast,
 	Turnstile,
 	type TurnstileHandle,
 } from "~/components";
 import { createAsyncAction } from "~/hooks";
-import { cloudOnly, IS_CLOUD } from "~/utils/env";
+import { useFinishLogin } from "~/hooks/use-finish-login";
+import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
+import { validatePassword } from "~/utils/validation";
 
 const ConfirmSignUp = () => {
 	const navigate = useNavigate();
+	const finishLogin = useFinishLogin();
 	const toast = useToast();
 
 	const search = Route.useSearch();
@@ -40,17 +46,56 @@ const ConfirmSignUp = () => {
 			: ["", "", "", "", "", ""]
 	);
 
-	// Clear URL params after reading them
+	const [password, setPassword] = createSignal("");
+	const [passwordError, setPasswordError] = createSignal("");
+	const [showPasswordStrength, setShowPasswordStrength] = createSignal(false);
+	const [passwordAnchor, setPasswordAnchor] = createSignal<HTMLDivElement>();
+
+	/** An error with the confirmation as a whole, rather than with one field. */
+	const [formError, setFormError] = createSignal("");
+
+	/**
+	 * The sign-up this page is confirming, if it was started in this tab. Without
+	 * it we don't have the password, so the user has to enter it here.
+	 */
+	const signUpInThisTab = () => {
+		const signUp = pendingSignUp();
+		return signUp?.email === email().trim() ? signUp : undefined;
+	};
+
+	const [now, setNow] = createSignal(Date.now());
+	const [codeSentAt, setCodeSentAt] = createSignal(signUpInThisTab()?.codeSentAt ?? 0);
+	const [hasResent, setHasResent] = createSignal(false);
+	const secondsUntilResend = () => Math.max(0, Math.ceil((codeSentAt() + SIGN_UP_CODE_COOLDOWN_MS - now()) / 1000));
+	const resendCountdown = () =>
+		`${Math.floor(secondsUntilResend() / 60)}:${String(secondsUntilResend() % 60).padStart(2, "0")}`;
+
 	onMount(() => {
-		if (search().email || search().otp) {
-			navigate({ to: "/sign-up/confirm", search: { email: undefined, otp: undefined }, replace: true });
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		onCleanup(() => clearInterval(timer));
+
+		// Clear the code from the URL after reading it. The email stays, so that a
+		// reload doesn't lose it.
+		if (search().otp) {
+			navigate({ to: "/sign-up/confirm", search: { email: search().email, otp: undefined }, replace: true });
 		}
 	});
 
 	const { execute: submitConfirmation, isLoading } = createAsyncAction(async () => {
+		setFormError("");
+
 		if (!email().trim()) {
 			setEmailError("Email is required.");
 			return;
+		}
+
+		const signUp = signUpInThisTab();
+		if (!signUp) {
+			const passwordValidation = validatePassword(password());
+			if (!password() || !passwordValidation.valid) {
+				setPasswordError(password() ? passwordValidation.error! : "Password is required.");
+				return;
+			}
 		}
 
 		if (IS_CLOUD && !turnstileToken()) {
@@ -59,11 +104,12 @@ const ConfirmSignUp = () => {
 		}
 
 		const body: CompleteSignUpRequest = {
-			email: email(),
+			email: email().trim(),
 			verificationToken: otpDigits().join(""),
+			password: signUp?.password ?? password(),
 			cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
 		};
-		const resp = await httpRequest("/api/auth/join", {
+		const resp = await httpRequest<CompleteSignUpResponse>("/api/auth/join", {
 			method: "POST",
 			body: JSON.stringify(body),
 		});
@@ -71,47 +117,63 @@ const ConfirmSignUp = () => {
 		turnstile?.reset();
 
 		if (resp.ok) {
-			toast("Account verified! You can now log in.", "success");
-			navigate({ to: "/login" });
+			toast("Your account is ready", "success");
+			await finishLogin(resp.data);
+			// Only once the page is gone, or the password field would show up on it.
+			setPendingSignUp(null);
 		} else {
-			const errorMsg =
-				resp.data.error === "userNotFound"
-					? "Those credentials don't match our records. Please check your email and verification code."
-					: "Error confirming account. Please try again.";
-			toast(errorMsg, "error");
+			switch (resp.data.error) {
+				case "userNotFound":
+					setFormError(
+						"That code didn't work. Check it, or resend the code if it's more than 15 minutes old. If you've had 5 wrong tries, wait a day and sign up again."
+					);
+					break;
+				case "inviteRequired":
+					setFormError(
+						"Your invite has expired or been withdrawn, so this account can't be created. Ask for a new invite."
+					);
+					break;
+				default:
+					setFormError("Couldn't confirm your account. Please try again.");
+					break;
+			}
 		}
 	});
 
 	const { execute: resendOtp } = createAsyncAction(async () => {
+		setFormError("");
+
 		if (!email().trim()) {
 			setEmailError("Email is required.");
 			return;
 		}
 
-		const body: ResendOtpRequest = { email: email() };
+		const body: ResendOtpRequest = { email: email().trim() };
 		const resp = await httpRequest("/api/auth/resend-otp", {
 			method: "POST",
 			body: JSON.stringify(body),
 		});
 
 		if (!resp.ok) {
-			toast("Couldn't send a new code. Please try again.", "error");
+			setFormError("Couldn't resend the code. Please try again.");
 			return;
 		}
 
-		toast("A new code is on its way. Check your email.", "success");
+		setCodeSentAt(Date.now());
+		setNow(Date.now());
+		setHasResent(true);
 	});
 
 	const handleResendOtp = () => {
 		resendOtp().catch(() => {
-			toast("An unexpected error occurred. Please try again.", "error");
+			setFormError("Couldn't resend the code. Please try again.");
 		});
 	};
 
 	const onSubmit = async (e: Event) => {
 		e.preventDefault();
 		await submitConfirmation().catch(() => {
-			toast("An unexpected error occurred. Please try again.", "error");
+			setFormError("Couldn't confirm your account. Please try again.");
 		});
 	};
 
@@ -119,12 +181,13 @@ const ConfirmSignUp = () => {
 		<>
 			<Title>Confirm Sign Up | Patr</Title>
 			<form
+				method="post"
 				noValidate
 				onSubmit={onSubmit}
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
-				<div class="mb-10 items-center justify-between flex flex-row">
+				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
 					<h1 class="font-bold text-2xl text-white">Confirm Sign Up</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Already verified?</div>
@@ -134,39 +197,72 @@ const ConfirmSignUp = () => {
 					</div>
 				</div>
 
-				{/* Email input — only shown if the email was not pre-filled */}
-				<Show when={!emailWasPreFilled}>
-					<Input
-						type={InputType.Text}
-						placeholder="Email"
-						required={true}
-						autocomplete="email"
-						name="email"
-						id="email"
-						value={email}
-						onInput={(e) => {
-							setEmail(e.currentTarget.value);
-							setEmailError("");
-						}}
-						styleVariant="medium"
-					/>
-					<Show when={emailError()}>
-						<div class="mt-1">
-							<Alert message={emailError()} type="error" />
-						</div>
-					</Show>
+				{/* Password managers need the email in a real field to know whose password this is */}
+				<Input
+					type={InputType.Text}
+					placeholder="Email"
+					required={true}
+					autocomplete="username"
+					name="email"
+					id="email"
+					value={email}
+					readonly={emailWasPreFilled}
+					onInput={(e) => {
+						setEmail(e.currentTarget.value);
+						setEmailError("");
+						setCodeSentAt(0);
+						setHasResent(false);
+					}}
+					styleVariant="medium"
+				/>
+				<Show when={emailError()}>
+					<div class="mt-1">
+						<Alert message={emailError()} type="error" />
+					</div>
 				</Show>
 
-				{/* Show the email as text if it was pre-filled */}
-				<Show when={emailWasPreFilled}>
-					<div class="text-gray-400 text-sm">
-						Confirming account for <span class="text-white font-medium">{email()}</span>
+				<Show when={!signUpInThisTab()}>
+					<div class="mt-8">
+						<h2 class="text-white text-base font-medium">Enter your password</h2>
+						<p class="text-grey text-sm mt-1 mb-3">
+							This sign-up started in another tab or device, so we can't be sure it was you. Use the
+							password you picked earlier, or choose a new one.
+						</p>
+						<div
+							ref={setPasswordAnchor}
+							onFocusIn={() => setShowPasswordStrength(true)}
+							onFocusOut={(e) => {
+								if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+									setShowPasswordStrength(false);
+								}
+							}}
+						>
+							<PasswordInput
+								placeholder="Password"
+								autocomplete="current-password"
+								required={true}
+								name="password"
+								id="password"
+								value={password}
+								onInput={(e) => {
+									setPassword(e.currentTarget.value);
+									setPasswordError("");
+								}}
+								styleVariant="medium"
+							/>
+						</div>
+						<PasswordStrength password={password} anchor={passwordAnchor} show={showPasswordStrength} />
+						<Show when={passwordError()}>
+							<div class="mt-1">
+								<Alert message={passwordError()} type="error" />
+							</div>
+						</Show>
 					</div>
 				</Show>
 
 				{/* OTP Input - 6 digits */}
 				<div class="mt-8">
-					<p class="text-grey text-sm mb-3">Enter the 6-digit verification code sent to your email</p>
+					<p class="text-grey text-sm mb-3">Enter the 6-digit code we emailed you.</p>
 					<OtpInput inputVariant="medium" otpDigits={otpDigits} setOtpDigits={setOtpDigits} />
 				</div>
 
@@ -183,6 +279,19 @@ const ConfirmSignUp = () => {
 					</div>
 				)}
 
+				<Show when={hasResent()}>
+					<p class="mt-6 text-grey text-sm">
+						If your last code is more than 5 minutes old, a new one is on its way. If not, use the one you
+						already have.
+					</p>
+				</Show>
+
+				<Show when={formError()}>
+					<div class="mt-6">
+						<Alert message={formError()} type="error" />
+					</div>
+				</Show>
+
 				{/* Buttons */}
 				<div class="pt-8 w-full flex flex-row items-center justify-between">
 					<div class="flex items-center gap-4">
@@ -191,10 +300,11 @@ const ConfirmSignUp = () => {
 						</Link>
 						<button
 							type="button"
-							class="text-grey text-xs hover:text-primary hover:underline font-light"
+							class="text-grey text-xs enabled:hover:text-primary enabled:hover:underline disabled:text-disabled disabled:cursor-not-allowed font-light"
+							disabled={secondsUntilResend() > 0}
 							onClick={handleResendOtp}
 						>
-							Resend Code
+							{secondsUntilResend() > 0 ? `Resend Code in ${resendCountdown()}` : "Resend Code"}
 						</button>
 					</div>
 					<Button
@@ -218,12 +328,11 @@ const ConfirmSignUp = () => {
 	);
 };
 
-export const Route = createFileRoute("/_logged-out/sign-up/confirm")(
-	cloudOnly({
-		validateSearch: (search: Record<string, unknown>): { email?: string; otp?: string } => ({
-			email: (search.email as string) || undefined,
-			otp: (search.otp as string) || undefined,
-		}),
-		component: ConfirmSignUp,
-	})
-);
+export const Route = createFileRoute("/_logged-out/sign-up/confirm")({
+	validateSearch: (search: Record<string, unknown>): { email?: string; otp?: string } => ({
+		email: (search.email as string) || undefined,
+		// The router parses a code that doesn't start with 0 as a number.
+		otp: String(search.otp ?? "") || undefined,
+	}),
+	component: ConfirmSignUp,
+});

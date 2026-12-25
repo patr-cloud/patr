@@ -7,10 +7,10 @@ do, do that.
 
 | It says | What it means | Do this |
 | --- | --- | --- |
-| `Missing a required input` and a list of flags | You have no terminal, so it couldn't ask. | Run it again with those flags. For `--token` on `patr login`, see "Log in" in `SKILL.md`. |
+| `Missing a required input` and a list of flags | You have no terminal, so it couldn't ask. | Run it again with those flags. For `--token` on `patr login`, see "Log in" in `SKILL.md`. For `--workspace`, `patr workspaces`, ask which, then `patr workspace switch acme`. |
 | `This needs to be confirmed. Pass -y …` | It deletes or replaces something. | Tell the user what, and add `-y` only on their say. |
 | `user is not logged in` | No saved login. | "Log in" in `SKILL.md`. |
-| `user is not logged in to a workspace` | A login with no current workspace. | `patr workspaces`, ask which, then `patr workspace switch acme`. |
+| `user is not in any workspace` | The account is in none, so there is nothing to pick from. | They join or create one at <https://app.patr.cloud>, which shows the invites waiting for them, then switch it on for their token: see "The token can't do it" below. |
 | `unrecognized subcommand` or `unexpected argument` | The installed CLI doesn't have it: it is older than this skill, or the flag was guessed. | Check the command's `--help`. If it isn't there, "Upgrade" in `SKILL.md`. |
 | `no … named …` | Nothing in this workspace has that name. | List that kind of thing. It may be in another workspace: `-w`. |
 | A name that matches several | Names aren't unique. | Use the ID from the list command. |
@@ -23,14 +23,16 @@ do, do that.
 
 ## The token can't do it
 
-An API token only reaches the workspaces that were switched on when it was made, with the
-permissions picked for each, and never more than its owner has. When a command is refused:
+An API token only reaches the workspaces that are switched on for it, with the permissions picked
+for each, and never more than its owner has. One its owner joined or created after making the token
+isn't switched on, even though `patr workspaces` lists it. When a command is refused:
 
 1. `patr info` says whose login this is, and `patr workspace info` which workspace it is aimed at.
    A wrong workspace is the most common cause: `patr workspaces`, then `-w` or
    `patr workspace switch acme`.
-2. If the workspace is right, the token lacks the permission. The user makes a new token with
-   that workspace switched on and the access it needs ("Log in" in `SKILL.md`), and logs in again.
+2. If the workspace is right, the token lacks the permission. The user opens the token at
+   <https://app.patr.cloud/profile/api-tokens>, switches that workspace on with the access it
+   needs, and saves it. The login they have keeps working.
 3. If the user themselves lacks it, someone who administers the workspace has to grant them a
    role (`references/access.md`).
 

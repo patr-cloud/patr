@@ -43,7 +43,9 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 			? DEPLOYMENT_DOMAIN
 				? `ingress.${DEPLOYMENT_DOMAIN}`
 				: "your ingress hostname"
-			: (apiEnvironment.data?.baseDomain ?? "Loading...");
+			: apiEnvironment.data?.deploymentType === "selfHosted"
+				? apiEnvironment.data.baseDomain
+				: "Loading...";
 
 	const { execute: deleteUrl, isLoading: isDeleting } = createAuthenticatedAction(async ({ workspaceId }) => {
 		const response = await httpRequest<void>(

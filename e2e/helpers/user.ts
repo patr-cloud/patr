@@ -26,6 +26,7 @@ export type PendingSignup = {
 
 // Calls /auth/sign-up only — no /auth/join. Used by tests that drive the
 // confirm-signup flow through the UI and need a pending user_to_sign_up row.
+// The password isn't sent: it's for whoever finishes the sign-up to use.
 // Retries on 429 with a fresh IP — the per-IP rate-limit bucket can be stale
 // from a prior test that hit it; a fresh IP gives us a fresh bucket.
 export async function createPendingSignup(
@@ -49,7 +50,6 @@ export async function createPendingSignup(
 				clientIp,
 				body: {
 					email,
-					password,
 					firstName,
 					lastName,
 					cfTurnstileToken: TURNSTILE_TOKEN,
@@ -71,8 +71,9 @@ export async function createPendingSignup(
 // screen. Use this when the test needs a workspace-scoped page to load.
 export async function createUserWithWorkspace(
 	api: ApiClient,
+	overrides: Partial<PendingSignup> = {},
 ): Promise<UserHandle & { workspaceId: string; workspaceName: string }> {
-	const user = await createUserAccount(api);
+	const user = await createUserAccount(api, overrides);
 	const workspaceName = `wks-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 	const resp = await api.request<{ id: string }>('POST', '/workspace', {
 		token: user.accessToken,
@@ -119,9 +120,31 @@ export async function getOwnUserId(
 	return me.id;
 }
 
-// Adds an existing user to `workspaceId` with the given role grants. Bare
-// role ids are granted at the workspace root; pass full RoleGrants to scope
-// one to specific resources.
+// Invites an email to `workspaceId` with the given role grants. Bare role ids
+// are granted at the workspace root; pass full RoleGrants to scope one to
+// specific resources.
+export async function inviteToWorkspace(
+	api: ApiClient,
+	inviter: { accessToken: string; clientIp: string },
+	workspaceId: string,
+	email: string,
+	roles: (string | RoleGrant)[],
+): Promise<{ id: string; acceptPath: string }> {
+	const invite = await api.request<{ id: string; acceptUrl: string }>(
+		'POST',
+		`/workspace/${workspaceId}/rbac/user/invite`,
+		{
+			token: inviter.accessToken,
+			clientIp: inviter.clientIp,
+			body: { email, roles: toGrants(workspaceId, roles) },
+		},
+	);
+	const { pathname, search } = new URL(invite.acceptUrl);
+	return { id: invite.id, acceptPath: `${pathname}${search}` };
+}
+
+// Adds an existing user to `workspaceId` with the given role grants, as in
+// `inviteToWorkspace`.
 //
 // Membership comes from accepting an invite — updating a user's roles only
 // works on someone who is already a member — so the invite carries the grants
@@ -133,20 +156,11 @@ export async function addMemberToWorkspace(
 	invitee: { accessToken: string; clientIp: string; email: string },
 	roles: (string | RoleGrant)[],
 ): Promise<void> {
-	const invite = await api.request<{ id: string; acceptUrl: string }>(
-		'POST',
-		`/workspace/${workspaceId}/rbac/user/invite`,
-		{
-			token: owner.accessToken,
-			clientIp: owner.clientIp,
-			body: { email: invitee.email, roles: toGrants(workspaceId, roles) },
-		},
-	);
-	const token = new URL(invite.acceptUrl).searchParams.get('token');
+	const invite = await inviteToWorkspace(api, owner, workspaceId, invitee.email, roles);
 	await api.request('POST', '/user/workspace-invite/accept', {
 		token: invitee.accessToken,
 		clientIp: invitee.clientIp,
-		body: { inviteId: invite.id, token },
+		body: { inviteId: invite.id },
 	});
 }
 
@@ -191,8 +205,14 @@ export async function createSecondUserNoMembership(api: ApiClient): Promise<User
 	return createUserAccount(api);
 }
 
-export async function createUserAccount(api: ApiClient): Promise<UserHandle> {
-	const { password, email, firstName, lastName, clientIp } = await createPendingSignup(api);
+export async function createUserAccount(
+	api: ApiClient,
+	overrides: Partial<PendingSignup> = {},
+): Promise<UserHandle> {
+	const { password, email, firstName, lastName, clientIp } = await createPendingSignup(
+		api,
+		overrides,
+	);
 
 	const tokens = await api.request<{ accessToken: string; refreshToken: string }>(
 		'POST',
@@ -201,6 +221,7 @@ export async function createUserAccount(api: ApiClient): Promise<UserHandle> {
 			clientIp,
 			body: {
 				email,
+				password,
 				verificationToken: DEBUG_OTP,
 				cfTurnstileToken: TURNSTILE_TOKEN,
 			},

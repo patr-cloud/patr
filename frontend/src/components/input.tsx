@@ -152,6 +152,8 @@ interface InputProps {
 	onPaste?: (e: ClipboardEvent & { currentTarget: HTMLInputElement }) => void;
 	/** Whether the input is disabled or not */
 	disabled?: MaybeAccessor<boolean>;
+	/** Shows the value without letting the user change it. */
+	readonly?: MaybeAccessor<boolean>;
 	/** Label for the input, if undefined, no label is rendered. */
 	label?: MaybeAccessor<string>;
 	/** The value of the input, this is used to set the initial value of the input.  */
@@ -181,6 +183,7 @@ interface InputProps {
 		| "off"
 		| "on"
 		| "email"
+		| "username"
 		| "current-password"
 		| "new-password"
 		| "one-time-code"
@@ -458,6 +461,7 @@ const Input = (rawProps: InputProps) => {
 				onPaste={(e) => props.onPaste?.(e)}
 				placeholder={props.placeholder}
 				disabled={get(props.disabled)}
+				readOnly={get(props.readonly)}
 				id={props.id}
 				name={props.name}
 				{...(props.type !== InputType.File && {

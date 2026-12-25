@@ -1,20 +1,16 @@
 import { Link } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { FiKey, FiSettings, FiLogOut } from "solid-icons/fi";
-import { createAsyncAction, useAuthState, useClickOutside } from "~/hooks";
+import { useClickOutside } from "~/hooks";
+import { useLogout } from "~/hooks/use-logout";
 import CopyableField from "./copyable-field";
 import { LoadingSpinner } from "./loading-spinner";
 import { CopyableFieldVariant } from "~/utils/color";
 import Initials from "./initials";
 import { useUserInfoQuery } from "~/hooks/fetch";
-import { httpRequest } from "~/utils/http-request";
-
-/** How long logging out waits for the server before going ahead without it. */
-const LOGOUT_TIMEOUT_MS = 5000;
 
 const UserDropdown = () => {
 	const [isOpen, setIsOpen] = createSignal(false);
-	const [_authState, setAuthState] = useAuthState();
 	const [dropdownRef, setDropdownRef] = createSignal<HTMLDivElement>();
 
 	useClickOutside(dropdownRef, () => {
@@ -23,23 +19,7 @@ const UserDropdown = () => {
 
 	const userInfoQuery = useUserInfoQuery();
 
-	const { execute: logout, isLoading: isLoggingOut } = createAsyncAction(async () => {
-		// A race rather than an abort signal, so the limit also covers renewing an
-		// expired access token, which `httpRequest` does first.
-		const response = await Promise.race([
-			httpRequest(`${import.meta.env.VITE_BASE_URL}/api/auth/sign-out`, { method: "POST" }),
-			new Promise<undefined>((resolve) => setTimeout(resolve, LOGOUT_TIMEOUT_MS)),
-		]);
-		if (!response) {
-			console.error("Timed out ending the session");
-		} else if (!response.ok) {
-			console.error("Failed to end the session:", response.data.error);
-		}
-
-		// Whatever the server said, or nobody could log out while it's down
-		setAuthState({ type: "LoggedOut" });
-		window.location.href = "/login";
-	});
+	const { logout, isLoggingOut } = useLogout();
 
 	const getDisplayName = () => {
 		const user = userInfoQuery.data;

@@ -24,7 +24,7 @@ pub async fn accept_workspace_invite(
 		redis,
 		client_ip: _,
 		actor_data,
-		state: _,
+		mut state,
 	}: AuthenticatedAppRequest<'_, AcceptWorkspaceInviteRequest>,
 ) -> Result<AppResponse<AcceptWorkspaceInviteRequest>, ErrorType> {
 	info!("User `{}` accepting invite `{invite_id}`", actor_data.id);
@@ -39,7 +39,8 @@ pub async fn accept_workspace_invite(
 			workspace_user_invite.workspace_id,
 			workspace_user_invite.email,
 			workspace_user_invite.expiry,
-			workspace_user_invite.invited_by
+			workspace_user_invite.invited_by,
+			workspace.name::TEXT AS "workspace_name!"
 		FROM
 			workspace_user_invite
 		INNER JOIN
@@ -186,7 +187,65 @@ pub async fn accept_workspace_invite(
 	.execute(&mut **database)
 	.await?;
 
-	info!("Invite accepted. Marking cached permissions stale");
+	info!("Invite accepted. Letting the inviter know");
+
+	// `invited_by` can name someone who has left since, and who shouldn't hear
+	// about the workspace any more.
+	let inviter = query!(
+		r#"
+		SELECT
+			"user".email,
+			"user".first_name
+		FROM
+			"user"
+		WHERE
+			"user".id = $1 AND
+			(
+				EXISTS(
+					SELECT
+						1
+					FROM
+						workspace_user
+					WHERE
+						workspace_user.user_id = "user".id AND
+						workspace_user.workspace_id = $2
+				) OR EXISTS(
+					SELECT
+						1
+					FROM
+						workspace
+					WHERE
+						workspace.super_admin_id = "user".id AND
+						workspace.id = $2
+				)
+			);
+		"#,
+		invite.invited_by,
+		workspace_id,
+	)
+	.fetch_optional(&mut **database)
+	.await?;
+
+	if let Some(inviter) = inviter {
+		// Not being able to tell the inviter is no reason to fail the join
+		if let Err(err) = state
+			.worker
+			.send_email(
+				inviter.email,
+				WorkspaceInviteAcceptedEmail {
+					first_name: inviter.first_name,
+					member_name: actor_data.actor.display_name(),
+					email: invite.email,
+					workspace_name: invite.workspace_name,
+				},
+			)
+			.await
+		{
+			error!("Error enqueuing invite accepted email: `{err}`");
+		}
+	}
+
+	info!("Marking cached permissions stale");
 
 	permissions::mark_actor_stale(redis, &actor_data.id).await?;
 

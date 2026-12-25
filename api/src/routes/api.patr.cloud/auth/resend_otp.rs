@@ -80,7 +80,7 @@ pub async fn resend_otp(
 						first_name: user_data.first_name,
 						email: email.to_string(),
 						otp,
-						otp_expiry: constants::OTP_VALIDITY.to_string(),
+						otp_expiry: constants::OTP_VALIDITY,
 					},
 				)
 				.await

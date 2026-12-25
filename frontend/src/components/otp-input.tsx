@@ -79,7 +79,7 @@ const OtpInput = (props: OtpInputProps) => {
 	};
 
 	return (
-		<div class={`flex gap-3 ${props.outerClass ?? ""}`}>
+		<div class={`flex gap-2 sm:gap-3 ${props.outerClass ?? ""}`}>
 			<For each={[0, 1, 2, 3, 4, 5]}>
 				{(index) => (
 					<input
@@ -93,7 +93,7 @@ const OtpInput = (props: OtpInputProps) => {
 						onInput={(e) => handleOtpInput(index, e.currentTarget.value)}
 						onKeyDown={(e) => handleOtpKeyDown(index, e)}
 						onPaste={handleOtpPaste}
-						class={`${props.inputClass ?? ""} w-full text-center text-xl font-medium flex-1 border-none \
+						class={`${props.inputClass ?? ""} w-full min-w-0 px-0 text-center text-xl font-medium flex-1 border-none \
 							focus:outline focus:outline-solid focus:outline-primary transition-none ${
 								props.inputVariant ? variantBgClass(props.inputVariant) : "bg-secondary-light"
 							}`}
