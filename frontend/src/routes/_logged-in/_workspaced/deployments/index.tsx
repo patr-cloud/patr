@@ -243,12 +243,7 @@ const ListDeploymentsPage = () => {
 										)}
 									/>
 								</div>
-								<Pagination
-									state={pagination}
-									loading={deploymentsQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

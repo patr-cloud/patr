@@ -198,12 +198,7 @@ const ListContainerRepositories = () => {
 										)}
 									/>
 								</div>
-								<Pagination
-									state={pagination}
-									loading={repositoriesQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={repositoriesQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

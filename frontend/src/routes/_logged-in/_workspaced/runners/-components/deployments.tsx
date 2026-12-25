@@ -122,12 +122,7 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 						)}
 					/>
 				</div>
-				<Pagination
-					state={pagination}
-					loading={deploymentsQuery.isFetching}
-					showPageSizeSelector={false}
-					showGoToPage={false}
-				/>
+				<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
 			</Show>
 		</ErrorBoundary>
 	);

@@ -284,12 +284,7 @@ const ListRunnersPage = () => {
 										}}
 									/>
 								</div>
-								<Pagination
-									state={pagination}
-									loading={runnersQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={runnersQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

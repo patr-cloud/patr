@@ -15,8 +15,6 @@ export interface PaginationState {
 	canNext: () => boolean;
 	/** Set the current page (0-indexed) */
 	setPage: (page: number) => void;
-	/** Set the number of items per page. Resets to page 0. */
-	setCount: (count: number) => void;
 	/** Call this with the value of the `x-total-count` response header after each fetch */
 	setTotalCount: (total: number) => void;
 }
@@ -106,11 +104,7 @@ const createPaginationState = (opts: {
 		updateSearch({ page: clamped });
 	};
 
-	const setCount = (c: number) => {
-		updateSearch({ count: c, page: 0 });
-	};
-
-	return { page, count, totalCount, totalPages, canPrev, canNext, setPage, setCount, setTotalCount };
+	return { page, count, totalCount, totalPages, canPrev, canNext, setPage, setTotalCount };
 };
 
 /**

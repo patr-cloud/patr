@@ -144,12 +144,7 @@ const ListServiceAccounts = () => {
 										</tr>
 									)}
 								/>
-								<Pagination
-									state={pagination}
-									loading={serviceAccountsQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={serviceAccountsQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

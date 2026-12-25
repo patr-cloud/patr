@@ -183,12 +183,7 @@ const ListSecretsPage = () => {
 										)}
 									/>
 								</div>
-								<Pagination
-									state={pagination}
-									loading={secretsQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={secretsQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

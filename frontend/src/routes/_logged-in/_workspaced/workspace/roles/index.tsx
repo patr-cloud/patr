@@ -211,12 +211,7 @@ const ManageRoles = () => {
 									<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />
 								)}
 							/>
-							<Pagination
-								state={pagination}
-								loading={rolesQuery.isFetching}
-								showPageSizeSelector={false}
-								showGoToPage={false}
-							/>
+							<Pagination state={pagination} loading={rolesQuery.isFetching} />
 						</Show>
 					</Suspense>
 				</PageContainerBody>

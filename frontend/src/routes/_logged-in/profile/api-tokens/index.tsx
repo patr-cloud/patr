@@ -144,12 +144,7 @@ const ListApiTokens = () => {
 										);
 									}}
 								/>
-								<Pagination
-									state={pagination}
-									loading={apiTokensQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={apiTokensQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

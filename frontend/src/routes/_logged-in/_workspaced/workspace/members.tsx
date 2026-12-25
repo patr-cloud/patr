@@ -570,13 +570,7 @@ const ManageWorkspace = () => {
 							</div>
 						</div>
 					</div>
-					<Pagination
-						state={pagination}
-						loading={membersQuery.isFetching}
-						pinnedCount={pinnedCount()}
-						showPageSizeSelector={false}
-						showGoToPage={false}
-					/>
+					<Pagination state={pagination} loading={membersQuery.isFetching} pinnedCount={pinnedCount()} />
 				</PageContainerBody>
 			</PageContainer>
 		</>
