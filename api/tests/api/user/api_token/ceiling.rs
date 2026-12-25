@@ -533,6 +533,9 @@ async fn token_loses_workspace_when_owner_is_removed() {
 					authorization: owner.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
+				.query(RemoveUserFromWorkspaceQuery {
+					cancel_invites: false,
+				})
 				.body(RemoveUserFromWorkspaceRequest)
 				.build(),
 		)

@@ -13,14 +13,32 @@ pub async fn cleanup_expired_invites(_: Tick, data: Data<AppState>) -> Result<()
 
 	let cutoff = OffsetDateTime::now_utc() - constants::WORKSPACE_INVITE_RETENTION;
 
-	// Both deletes run in one transaction: a concurrent resend can bump an
-	// invite's `token_expiry` between the two statements, which would leave
-	// a live invite stripped of its role rows.
+	// Everything runs in one transaction that locks the invites first: a
+	// concurrent resend can bump an invite's `expiry` between the two deletes,
+	// which would leave a live invite stripped of its role rows.
 	let mut transaction = data
 		.database
 		.begin()
 		.await
 		.map_err(|err| WorkerStateError::InvalidState(err.to_string()))?;
+
+	query!(
+		r#"
+		SELECT
+			id
+		FROM
+			workspace_user_invite
+		WHERE
+			expiry < $1
+		ORDER BY
+			id
+		FOR UPDATE;
+		"#,
+		cutoff,
+	)
+	.fetch_all(&mut *transaction)
+	.await
+	.map_err(|err| WorkerStateError::InvalidState(err.to_string()))?;
 
 	// The role rows go first — the FK to `workspace_user_invite` is not
 	// `ON DELETE CASCADE`.
@@ -35,7 +53,7 @@ pub async fn cleanup_expired_invites(_: Tick, data: Data<AppState>) -> Result<()
 				FROM
 					workspace_user_invite
 				WHERE
-					token_expiry < $1
+					expiry < $1
 			);
 		"#,
 		cutoff,
@@ -49,7 +67,7 @@ pub async fn cleanup_expired_invites(_: Tick, data: Data<AppState>) -> Result<()
 		DELETE FROM
 			workspace_user_invite
 		WHERE
-			token_expiry < $1;
+			expiry < $1;
 		"#,
 		cutoff,
 	)

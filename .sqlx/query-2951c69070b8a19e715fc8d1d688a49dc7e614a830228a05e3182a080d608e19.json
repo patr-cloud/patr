@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO workspace_user_invite(id, workspace_id, email, token_hash, token_expiry, invited_by, created) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;",
+  "query": "SELECT \"user\".id FROM \"user\" WHERE \"user\".email = $1::CITEXT;",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "workspace_user_invite",
+            "table": "\"user\"",
             "name": "id"
           }
         }
@@ -17,23 +17,17 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
         {
           "Custom": {
             "name": "citext",
             "kind": "Simple"
           }
-        },
-        "Text",
-        "Timestamptz",
-        "Uuid",
-        "Timestamptz"
+        }
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "0d1dc5306894fc3264d98757b56c464000cc734f8113b5543288f4ddd2af8c67"
+  "hash": "2951c69070b8a19e715fc8d1d688a49dc7e614a830228a05e3182a080d608e19"
 }

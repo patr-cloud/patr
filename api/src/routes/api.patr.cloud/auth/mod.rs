@@ -1,4 +1,5 @@
 use axum::Router;
+use models::api::SignUpMode;
 
 use crate::prelude::*;
 
@@ -10,8 +11,6 @@ mod create_account;
 mod docker_login;
 /// The route to initiate the forgot password process
 mod forgot_password;
-/// The route to check if an email is valid
-mod is_email_valid;
 /// The route to login a user
 mod login;
 /// The route to logout a user
@@ -34,7 +33,6 @@ use self::{
 	create_account::*,
 	docker_login::*,
 	forgot_password::*,
-	is_email_valid::*,
 	login::*,
 	logout::*,
 	renew_access_token::*,
@@ -62,9 +60,41 @@ pub async fn setup_routes(state: &AppState, host_client_types: &[ActorClientType
 		.mount_endpoint(create_account, state, host_client_types)
 		.mount_endpoint(renew_access_token, state, host_client_types)
 		.mount_endpoint(forgot_password, state, host_client_types)
-		.mount_endpoint(is_email_valid, state, host_client_types)
 		.mount_endpoint(complete_sign_up, state, host_client_types)
 		.mount_endpoint(resend_otp, state, host_client_types)
 		.mount_endpoint(reset_password, state, host_client_types)
 		.mount_endpoint(docker_login, state, host_client_types)
+}
+
+/// Checks whether an account may be created for an email address. Every handler
+/// that creates an account, or takes a step towards one, must check this first.
+///
+/// This is always the case in [`SignUpMode::Open`]. In
+/// [`SignUpMode::InviteOnly`], the address must have a workspace invite that
+/// hasn't expired. It doesn't matter which workspace the invite is for.
+async fn is_sign_up_allowed(
+	database: &mut DatabaseConnection,
+	config: &AppConfig,
+	email: &str,
+) -> Result<bool, ErrorType> {
+	match config.sign_up_mode {
+		SignUpMode::Open => Ok(true),
+		SignUpMode::InviteOnly => Ok(query!(
+			r#"
+			SELECT EXISTS(
+				SELECT
+					1
+				FROM
+					workspace_user_invite
+				WHERE
+					email = $1::CITEXT AND
+					expiry > NOW()
+			) AS "is_invited!: bool";
+			"#,
+			email,
+		)
+		.fetch_one(&mut *database)
+		.await?
+		.is_invited),
+	}
 }

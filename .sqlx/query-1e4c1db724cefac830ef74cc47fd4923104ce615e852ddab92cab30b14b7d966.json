@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_to_sign_up SET sign_up_attempts = 0;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1e4c1db724cefac830ef74cc47fd4923104ce615e852ddab92cab30b14b7d966"
+}

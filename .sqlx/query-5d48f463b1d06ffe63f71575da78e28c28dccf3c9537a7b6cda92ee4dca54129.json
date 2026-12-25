@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT * FROM user_to_sign_up WHERE email = $1::CITEXT AND otp_expiry > NOW();",
+  "query": "UPDATE user_to_sign_up SET sign_up_attempts = sign_up_attempts + 1 WHERE email = $1::CITEXT AND otp_expiry > NOW() AND sign_up_attempts < $2 RETURNING *;",
   "describe": {
     "columns": [
       {
@@ -21,17 +21,6 @@
       },
       {
         "ordinal": 1,
-        "name": "password",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "user_to_sign_up",
-            "name": "password"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
         "name": "first_name",
         "type_info": "Varchar",
         "origin": {
@@ -42,7 +31,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "last_name",
         "type_info": "Varchar",
         "origin": {
@@ -53,7 +42,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "otp_hash",
         "type_info": "Text",
         "origin": {
@@ -64,7 +53,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "otp_expiry",
         "type_info": "Timestamptz",
         "origin": {
@@ -75,7 +64,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "sign_up_attempts",
         "type_info": "Int4",
         "origin": {
@@ -93,7 +82,8 @@
             "name": "citext",
             "kind": "Simple"
           }
-        }
+        },
+        "Int4"
       ]
     },
     "nullable": [
@@ -102,9 +92,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "23e405f9ab383f090c0b9d34b879ccf72bcdb5a79489756522c84bb7df59a0e9"
+  "hash": "5d48f463b1d06ffe63f71575da78e28c28dccf3c9537a7b6cda92ee4dca54129"
 }

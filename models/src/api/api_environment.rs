@@ -3,14 +3,31 @@ use serde::{Deserialize, Serialize};
 use crate::prelude::*;
 
 /// Which build of Patr this API server is running.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(tag = "deploymentType", rename_all = "camelCase")]
+#[ts(export, rename_all = "camelCase")]
+pub enum DeploymentType {
+	/// The hosted SaaS at `patr.cloud`. Clients hard-code its domain at build
+	/// time.
+	Cloud,
+	/// An operator-run instance.
+	#[serde(rename_all = "camelCase")]
+	SelfHosted {
+		/// The base domain the API is served on, which the operator picks.
+		base_domain: String,
+	},
+}
+
+/// Who may create an account on this API server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub enum DeploymentType {
-	/// The hosted SaaS at `patr.cloud`.
-	Cloud,
-	/// An operator-run instance.
-	SelfHosted,
+pub enum SignUpMode {
+	/// Anyone can create an account.
+	Open,
+	/// Only an email address with a pending workspace invite can create an
+	/// account.
+	InviteOnly,
 }
 
 macros::declare_api_endpoint!(
@@ -27,13 +44,13 @@ macros::declare_api_endpoint!(
 		/// The version of the API server (the `CARGO_PKG_VERSION` of the
 		/// `api` crate at build time).
 		pub version: String,
-		/// Whether this is the cloud or a self-hosted deployment.
+		/// Whether this is the cloud or a self-hosted deployment. Tagged on
+		/// `deploymentType`, and flattened so the variant fields appear at the
+		/// top level of the response body.
+		#[serde(flatten)]
 		pub deployment_type: DeploymentType,
-		/// The base domain the API is served on. Only present on
-		/// self-hosted, where the operator picks it; cloud clients hard-code
-		/// `patr.cloud` at build time.
-		#[serde(skip_serializing_if = "Option::is_none")]
-		pub base_domain: Option<String>,
+		/// Who may create an account on this instance.
+		pub sign_up_mode: SignUpMode,
 	},
 	client_type = [ApiToken, ServiceAccount, WebLogin],
 	audit_log = NoAuditLogger,

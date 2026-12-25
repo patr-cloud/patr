@@ -58,6 +58,9 @@ impl Command for RemoveMember {
 					workspace_id: ctx.workspace_id,
 					user_id,
 				})
+				.query(RemoveUserFromWorkspaceQuery {
+					cancel_invites: false,
+				})
 				.headers(RemoveUserFromWorkspaceRequestHeaders {
 					authorization: ctx.actor.token().clone(),
 					user_agent: constants::USER_AGENT,

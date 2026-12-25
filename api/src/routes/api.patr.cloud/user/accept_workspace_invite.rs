@@ -1,4 +1,3 @@
-use argon2::{Algorithm, PasswordHash, PasswordVerifier, Version};
 use axum::http::StatusCode;
 use models::api::user::*;
 use time::OffsetDateTime;
@@ -6,8 +5,8 @@ use time::OffsetDateTime;
 use crate::{models::permissions, prelude::*};
 
 /// The handler for the authenticated user to accept a workspace invite. The
-/// `invite_id` and `token` come from the invite email link. The caller must own
-/// the email address the invite was sent to, otherwise the invite is rejected.
+/// caller must own the email address the invite was sent to, otherwise the
+/// invite is rejected.
 pub async fn accept_workspace_invite(
 	AuthenticatedAppRequest {
 		request:
@@ -19,31 +18,39 @@ pub async fn accept_workspace_invite(
 						authorization: _,
 						user_agent: _,
 					},
-				body: AcceptWorkspaceInviteRequestProcessed { invite_id, token },
+				body: AcceptWorkspaceInviteRequestProcessed { invite_id },
 			},
 		database,
 		redis,
 		client_ip: _,
 		actor_data,
-		state,
+		state: _,
 	}: AuthenticatedAppRequest<'_, AcceptWorkspaceInviteRequest>,
 ) -> Result<AppResponse<AcceptWorkspaceInviteRequest>, ErrorType> {
 	info!("User `{}` accepting invite `{invite_id}`", actor_data.id);
 
 	let now = OffsetDateTime::now_utc();
 
+	// Lock the invite so that a revoke, or another accept, either finishes first
+	// and leaves nothing to accept, or waits for this one.
 	let Some(invite) = query!(
 		r#"
 		SELECT
-			workspace_id,
-			email,
-			token_hash,
-			token_expiry,
-			invited_by
+			workspace_user_invite.workspace_id,
+			workspace_user_invite.email,
+			workspace_user_invite.expiry,
+			workspace_user_invite.invited_by
 		FROM
 			workspace_user_invite
+		INNER JOIN
+			workspace
+		ON
+			workspace.id = workspace_user_invite.workspace_id
 		WHERE
-			id = $1;
+			workspace_user_invite.id = $1 AND
+			workspace.deleted IS NULL
+		FOR UPDATE OF
+			workspace_user_invite;
 		"#,
 		invite_id,
 	)
@@ -52,36 +59,6 @@ pub async fn accept_workspace_invite(
 	else {
 		return Err(ErrorType::InviteNotFound);
 	};
-
-	let success = argon2::Argon2::new_with_secret(
-		state.config.password_pepper.as_ref(),
-		Algorithm::Argon2id,
-		Version::V0x13,
-		constants::HASHING_PARAMS,
-	)
-	.inspect_err(|err| {
-		error!("Error creating Argon2: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.verify_password(
-		token.as_bytes(),
-		&PasswordHash::new(&invite.token_hash).map_err(ErrorType::server_error)?,
-	)
-	.inspect_err(|err| {
-		info!("Error verifying invite token: `{err}`");
-	})
-	.is_ok();
-
-	if !success {
-		// Reported as a not-found so we don't leak whether the invite exists.
-		return Err(ErrorType::InviteNotFound);
-	}
-
-	// Only past a valid token, so that a caller holding nothing but an invite id
-	// can't tell an expired invite apart from one that never existed.
-	if invite.token_expiry <= now {
-		return Err(ErrorType::InviteExpired);
-	}
 
 	let owns_email = query!(
 		r#"
@@ -104,6 +81,12 @@ pub async fn accept_workspace_invite(
 
 	if !owns_email {
 		return Err(ErrorType::InviteEmailMismatch);
+	}
+
+	// Only past the ownership check, so that nobody else can tell whether an
+	// invite has expired.
+	if invite.expiry <= now {
+		return Err(ErrorType::InviteExpired);
 	}
 
 	let workspace_id = invite.workspace_id;
@@ -134,7 +117,13 @@ pub async fn accept_workspace_invite(
 		&actor_id,
 	)
 	.execute(&mut **database)
-	.await?;
+	.await
+	.map_err(|err| match err {
+		sqlx::Error::Database(db_err) if db_err.is_unique_violation() => {
+			ErrorType::UserAlreadyMember
+		}
+		other => ErrorType::server_error(other),
+	})?;
 
 	// The invite rows already carry concrete scopes; mint bindings directly,
 	// attributing the grant to the inviter.

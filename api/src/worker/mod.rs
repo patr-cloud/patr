@@ -16,8 +16,15 @@ pub mod mailer;
 /// longer than the retention window. Public so the integration tests can drive
 /// it directly.
 pub mod cleanup_expired_invites;
+/// The cron job that deletes sign-ups and password resets whose OTP has expired,
+/// and gives the rest a fresh set of attempts. Public so the integration tests
+/// can drive it directly.
+pub mod cleanup_expired_otps;
 
-use self::cleanup_expired_invites::cleanup_expired_invites;
+use self::{
+	cleanup_expired_invites::cleanup_expired_invites,
+	cleanup_expired_otps::cleanup_expired_otps,
+};
 
 cfg_if! {
 	if #[cfg(feature = "cloud")] {
@@ -200,13 +207,11 @@ pub async fn run(state: &AppState) {
 		}
 	}
 
-	// TODO worker to clean up users who have signed up but haven't verified their
-	// email TODO worker to clean up password reset tokens that have expired
 	monitor
 		.register({
-			// Registered outside the `cloud` gate, unlike the crons above —
-			// those are all Cloudflare/domain jobs, but workspace invites exist
-			// in both flavors.
+			// This one and the next are registered outside the `cloud` gate,
+			// unlike the crons above — those are all Cloudflare/domain jobs, but
+			// workspace invites and OTPs exist in both flavors.
 			let state = state.clone();
 			move |_| {
 				let backend = PostgresStorageFactory::new(state.database.clone())
@@ -225,6 +230,26 @@ pub async fn run(state: &AppState) {
 					)
 					.data(state.clone())
 					.build(cleanup_expired_invites)
+			}
+		})
+		.register({
+			let state = state.clone();
+			move |_| {
+				let backend = PostgresStorageFactory::new(state.database.clone())
+					.create_with_config(cron_queue("cleanup-expired-otps"))
+					.expect("Failed to create postgres storage for worker");
+
+				WorkerBuilder::new(worker_name("cleanup-expired-otps"))
+					.backend(
+						CronScheduler::new(
+							// Every day at 03:00
+							Schedule::from_str("0 0 3 * * *")
+								.expect("Failed to parse cron schedule for cleanup-expired-otps"),
+						)
+						.pipe_to(backend),
+					)
+					.data(state.clone())
+					.build(cleanup_expired_otps)
 			}
 		})
 		.register({

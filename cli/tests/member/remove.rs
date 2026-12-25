@@ -1,5 +1,7 @@
 //! `patr member remove`.
 
+use wiremock::matchers::query_param;
+
 use super::*;
 use crate::terminal::{Key, Terminal};
 
@@ -11,6 +13,7 @@ async fn removes_the_member_given_by_email() {
 	mount_members(server, &ids, vec![]).await;
 	Mock::given(method("DELETE"))
 		.and(path(ids.route()))
+		.and(query_param("cancelInvites", "false"))
 		.respond_with(setup::success(RemoveUserFromWorkspaceResponse))
 		.mount(server)
 		.await;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT workspace_user_invite.id, workspace_user_invite.email, workspace_user_invite.invited_by, workspace_user_invite.created, workspace_user_invite.token_expiry FROM workspace_user_invite WHERE workspace_user_invite.workspace_id = $1 ORDER BY workspace_user_invite.created DESC, workspace_user_invite.id;",
+  "query": "SELECT workspace_user_invite.id, workspace_user_invite.email, workspace_user_invite.invited_by, workspace_user_invite.created, workspace_user_invite.expiry FROM workspace_user_invite WHERE workspace_user_invite.workspace_id = $1 ORDER BY workspace_user_invite.created DESC, workspace_user_invite.id;",
   "describe": {
     "columns": [
       {
@@ -54,12 +54,12 @@
       },
       {
         "ordinal": 4,
-        "name": "token_expiry",
+        "name": "expiry",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "workspace_user_invite",
-            "name": "token_expiry"
+            "name": "expiry"
           }
         }
       }
@@ -77,5 +77,5 @@
       false
     ]
   },
-  "hash": "4e8f9f415dc0934a81a913859889f42ef2f82162da091d1ea4e8b1139bd948db"
+  "hash": "c86beb149bacba9561f2449384ef7be3ac8ca69d54ae3dac5fc1560587c7f86e"
 }

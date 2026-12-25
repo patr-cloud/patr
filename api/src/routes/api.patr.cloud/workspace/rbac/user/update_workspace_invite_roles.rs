@@ -6,8 +6,9 @@ use models::api::workspace::rbac::user::*;
 use crate::prelude::*;
 
 /// The handler to update the roles a pending invite will grant once accepted.
-/// Requires the permission to modify roles. The invite token and email are left
-/// untouched — only the granted role set changes.
+/// Requires the permission to modify roles. The invite's email and expiry are
+/// left untouched — only the granted role set changes, along with who the
+/// invite is from, since they're the one granting those roles.
 pub async fn update_workspace_invite_roles(
 	AuthenticatedAppRequest {
 		request:
@@ -27,7 +28,7 @@ pub async fn update_workspace_invite_roles(
 		database,
 		redis: _,
 		client_ip: _,
-		actor_data: _,
+		actor_data,
 		state: _,
 	}: AuthenticatedAppRequest<'_, UpdateWorkspaceInviteRolesRequest>,
 ) -> Result<AppResponse<UpdateWorkspaceInviteRolesRequest>, ErrorType> {
@@ -39,26 +40,27 @@ pub async fn update_workspace_invite_roles(
 		return Err(ErrorType::WrongParameters);
 	}
 
-	let exists = query!(
+	// This comes before touching the roles, so that it locks the invite and an
+	// accept in flight sees either the old roles or the new ones.
+	let invites_updated = query!(
 		r#"
-		SELECT EXISTS(
-			SELECT
-				1
-			FROM
-				workspace_user_invite
-			WHERE
-				id = $1 AND
-				workspace_id = $2
-		) AS "exists!: bool";
+		UPDATE
+			workspace_user_invite
+		SET
+			invited_by = $1
+		WHERE
+			id = $2 AND
+			workspace_id = $3;
 		"#,
+		actor_data.id,
 		invite_id,
 		workspace_id,
 	)
-	.fetch_one(&mut **database)
+	.execute(&mut **database)
 	.await?
-	.exists;
+	.rows_affected();
 
-	if !exists {
+	if invites_updated == 0 {
 		return Err(ErrorType::InviteNotFound);
 	}
 

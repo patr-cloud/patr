@@ -21,16 +21,9 @@ pub async fn get_api_environment(
 	let deployment_type = if cfg!(feature = "cloud") {
 		DeploymentType::Cloud
 	} else {
-		DeploymentType::SelfHosted
-	};
-
-	// Only self-hosted clients can't know the base domain at build time —
-	// cloud bundles hard-code `patr.cloud`. Emit nothing on cloud so the
-	// payload stays unambiguous.
-	let base_domain = if cfg!(feature = "cloud") {
-		None
-	} else {
-		Some(state.config.server.base_domain.clone())
+		DeploymentType::SelfHosted {
+			base_domain: state.config.server.base_domain.clone(),
+		}
 	};
 
 	AppResponse::builder()
@@ -39,7 +32,7 @@ pub async fn get_api_environment(
 				.unwrap_or(env!("CARGO_PKG_VERSION"))
 				.to_string(),
 			deployment_type,
-			base_domain,
+			sign_up_mode: state.config.sign_up_mode,
 		})
 		.headers(())
 		.status_code(StatusCode::OK)

@@ -16,6 +16,7 @@ use crate::{
 		social_login::{GITHUB_CLIENT, GithubSetupPayload, GithubStatePayload},
 	},
 	prelude::*,
+	routes::api_patr_cloud::auth::is_sign_up_allowed,
 };
 
 /// GitHub token exchange response
@@ -232,6 +233,10 @@ pub async fn social_login_callback(
 		}
 
 		// No existing link, and the email doesn't match any existing account — new user
+		if !is_sign_up_allowed(database, &state.config, &github_email).await? {
+			return Err(ErrorType::InviteRequired);
+		}
+
 		trace!("New GitHub user, directing to setup page");
 
 		// Pre-fill the setup form with the GitHub display name split on the first

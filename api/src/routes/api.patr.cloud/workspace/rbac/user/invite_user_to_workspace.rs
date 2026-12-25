@@ -1,6 +1,5 @@
 use std::{collections::BTreeSet, ops::Add};
 
-use argon2::{Algorithm, PasswordHasher, Version, password_hash::generate_salt};
 use axum::http::StatusCode;
 use models::api::workspace::rbac::user::*;
 use time::OffsetDateTime;
@@ -82,26 +81,7 @@ pub async fn invite_user_to_workspace(
 
 	let now = OffsetDateTime::now_utc();
 
-	let token = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
-
-	let token_hash = argon2::Argon2::new_with_secret(
-		state.config.password_pepper.as_ref(),
-		Algorithm::Argon2id,
-		Version::V0x13,
-		constants::HASHING_PARAMS,
-	)
-	.inspect_err(|err| {
-		error!("Error creating Argon2: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.hash_password_with_salt(token.as_bytes(), &generate_salt())
-	.inspect_err(|err| {
-		error!("Error hashing invite token: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.to_string();
-
-	let token_expiry = now.add(constants::WORKSPACE_INVITE_VALIDITY);
+	let expiry = now.add(constants::WORKSPACE_INVITE_VALIDITY);
 
 	// Re-inviting is surfaced as a conflict rather than silently reissuing.
 	let invite_id = query!(
@@ -111,20 +91,18 @@ pub async fn invite_user_to_workspace(
 				id,
 				workspace_id,
 				email,
-				token_hash,
-				token_expiry,
+				expiry,
 				invited_by,
 				created
 			)
 		VALUES
-			($1, $2, $3, $4, $5, $6, $7)
+			($1, $2, $3, $4, $5, $6)
 		RETURNING id;
 		"#,
 		Uuid::new_v4(),
 		workspace_id,
 		email.as_ref(),
-		token_hash,
-		token_expiry,
+		expiry,
 		actor_data.id,
 		now,
 	)
@@ -203,7 +181,14 @@ pub async fn invite_user_to_workspace(
 	} else {
 		format!("https://{base_domain}")
 	};
-	let accept_url = format!("{dashboard_url}/accept-invite?inviteId={invite_id}&token={token}");
+	let accept_url = reqwest::Url::parse_with_params(
+		&format!("{dashboard_url}/accept-invite"),
+		[
+			("inviteId", invite_id.to_string().as_str()),
+			("email", &email),
+		],
+	)?
+	.to_string();
 
 	state
 		.worker

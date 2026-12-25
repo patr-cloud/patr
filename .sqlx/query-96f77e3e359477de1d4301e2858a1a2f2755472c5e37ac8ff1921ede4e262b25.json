@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email FROM workspace_user_invite WHERE id = $1 AND workspace_id = $2;",
+  "query": "UPDATE workspace_user_invite SET expiry = $1, invited_by = $2, created = $3 WHERE id = $4 AND workspace_id = $5 RETURNING email;",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,9 @@
     ],
     "parameters": {
       "Left": [
+        "Timestamptz",
+        "Uuid",
+        "Timestamptz",
         "Uuid",
         "Uuid"
       ]
@@ -30,5 +33,5 @@
       false
     ]
   },
-  "hash": "665d27ecef9fa1476573c56efa4fb01ae912ebdcfa678c9c522da33e8ea62562"
+  "hash": "96f77e3e359477de1d4301e2858a1a2f2755472c5e37ac8ff1921ede4e262b25"
 }

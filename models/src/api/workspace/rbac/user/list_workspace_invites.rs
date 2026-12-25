@@ -19,7 +19,7 @@ pub struct WorkspaceInvite {
 	/// When the invite was created
 	#[ts(type = "Date")]
 	pub created: OffsetDateTime,
-	/// When the invite link expires
+	/// When the invite expires
 	#[ts(type = "Date")]
 	pub expiry: OffsetDateTime,
 }

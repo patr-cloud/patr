@@ -177,7 +177,6 @@ impl TestSetup {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: password.clone(),
 					first_name: "Test".to_string(),
 					last_name: "User".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -196,6 +195,7 @@ impl TestSetup {
 					.body(CompleteSignUpRequest {
 						email: email.clone(),
 						verification_token: "000000".to_string(),
+						password: password.clone(),
 						cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 					})
 					.build(),
@@ -679,13 +679,6 @@ impl TestSetup {
 			.json::<ApiSuccessResponseBody<InviteUserToWorkspaceResponse>>()
 			.response;
 
-		let invite_token = invite
-			.accept_url
-			.split_once("token=")
-			.expect("accept_url should carry the invite token")
-			.1
-			.to_string();
-
 		self.make_web_dashboard_call(
 			ApiRequest::<AcceptWorkspaceInviteRequest>::builder()
 				.headers(AcceptWorkspaceInviteRequestHeaders {
@@ -694,7 +687,6 @@ impl TestSetup {
 				})
 				.body(AcceptWorkspaceInviteRequest {
 					invite_id: invite.id.id,
-					token: invite_token,
 				})
 				.build(),
 		)

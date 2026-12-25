@@ -5,6 +5,7 @@ use std::{
 };
 
 use config::{Case, Config, Environment, File};
+use models::api::SignUpMode;
 use serde::{Deserialize, Serialize};
 
 /// Parses the configuration of the application and returns the parsed config.
@@ -91,6 +92,19 @@ pub struct AppConfig {
 	pub open_bao: OpenBaoConfig,
 	/// Knobs for the OCI registry endpoints
 	pub registry: RegistryConfig,
+	/// Who may create an account. The default is `open` on cloud and
+	/// `inviteOnly` on self-hosted
+	#[serde(default = "default_sign_up_mode")]
+	pub sign_up_mode: SignUpMode,
+}
+
+/// The default value for the sign-up mode
+fn default_sign_up_mode() -> SignUpMode {
+	if cfg!(feature = "cloud") {
+		SignUpMode::Open
+	} else {
+		SignUpMode::InviteOnly
+	}
 }
 
 /// OCI registry settings — currently the values surfaced in the

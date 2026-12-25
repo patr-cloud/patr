@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE INDEX workspace_user_invite_idx_email_expiry ON workspace_user_invite(email, expiry);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2097f5fc0184ec5fe48f4f67d2899725f085f55590bd302edd7e1a32ce7ac134"
+}

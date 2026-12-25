@@ -1,27 +1,32 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT workspace_user_invite.token_hash, workspace_user_invite.token_expiry, workspace.name::TEXT AS \"workspace_name!\" FROM workspace_user_invite INNER JOIN workspace ON workspace.id = workspace_user_invite.workspace_id WHERE workspace_user_invite.id = $1;",
+  "query": "SELECT workspace_user_invite.email, workspace_user_invite.expiry, workspace.name::TEXT AS \"workspace_name!\" FROM workspace_user_invite INNER JOIN workspace ON workspace.id = workspace_user_invite.workspace_id WHERE workspace_user_invite.id = $1 AND workspace.deleted IS NULL;",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "token_hash",
-        "type_info": "Text",
+        "name": "email",
+        "type_info": {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
         "origin": {
           "Table": {
             "table": "workspace_user_invite",
-            "name": "token_hash"
+            "name": "email"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "token_expiry",
+        "name": "expiry",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "workspace_user_invite",
-            "name": "token_expiry"
+            "name": "expiry"
           }
         }
       },
@@ -43,5 +48,5 @@
       null
     ]
   },
-  "hash": "0c0510379bbdc79a5df0a678062f4c7718cc267d6dd1ea14e9602576b23a9935"
+  "hash": "9f5e53eea18d0b9061ec7cc32bb3ba3ea8b1f1dd5184a1cd6659ad9927c883e5"
 }

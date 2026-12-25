@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM workspace_user_invite_role WHERE invite_id = ANY($1::UUID[]);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0382b5348d891c73c4195f1aa050c1fcaafb53b1d113a3e2acda43b08b1f359e"
+}
