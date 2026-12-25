@@ -339,12 +339,7 @@ const ListDomainsPage = () => {
 										}}
 									/>
 								</div>
-								<Pagination
-									state={pagination}
-									loading={domainsQuery.isFetching}
-									showPageSizeSelector={false}
-									showGoToPage={false}
-								/>
+								<Pagination state={pagination} loading={domainsQuery.isFetching} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>
