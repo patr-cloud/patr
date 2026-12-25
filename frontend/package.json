@@ -31,7 +31,7 @@
 		"js-cookie": "^3.0.8",
 		"p-limit": "^7.3.3",
 		"qrcode": "^1.5.4",
-		"semver": "^7.7.4",
+		"semver": "^7.8.6",
 		"solid-icons": "^1.2.0",
 		"solid-js": "^1.9.17",
 		"totp-generator": "^2.0.1"
