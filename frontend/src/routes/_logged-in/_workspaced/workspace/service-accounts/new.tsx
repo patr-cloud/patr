@@ -21,10 +21,9 @@ import {
 } from "~/components";
 import type { Binding } from "~/components/binding-rows";
 import { createFormAction, useGetPermissions, useIsAllowed } from "~/hooks";
-import { useRolePicker } from "~/hooks/fetch";
+import { useRegistryHost, useRolePicker } from "~/hooks/fetch";
 import { roleKeys, serviceAccountKeys } from "~/hooks/query-keys";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { REGISTRY_DOMAIN } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { bindingsToGrants } from "~/utils/scope";
 import { RESOURCE_NAME_REGEX, validateRoleDescription } from "~/utils/validation";
@@ -39,6 +38,7 @@ const CreateServiceAccount = () => {
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 	const canCreate = useIsAllowed("serviceAccount", "create");
 	const canViewRoles = useIsAllowed("viewRoles", "view");
 
@@ -290,16 +290,12 @@ const CreateServiceAccount = () => {
 
 									<div>
 										<p class="text-gray-300 text-sm mb-2">
-											{REGISTRY_DOMAIN
-												? "Use it as a bearer token for the Patr API, or as the password for:"
-												: "Use it as a bearer token for the Patr API."}
+											Use it as a bearer token for the Patr API, or as the password for:
 										</p>
-										{REGISTRY_DOMAIN && (
-											<CopyableField
-												value={`docker login ${REGISTRY_DOMAIN} -u patr`}
-												innerClass="font-mono"
-											/>
-										)}
+										<CopyableField
+											value={`docker login ${registryHost()} -u patr`}
+											innerClass="font-mono"
+										/>
 									</div>
 
 									<div class="w-full flex justify-end">

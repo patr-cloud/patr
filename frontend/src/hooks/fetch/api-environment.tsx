@@ -2,6 +2,7 @@ import { createQuery } from "@tanstack/solid-query";
 import { GetApiEnvironmentResponse } from "~/bindings";
 
 import { apiEnvironmentKeys } from "~/hooks/query-keys";
+import { IS_CLOUD, PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 
 /**
@@ -26,5 +27,21 @@ const useApiEnvironmentQuery = () =>
 			return response.data;
 		},
 	}));
+
+/**
+ * The host images are pushed to and pulled from: `registry.patr.cloud` on
+ * cloud, the instance's own domain on self-hosted. A placeholder until that has
+ * loaded.
+ */
+export const useRegistryHost = () => {
+	if (IS_CLOUD) return () => PATR_REGISTRY;
+
+	const apiEnvironment = useApiEnvironmentQuery();
+	return () => {
+		// Read through `isSuccess` so a pending fetch doesn't suspend the page.
+		const data = apiEnvironment.isSuccess ? apiEnvironment.data : undefined;
+		return (data?.deploymentType === "selfHosted" ? data.baseDomain : undefined) ?? "<registry>";
+	};
+};
 
 export default useApiEnvironmentQuery;

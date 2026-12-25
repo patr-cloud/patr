@@ -14,7 +14,7 @@ import {
 } from "~/components";
 import { useAuthState, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { useContainerRegistryInfoQuery, useContainerManifestsQuery } from "~/hooks/fetch";
+import { useContainerRegistryInfoQuery, useContainerManifestsQuery, useRegistryHost } from "~/hooks/fetch";
 import { containerRegistryKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { httpRequest } from "~/utils/http-request";
@@ -25,6 +25,7 @@ import { requireUuidParam } from "~/utils/validation";
 const ContainerRepositoryInfo = () => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -169,7 +170,7 @@ const ContainerRepositoryInfo = () => {
 										{(manifestList) => (
 											<Versions
 												repoId={params().id}
-												imagePath={`registry.patr.cloud/${workspaceId() ?? ""}/${
+												imagePath={`${registryHost()}/${workspaceId() ?? ""}/${
 													repoInfoQuery.data?.repository?.name ?? ""
 												}`}
 												manifests={manifestList}

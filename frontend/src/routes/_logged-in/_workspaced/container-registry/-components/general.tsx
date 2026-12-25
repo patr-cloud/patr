@@ -14,8 +14,7 @@ import {
 } from "~/components";
 import { formatRelativeTime, formatSize, formatDate, get } from "~/utils/func";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { useContainerTagExistsQuery, useContainerTagsInfiniteQuery } from "~/hooks/fetch";
-import { REGISTRY_DOMAIN } from "~/utils/env";
+import { useContainerTagExistsQuery, useContainerTagsInfiniteQuery, useRegistryHost } from "~/hooks/fetch";
 import { MaybeAccessor } from "~/utils/types";
 import { PullCommand } from "./registry-ui";
 
@@ -26,6 +25,7 @@ interface GeneralInfoProps {
 
 const General = (props: GeneralInfoProps) => {
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 
 	// The repository's tags, unsearched. The endpoint orders them by when they
 	// were last updated, so the first one is the newest.
@@ -74,8 +74,7 @@ const General = (props: GeneralInfoProps) => {
 	});
 	/** The tag the pull command uses: the user's pick, else the newest tag. */
 	const selectedTag = () => pick()?.tag ?? newestTag();
-	const imagePath = () =>
-		`${REGISTRY_DOMAIN ?? "<registry>"}/${workspaceId()}/${get(props.repositoryInfo)?.repository?.name}`;
+	const imagePath = () => `${registryHost()}/${workspaceId()}/${get(props.repositoryInfo)?.repository?.name}`;
 
 	return (
 		<div class="w-full">
@@ -241,9 +240,9 @@ const CollapsiblePushInstructions = (props: {
 
 const PushInstructions = (props: { repositoryName: string | undefined }) => {
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 
-	const registryHost = REGISTRY_DOMAIN ?? "<registry>";
-	const registryUrl = () => `${registryHost}/${workspaceId()}/${props.repositoryName || "<repository-name>"}`;
+	const registryUrl = () => `${registryHost()}/${workspaceId()}/${props.repositoryName || "<repository-name>"}`;
 	return (
 		<div class="py-8">
 			<h2 class="text-white text-lg font-semibold mb-4">Push Instructions</h2>
@@ -255,7 +254,7 @@ const PushInstructions = (props: { repositoryName: string | undefined }) => {
 						{/* Step 1: Login */}
 						<div>
 							<p class="text-gray-300 text-sm mb-2">1. Login to Patr Registry</p>
-							<CopyableField value={`docker login ${registryHost} -u patr`} innerClass="font-mono" />
+							<CopyableField value={`docker login ${registryHost()} -u patr`} innerClass="font-mono" />
 							<p class="text-gray-300 text-sm mt-2 flex flex-wrap items-center gap-1">
 								Use an&nbsp;
 								<Link
@@ -298,7 +297,7 @@ const PushInstructions = (props: { repositoryName: string | undefined }) => {
 						{/* Step 1: Login */}
 						<div>
 							<p class="text-gray-300 text-sm mb-2">1. Login to Patr Registry</p>
-							<CopyableField value={`docker login ${registryHost} -u patr`} innerClass="font-mono" />
+							<CopyableField value={`docker login ${registryHost()} -u patr`} innerClass="font-mono" />
 							<p class="text-gray-300 text-sm mt-2 flex flex-wrap items-center gap-1">
 								Use an&nbsp;
 								<Link

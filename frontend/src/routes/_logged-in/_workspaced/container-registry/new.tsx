@@ -18,12 +18,13 @@ import {
 	useToast,
 } from "~/components";
 import { createFormAction } from "~/hooks";
+import { useRegistryHost } from "~/hooks/fetch";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { REGISTRY_DOMAIN } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 
 const CreateContainerRepository = () => {
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 	const toast = useToast();
 	const navigate = useNavigate();
 
@@ -107,7 +108,7 @@ const CreateContainerRepository = () => {
 										</span>
 										<CopyableField
 											variant={CopyableFieldVariant.Text}
-											value={`${REGISTRY_DOMAIN ?? "<registry>"}/${workspaceId()}/${repositoryName().trim()}`}
+											value={`${registryHost()}/${workspaceId()}/${repositoryName().trim()}`}
 											innerClass="text-white font-semibold"
 										/>
 									</div>

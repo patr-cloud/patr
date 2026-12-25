@@ -51,7 +51,8 @@ Every value a user types into the deployment environment-variable editor runs th
 Build-time gating via `VITE_CLOUD_MODE` (default off; cloud CI sets `VITE_CLOUD_MODE=true`). Everything routes through `src/utils/env.ts`:
 
 - `IS_CLOUD` — build-time boolean constant (`import.meta.env.VITE_CLOUD_MODE === "true"`).
-- `BASE_DOMAIN` / `DEPLOYMENT_DOMAIN` / `REGISTRY_DOMAIN` — default to the SaaS domains only when `IS_CLOUD`, else read from `VITE_*` env or stay `undefined` (UI hides domain-dependent surfaces).
+- `DEPLOYMENT_DOMAIN` — defaults to the SaaS domain only when `IS_CLOUD`, else read from `VITE_DEPLOYMENT_DOMAIN` or stays `undefined` (UI hides domain-dependent surfaces).
+- `PATR_REGISTRY` — what the API calls the Patr registry in a deployment's `registry` field, in both flavours. Compare and send it, but never show it as an address: `useRegistryHost` (`hooks/fetch`) gives the host, which on self-hosted is the instance's own domain.
 - `cloudOnly<T>(config)` — wraps a TanStack route options object; on self-hosted returns a stub whose `beforeLoad` throws `notFound()`, so the route 404s. Use this for cloud-only route files, not conditional imports or regex hacks.
 
 **Tree-shaking rules** (this is the part that bites):

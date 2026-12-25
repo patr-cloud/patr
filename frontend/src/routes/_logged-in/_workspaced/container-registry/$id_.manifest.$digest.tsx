@@ -12,7 +12,7 @@ import {
 	useToast,
 } from "~/components";
 import { useIsAllowed } from "~/hooks";
-import { useContainerRegistryInfoQuery } from "~/hooks/fetch";
+import { useContainerRegistryInfoQuery, useRegistryHost } from "~/hooks/fetch";
 import { containerRegistryKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
@@ -24,6 +24,7 @@ import ManifestDetail from "./-components/manifest-detail";
 
 const ContainerManifestDetail = () => {
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 	const [authState] = useAuthState();
 	const toast = useToast();
 	const navigate = useNavigate();
@@ -34,7 +35,7 @@ const ContainerManifestDetail = () => {
 	const canDelete = useIsAllowed("containerRegistryRepository", "deleteManifest", () => params().id);
 
 	const repoName = () => repoInfoQuery.data?.repository?.name;
-	const imagePath = () => `registry.patr.cloud/${workspaceId() ?? ""}/${repoName() ?? ""}`;
+	const imagePath = () => `${registryHost()}/${workspaceId() ?? ""}/${repoName() ?? ""}`;
 
 	const [deleting, setDeleting] = createSignal(false);
 
