@@ -46,7 +46,7 @@ An endpoint's shape — path, method, request/response DTOs, `authentication`, `
 
 ## Registry
 
-The OCI registry has its **own parallel stack** (`RegistryEndpoint` trait, `RegistryError`, streaming `RegistryResponse`, its own layers under `src/utils/layers/registry/`). Mount order matters to avoid path conflicts (see `src/routes/registry.patr.cloud/mod.rs`). It's under active rework — read the surrounding code, and be careful with conformance.
+The OCI registry has its **own parallel stack** (`RegistryEndpoint` trait, `RegistryError`, streaming `RegistryResponse`, its own layers under `src/utils/layers/registry/`). Mount order matters to avoid path conflicts (see `src/routes/registry.patr.cloud/mod.rs`). It's under active rework — read the surrounding code, and be careful with conformance. A repository's path is `/v2/{workspace_id}/{repo_name}` in both flavours. Self-hosted only has one workspace, but don't look it up: the tests share a database that has many.
 
 ## Bindings
 
