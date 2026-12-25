@@ -9,7 +9,7 @@ import {
 	EmptyState,
 	IconButton,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -126,6 +126,9 @@ const RoleRow = (props: { role: WithId<Role>; canDelete: boolean; onDeleted: () 
 	);
 };
 
+const COLUMN_GRIDS = ["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"];
+const HEADINGS = ["Role Name", "Description", "Actions", "", ""];
+
 const ManageRoles = () => {
 	const navigate = useNavigate();
 	const canModifyRoles = useIsAllowed("modifyRoles", "edit");
@@ -169,7 +172,17 @@ const ManageRoles = () => {
 			<PageContainer>
 				<WorkspaceHeader workspaceName={workspaceInfoQuery.data?.name} activeTab="roles" />
 				<PageContainerBody class="flex flex-col justify-between">
-					<Suspense fallback={<LoadingState label="Loading roles..." />}>
+					<Suspense
+						fallback={
+							<ListSkeleton
+								label="Loading roles..."
+								column_grids={COLUMN_GRIDS}
+								headings={HEADINGS}
+								cells={["text", "long", "text", "text", "icon"]}
+								startAligned={2}
+							/>
+						}
+					>
 						<Show
 							when={(rolesQuery.data?.roles || []).length > 0}
 							fallback={
@@ -201,8 +214,8 @@ const ManageRoles = () => {
 						>
 							<Table
 								stale={rolesQuery.isPlaceholderData}
-								column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
-								headings={["Role Name", "Description", "Actions", "", ""]}
+								column_grids={COLUMN_GRIDS}
+								headings={HEADINGS}
 								rows={rolesQuery.data?.roles || []}
 								renderRow={(role) => (
 									<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />

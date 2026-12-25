@@ -55,7 +55,7 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 	);
 	return (
 		<div class="w-full overflow-x-auto" data-stale={!!props.stale}>
-			<table role="table" class={`rounded-xs w-full min-w-150 text-white ${get(props.class)}`}>
+			<table role="table" class={`rounded-xs table-fixed w-full min-w-150 text-white ${get(props.class)}`}>
 				<thead class="flex items-center justify-center py-sm bg-secondary-medium w-full rounded-t-xs">
 					<tr role="row" class="flex items-center justify-center px-md md:px-xl w-full">
 						<For each={props.headings}>
