@@ -15,11 +15,7 @@ macros::declare_registry_endpoint!(
 	CancelBlobUpload,
 	DELETE "/v2/{workspace_id}/{repo_name}/blobs/uploads/{session_id}" {
 		/// The workspace ID
-		#[cfg(feature = "cloud")]
 		pub workspace_id: Uuid,
-		/// The literal "registry" on self-hosted
-		#[cfg(not(feature = "cloud"))]
-		pub workspace_id: RegistryNamespace,
 		/// The repository name
 		#[preprocess(lowercase, regex = constants::REGISTRY_REPO_NAME_REGEX, length(max = 255))]
 		pub repo_name: String,
@@ -63,25 +59,6 @@ pub async fn cancel_upload(
 		config,
 	}: AuthenticatedRegistryAppRequest<'_, CancelBlobUploadPath>,
 ) -> Result<RegistryResponse<CancelBlobUploadPath>, RegistryError> {
-	#[cfg(not(feature = "cloud"))]
-	let workspace_id = {
-		let _ = workspace_id;
-		query!(
-			r#"
-			SELECT
-				id
-			FROM
-				workspace
-			WHERE
-				deleted IS NULL
-			LIMIT 1;
-			"#
-		)
-		.fetch_one(&mut **database)
-		.await?
-		.id
-	};
-
 	info!("DELETE blob upload cancellation request");
 
 	// Check that the user can push to this repository

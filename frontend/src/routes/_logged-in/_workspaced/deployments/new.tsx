@@ -34,7 +34,7 @@ import {
 	useContainerRegistriesInfiniteQuery,
 	useContainerTagsInfiniteQuery,
 } from "~/hooks/fetch";
-import { REGISTRY_DOMAIN } from "~/utils/env";
+import { PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import ProbeInput from "./-components/probe-input";
 import ConfigMount from "./-components/config-mount";
@@ -82,7 +82,7 @@ const CreateDeploymentPage = () => {
 		}
 	});
 
-	const isPatrRegistry = () => REGISTRY_DOMAIN !== undefined && registry() === REGISTRY_DOMAIN;
+	const isPatrRegistry = () => registry() === PATR_REGISTRY;
 
 	// Debounce tag filter updates to avoid hammering the API on every keystroke
 	const debouncedSetTagFilter = debounce((value: string) => setTagFilter(value), 300);
@@ -128,7 +128,7 @@ const CreateDeploymentPage = () => {
 
 		const requestBody = (
 			isPatrRegistry()
-				? { ...commonFields, registry: REGISTRY_DOMAIN, repositoryId: repositoryId() }
+				? { ...commonFields, registry: PATR_REGISTRY, repositoryId: repositoryId() }
 				: { ...commonFields, registry: registry(), imageName: imageName() }
 		) as CreateDeploymentRequest;
 
@@ -191,9 +191,7 @@ const CreateDeploymentPage = () => {
 								<div class="flex-10 flex items-center gap-4 w-full">
 									<InputDropdown
 										options={[
-											...(REGISTRY_DOMAIN
-												? [{ value: REGISTRY_DOMAIN, label: "Patr Registry" }]
-												: []),
+											{ value: PATR_REGISTRY, label: "Patr Registry" },
 											{ value: "docker.io", label: "Docker Hub" },
 										]}
 										value={registry()}

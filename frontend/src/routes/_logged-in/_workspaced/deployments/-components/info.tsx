@@ -27,11 +27,12 @@ import {
 	useRunnerInfoQuery,
 	useRunnersInfiniteQuery,
 	useUserPermissionsQuery,
+	useRegistryHost,
 } from "~/hooks/fetch";
 import { deploymentKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { Color } from "~/utils/color";
-import { REGISTRY_DOMAIN } from "~/utils/env";
+import { PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { EventT } from "~/utils/types";
 import PortInput from "./port";
@@ -47,6 +48,7 @@ interface DeploymentInfoProps {
 const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const registryHost = useRegistryHost();
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -87,7 +89,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	/** The repository the deployment's image comes from, when it's in the Patr registry. */
 	const patrRepositoryId = () => {
 		const info = localInfo();
-		return info && info.registry === REGISTRY_DOMAIN && "repositoryId" in info
+		return info && info.registry === PATR_REGISTRY && "repositoryId" in info
 			? (info.repositoryId as string)
 			: undefined;
 	};
@@ -202,7 +204,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	const isPatrRegistry = () => {
 		const info = localInfo();
 		if (!info) return false;
-		return info.registry === REGISTRY_DOMAIN;
+		return info.registry === PATR_REGISTRY;
 	};
 
 	const refetchDeploymentInfo = async () => {
@@ -368,7 +370,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 					<Label parentClass="flex-2 pt-2.5" for="deployment-registry" label="Image" />
 					<div class="flex-10 flex items-center gap-4 w-full">
 						<Input
-							value={localInfo()?.registry ?? ""}
+							value={isPatrRegistry() ? registryHost() : (localInfo()?.registry ?? "")}
 							disabled={true}
 							class="flex-4"
 							name="deployment-registry"
@@ -384,7 +386,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 							value={(() => {
 								const info = localInfo();
 								if (!info) return "";
-								if (info.registry === REGISTRY_DOMAIN) {
+								if (info.registry === PATR_REGISTRY) {
 									return patrImageName();
 								}
 								return "imageName" in info ? info.imageName : "";
