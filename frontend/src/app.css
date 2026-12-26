@@ -175,6 +175,26 @@
 	--motion-press-scale: var(--motion-card-press-scale);
 }
 
+/* A light that keeps sweeping across a grey shape, which stands in for something still loading. */
+@utility shimmer {
+	position: relative;
+	overflow: hidden;
+
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.18), transparent);
+		animation: motion-shimmer 1.5s linear var(--shimmer-delay, 0s) infinite;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		&::after {
+			display: none;
+		}
+	}
+}
+
 html,
 body {
 	height: 100%;
@@ -352,6 +372,15 @@ body {
 @keyframes motion-fade-in {
 	from {
 		opacity: 0;
+	}
+}
+
+@keyframes motion-shimmer {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(100%);
 	}
 }
 

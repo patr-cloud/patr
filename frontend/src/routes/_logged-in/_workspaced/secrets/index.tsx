@@ -12,13 +12,16 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	Pagination,
 	morphTarget,
 } from "~/components";
 import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
 import { useSecretsQuery } from "~/hooks/fetch";
 import { formatRelativeTime } from "~/utils/func";
+
+const COLUMN_GRIDS = ["flex-5", "flex-3", "flex-3"];
+const HEADINGS = ["Name", "Last updated", "Created"];
 
 const ListSecretsPage = () => {
 	const navigate = useNavigate();
@@ -48,6 +51,8 @@ const ListSecretsPage = () => {
 		pagination
 	);
 
+	const isEmpty = () => !secretsQuery.isPending && (secretsQuery.data?.secrets?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>Secrets | Patr</Title>
@@ -60,13 +65,7 @@ const ListSecretsPage = () => {
 					]}
 					subText="Store sensitive values securely and reference them from your deployments."
 					actions={() => (
-						<Show
-							when={
-								isCreateAllowed() &&
-								secretsQuery.isSuccess &&
-								(secretsQuery.data?.secrets?.length ?? 0) > 0
-							}
-						>
+						<Show when={isCreateAllowed() && !isEmpty()}>
 							<Link href="/secrets/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Add Secret
 							</Link>
@@ -79,7 +78,17 @@ const ListSecretsPage = () => {
 							<ErrorState message={`Error loading secrets: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading secrets..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading secrets..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "text", "text"]}
+									card={{ fields: [{ label: "Last updated" }, { label: "Created" }], spread: true }}
+								/>
+							}
+						>
 							<Show
 								when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
 								fallback={
@@ -138,9 +147,9 @@ const ListSecretsPage = () => {
 								<div class="hidden md:block">
 									<Table
 										stale={secretsQuery.isPlaceholderData}
-										column_grids={["flex-5", "flex-3", "flex-3"]}
+										column_grids={COLUMN_GRIDS}
 										rows={secretsQuery.data?.secrets || []}
-										headings={["Name", "Last updated", "Created"]}
+										headings={HEADINGS}
 										renderRow={(item) => (
 											<ClickableRow
 												link={linkOptions({ to: "/secrets/$id", params: { id: item.id } })}

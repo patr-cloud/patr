@@ -7,7 +7,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -17,6 +17,9 @@ import {
 import { createPaginationState, recoverFromOutOfBounds, useIsAllowed, paginationSearch } from "~/hooks";
 import { useServiceAccountsQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
 import WorkspaceHeader from "~/routes/_logged-in/_workspaced/workspace/-components/workspace-header";
+
+const COLUMN_GRIDS = ["flex-3", "flex-5"];
+const HEADINGS = ["Name", "Description"];
 
 const ListServiceAccounts = () => {
 	const navigate = useNavigate();
@@ -71,7 +74,16 @@ const ListServiceAccounts = () => {
 							<ErrorState message={`Error loading service accounts: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading service accounts..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading service accounts..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "long"]}
+								/>
+							}
+						>
 							<Show
 								when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
 								fallback={
@@ -98,8 +110,8 @@ const ListServiceAccounts = () => {
 							>
 								<Table
 									stale={serviceAccountsQuery.isPlaceholderData}
-									column_grids={["flex-3", "flex-5"]}
-									headings={["Name", "Description"]}
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
 									rows={serviceAccountsQuery.data?.serviceAccounts || []}
 									renderRow={(serviceAccount) => (
 										<ClickableRow

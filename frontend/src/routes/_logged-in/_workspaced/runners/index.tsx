@@ -13,7 +13,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -66,6 +66,9 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 	);
 };
 
+const COLUMN_GRIDS = ["flex-3", "flex-2", "flex-2", "flex-2", "flex-3"];
+const HEADINGS = ["Name", "Status", "Version", "Last Seen", "ID"];
+
 const ListRunnersPage = () => {
 	const isAllowedCreate = useIsAllowed("runner", "create");
 	const navigate = useNavigate();
@@ -94,6 +97,8 @@ const ListRunnersPage = () => {
 		pagination
 	);
 
+	const isEmpty = () => !runnersQuery.isPending && (runnersQuery.data?.runners?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>Runners | Patr</Title>
@@ -106,13 +111,7 @@ const ListRunnersPage = () => {
 					]}
 					subText="Runners execute deployments on your machines or clusters"
 					actions={() => (
-						<Show
-							when={
-								isAllowedCreate() &&
-								runnersQuery.isSuccess &&
-								(runnersQuery.data?.runners?.length ?? 0) > 0
-							}
-						>
+						<Show when={isAllowedCreate() && !isEmpty()}>
 							<Link href="/runners/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Add Runner
 							</Link>
@@ -125,7 +124,20 @@ const ListRunnersPage = () => {
 							<ErrorState message={`Error loading runners: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading runners..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading runners..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "chip", "text", "text", "long"]}
+									card={{
+										chip: true,
+										fields: [{ label: "Last Seen" }, { label: "ID", copyable: true }],
+									}}
+								/>
+							}
+						>
 							<Show
 								when={(runnersQuery.data?.runners?.length ?? 0) > 0}
 								fallback={
@@ -158,9 +170,9 @@ const ListRunnersPage = () => {
 								<div class="hidden md:block">
 									<Table
 										stale={runnersQuery.isPlaceholderData}
-										column_grids={["flex-3", "flex-2", "flex-2", "flex-2", "flex-3"]}
+										column_grids={COLUMN_GRIDS}
 										rows={runnersQuery.data?.runners || []}
-										headings={["Name", "Status", "Version", "Last Seen", "ID"]}
+										headings={HEADINGS}
 										renderRow={(item) => {
 											const apiVersion = () => versionQuery.data?.version;
 											const versionUnknown = () => item.version === "0.0.0";

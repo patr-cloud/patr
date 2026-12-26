@@ -7,7 +7,6 @@ import {
 	DeleteModal,
 	ErrorState,
 	HeadTab,
-	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -21,7 +20,7 @@ import { containerRegistryKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { httpRequest } from "~/utils/http-request";
 import General from "./-components/general";
-import Versions from "./-components/versions";
+import Versions, { VersionsSkeleton } from "./-components/versions";
 import { requireUuidParam } from "~/utils/validation";
 
 const ContainerRepositoryInfo = () => {
@@ -162,8 +161,8 @@ const ContainerRepositoryInfo = () => {
 							<Switch fallback={<General repoId={params().id} repositoryInfo={repoInfo} />}>
 								<Match when={tab() === "images"}>
 									<Show
-										when={manifestsQuery.data}
-										fallback={<LoadingState label="Loading images..." />}
+										when={manifestsQuery.isPending ? undefined : manifestsQuery.data}
+										fallback={<VersionsSkeleton />}
 									>
 										{(manifestList) => (
 											<Versions

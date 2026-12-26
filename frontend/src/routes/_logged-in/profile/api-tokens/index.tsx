@@ -7,7 +7,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -18,6 +18,9 @@ import {
 import { createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
 import { useApiTokensQuery } from "~/hooks/fetch";
 import { formatRelativeTime } from "~/utils/func";
+
+const COLUMN_GRIDS = ["flex-4", "flex-4", "flex-4"];
+const HEADINGS = ["Token Name", "Created", "Expiry"];
 
 const ListApiTokens = () => {
 	const navigate = useNavigate();
@@ -45,6 +48,8 @@ const ListApiTokens = () => {
 		pagination
 	);
 
+	const isEmpty = () => !apiTokensQuery.isPending && (apiTokensQuery.data?.tokens?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>API Tokens | Patr</Title>
@@ -61,7 +66,7 @@ const ListApiTokens = () => {
 					]}
 					subText="Programmatic access tokens for the Patr API"
 					actions={() => (
-						<Show when={apiTokensQuery.isSuccess && (apiTokensQuery.data?.tokens?.length ?? 0) > 0}>
+						<Show when={!isEmpty()}>
 							<Link
 								href="/profile/api-tokens/new"
 								buttonVariant={ButtonVariant.Outlined}
@@ -78,7 +83,16 @@ const ListApiTokens = () => {
 							<ErrorState message={`Error loading API tokens: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading API tokens..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading API tokens..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "text", "text"]}
+								/>
+							}
+						>
 							<Show
 								when={(apiTokensQuery.data?.tokens?.length ?? 0) > 0}
 								fallback={
@@ -99,8 +113,8 @@ const ListApiTokens = () => {
 							>
 								<Table
 									stale={apiTokensQuery.isPlaceholderData}
-									column_grids={["flex-4", "flex-4", "flex-4"]}
-									headings={["Token Name", "Created", "Expiry"]}
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
 									rows={apiTokensQuery.data?.tokens || []}
 									renderRow={(token) => (
 										<ClickableRow

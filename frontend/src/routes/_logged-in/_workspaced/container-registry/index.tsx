@@ -9,7 +9,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Link,
-	LoadingState,
+	ListSkeleton,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -43,6 +43,9 @@ const RepositoryCard = (props: { item: WithId<ContainerRepository> }) => {
 	);
 };
 
+const COLUMN_GRIDS = ["flex-2", "flex-2", "flex-1", "flex-2"];
+const HEADINGS = ["Repository", "Created", "Last Updated", "Size"];
+
 const ListContainerRepositories = () => {
 	const navigate = useNavigate();
 	const isAllowedCreate = useIsAllowed("containerRegistryRepository", "create", undefined);
@@ -70,6 +73,8 @@ const ListContainerRepositories = () => {
 		pagination
 	);
 
+	const isEmpty = () => !repositoriesQuery.isPending && (repositoriesQuery.data?.repositories?.length ?? 0) === 0;
+
 	return (
 		<>
 			<Title>Container Repositories | Patr</Title>
@@ -92,13 +97,7 @@ const ListContainerRepositories = () => {
 								<FiSettings size={16} />
 								Settings
 							</Link>
-							<Show
-								when={
-									isAllowedCreate() &&
-									repositoriesQuery.isSuccess &&
-									(repositoriesQuery.data?.repositories?.length ?? 0) > 0
-								}
-							>
+							<Show when={isAllowedCreate() && !isEmpty()}>
 								<Link
 									href="/container-registry/new"
 									buttonVariant={ButtonVariant.Outlined}
@@ -117,7 +116,19 @@ const ListContainerRepositories = () => {
 							<ErrorState message={`Error loading repositories: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense fallback={<LoadingState label="Loading repositories..." />}>
+						<Suspense
+							fallback={
+								<ListSkeleton
+									label="Loading repositories..."
+									column_grids={COLUMN_GRIDS}
+									headings={HEADINGS}
+									cells={["text", "text", "text", "text"]}
+									card={{
+										fields: [{ label: "Size" }, { label: "Last Updated" }, { label: "Created" }],
+									}}
+								/>
+							}
+						>
 							<Show
 								when={(repositoriesQuery.data?.repositories?.length ?? 0) > 0}
 								fallback={
@@ -151,8 +162,8 @@ const ListContainerRepositories = () => {
 								<div class="hidden md:block">
 									<Table
 										stale={repositoriesQuery.isPlaceholderData}
-										column_grids={["flex-2", "flex-2", "flex-1", "flex-2"]}
-										headings={["Repository", "Created", "Last Updated", "Size"]}
+										column_grids={COLUMN_GRIDS}
+										headings={HEADINGS}
 										rows={repositoriesQuery.data?.repositories || []}
 										renderRow={(repo: WithId<ContainerRepository>) => (
 											<ClickableRow

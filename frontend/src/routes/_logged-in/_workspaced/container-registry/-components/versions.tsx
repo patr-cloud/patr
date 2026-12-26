@@ -9,6 +9,7 @@ import {
 	ExpandableRow,
 	IconButton,
 	Link,
+	ListSkeleton,
 	LoadingState,
 	Table,
 	useToast,
@@ -25,6 +26,16 @@ import { formatPlatform, KindBadge, PlatformSummary, shortDigest } from "./regis
 
 const HEADINGS = ["Tags", "Platform", "Size", "Created", ""];
 const COLUMN_GRIDS = ["flex-3", "flex-3", "flex-2", "flex-2", "flex-2"];
+
+/** What shows until the images have loaded. */
+export const VersionsSkeleton = () => (
+	<ListSkeleton
+		label="Loading images..."
+		column_grids={COLUMN_GRIDS}
+		headings={HEADINGS}
+		cells={["text", "text", "text", "text", "icon"]}
+	/>
+);
 
 interface VersionsProps {
 	repoId: string;

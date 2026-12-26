@@ -8,7 +8,7 @@ import {
 	CopyableFieldVariant,
 	EmptyState,
 	ErrorState,
-	LoadingState,
+	ListSkeleton,
 	Pagination,
 	StatusChip,
 	Table,
@@ -33,7 +33,7 @@ const DeploymentCard = (props: { item: WithId<Deployment> }) => {
 			</div>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-grey">
 				<dt>Image</dt>
-				<dd class="text-white truncate">
+				<dd class="flex min-w-0">
 					<DeploymentImageName item={props.item} />
 				</dd>
 				<dt>ID</dt>
@@ -49,6 +49,9 @@ const DeploymentCard = (props: { item: WithId<Deployment> }) => {
 		</ClickableCard>
 	);
 };
+
+const COLUMN_GRIDS = ["flex-3", "flex-3", "flex-2", "flex-4"];
+const HEADINGS = ["ID", "Name", "Status", "Image"];
 
 const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 	const navigate = useNavigate();
@@ -77,7 +80,18 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 				<ErrorState message={`Error loading deployments: ${err.message}`} onRetry={reset} />
 			)}
 		>
-			<Show when={!deploymentsQuery.isPending} fallback={<LoadingState label="Loading deployments..." />}>
+			<Show
+				when={!deploymentsQuery.isPending}
+				fallback={
+					<ListSkeleton
+						label="Loading deployments..."
+						column_grids={COLUMN_GRIDS}
+						headings={HEADINGS}
+						cells={["long", "text", "chip", "long"]}
+						card={{ chip: true, fields: [{ label: "Image" }, { label: "ID", copyable: true }] }}
+					/>
+				}
+			>
 				<Show
 					when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
 					fallback={<EmptyState title="No deployments on this runner" />}
@@ -90,9 +104,9 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 					<div class="hidden md:block">
 						<Table
 							stale={deploymentsQuery.isPlaceholderData}
-							column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
+							column_grids={COLUMN_GRIDS}
 							rows={deploymentsQuery.data?.deployments || []}
-							headings={["ID", "Name", "Status", "Image"]}
+							headings={HEADINGS}
 							renderRow={(item) => (
 								<ClickableRow
 									link={linkOptions({
