@@ -235,6 +235,7 @@ pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>
 					page,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					search: Default::default(),
+					q: None,
 					sort: Default::default(),
 					additional_query: (),
 				})

@@ -12,8 +12,16 @@ import {
 	Link,
 	Pagination,
 	LoadingSpinner,
+	NoSearchMatches,
+	SearchInput,
 } from "~/components";
-import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
+import {
+	useIsAllowed,
+	createListSearch,
+	createPaginationState,
+	recoverFromOutOfBounds,
+	paginationSearch,
+} from "~/hooks";
 import { useSecretsQuery } from "~/hooks/fetch";
 import { formatRelativeTime } from "~/utils/func";
 
@@ -29,8 +37,11 @@ const ListSecretsPage = () => {
 
 	const secretsQuery = useSecretsQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().q
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasSecrets = () => secretsQuery.isSuccess && secretsQuery.data.secrets.length > 0;
 
 	createEffect(() => {
 		const totalCount = secretsQuery.data?.totalCount;
@@ -58,11 +69,9 @@ const ListSecretsPage = () => {
 					subText="Store sensitive values securely and reference them from your deployments."
 					actions={() => (
 						<Show
-							when={
-								isCreateAllowed() &&
-								secretsQuery.isSuccess &&
-								(secretsQuery.data?.secrets?.length ?? 0) > 0
-							}
+							// The empty state carries its own button, unless it's a search
+							// that matched nothing.
+							when={isCreateAllowed() && (hasSecrets() || listSearch.isSearching())}
 						>
 							<Link href="/secrets/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Add Secret
@@ -70,123 +79,152 @@ const ListSecretsPage = () => {
 						</Show>
 					)}
 				/>
-				<PageContainerBody class="flex flex-col justify-between">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading secrets: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
-						)}
-					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading secrets...</span>
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasSecrets() || listSearch.isSearching()}>
+						<SearchInput
+							id="secret-search"
+							placeholder="Search secrets by name"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<p class="text-error text-sm">Error loading secrets: {err.message}</p>
+									<Button variant={ButtonVariant.Outlined} onClick={reset}>
+										Retry
+									</Button>
 								</div>
-							}
+							)}
 						>
-							<Show
-								when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
+							<Suspense
 								fallback={
-									<EmptyState
-										title="No Secrets Added"
-										description={
-											isCreateAllowed()
-												? "Store sensitive values securely and reference them from your deployments."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/secrets/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Add Secret
-												</Link>
-											) : undefined
-										}
-									/>
+									<div class="flex items-center justify-center gap-2 py-16 text-grey">
+										<LoadingSpinner size={20} />
+										<span class="text-sm">Loading secrets...</span>
+									</div>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
-									<For each={secretsQuery.data?.secrets || []}>
-										{(item) => (
-											<article
-												role="button"
-												tabIndex={0}
-												aria-label={`Open secret ${item.name}`}
-												onClick={() => navigate({ to: `/secrets/${item.id}` })}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														navigate({ to: `/secrets/${item.id}` });
-													}
-												}}
-												class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
-											>
-												<h3 class="font-medium text-white truncate min-w-0">{item.name}</h3>
-												<dl class="mt-2 flex flex-col gap-1 text-xs text-grey">
-													<div class="flex justify-between gap-2">
-														<dt>Last updated</dt>
-														<dd class="text-white truncate">
+								<Show
+									when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
+									fallback={
+										listSearch.isSearching() ? (
+											<NoSearchMatches
+												resource="Secrets"
+												query={listSearch.query}
+												onClear={listSearch.clear}
+											/>
+										) : (
+											<EmptyState
+												title="No Secrets Added"
+												description={
+													isCreateAllowed()
+														? "Store sensitive values securely and reference them from your deployments."
+														: undefined
+												}
+												action={
+													isCreateAllowed() ? (
+														<Link
+															href="/secrets/new"
+															buttonVariant={ButtonVariant.Outlined}
+															external={false}
+														>
+															Add Secret
+														</Link>
+													) : undefined
+												}
+											/>
+										)
+									}
+								>
+									<div class="md:hidden flex flex-col gap-2">
+										<For each={secretsQuery.data?.secrets || []}>
+											{(item) => (
+												<article
+													role="button"
+													tabIndex={0}
+													aria-label={`Open secret ${item.name}`}
+													onClick={() => navigate({ to: `/secrets/${item.id}` })}
+													onKeyDown={(e) => {
+														if (e.key === "Enter" || e.key === " ") {
+															e.preventDefault();
+															navigate({ to: `/secrets/${item.id}` });
+														}
+													}}
+													class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+												>
+													<h3 class="font-medium text-white truncate min-w-0">{item.name}</h3>
+													<dl class="mt-2 flex flex-col gap-1 text-xs text-grey">
+														<div class="flex justify-between gap-2">
+															<dt>Last updated</dt>
+															<dd class="text-white truncate">
+																{formatRelativeTime(item.lastUpdated)}
+															</dd>
+														</div>
+														<div class="flex justify-between gap-2">
+															<dt>Created</dt>
+															<dd class="text-white truncate">
+																{formatRelativeTime(item.created)}
+															</dd>
+														</div>
+													</dl>
+												</article>
+											)}
+										</For>
+									</div>
+									<div class="hidden md:block">
+										<Table
+											column_grids={["flex-5", "flex-3", "flex-3"]}
+											rows={secretsQuery.data?.secrets || []}
+											headings={["Name", "Last updated", "Created"]}
+											renderRow={(item) => (
+												<tr
+													role="row"
+													tabIndex={0}
+													onClick={() => navigate({ to: `/secrets/${item.id}` })}
+													onKeyDown={(e) => {
+														if (e.key === "Enter" || e.key === " ") {
+															e.preventDefault();
+															navigate({ to: `/secrets/${item.id}` });
+														}
+													}}
+													class="table-row cursor-pointer focus-visible:outline-primary"
+												>
+													<td
+														role="cell"
+														class="flex-5 flex items-center justify-start min-w-0"
+													>
+														<span class="truncate font-medium text-white">{item.name}</span>
+													</td>
+													<td
+														role="cell"
+														class="flex-3 flex items-center justify-start min-w-0"
+													>
+														<span class="truncate text-grey">
 															{formatRelativeTime(item.lastUpdated)}
-														</dd>
-													</div>
-													<div class="flex justify-between gap-2">
-														<dt>Created</dt>
-														<dd class="text-white truncate">
+														</span>
+													</td>
+													<td
+														role="cell"
+														class="flex-3 flex items-center justify-start min-w-0"
+													>
+														<span class="truncate text-grey">
 															{formatRelativeTime(item.created)}
-														</dd>
-													</div>
-												</dl>
-											</article>
-										)}
-									</For>
-								</div>
-								<div class="hidden md:block">
-									<Table
-										column_grids={["flex-5", "flex-3", "flex-3"]}
-										rows={secretsQuery.data?.secrets || []}
-										headings={["Name", "Last updated", "Created"]}
-										renderRow={(item) => (
-											<tr
-												role="row"
-												tabIndex={0}
-												onClick={() => navigate({ to: `/secrets/${item.id}` })}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														navigate({ to: `/secrets/${item.id}` });
-													}
-												}}
-												class="table-row cursor-pointer focus-visible:outline-primary"
-											>
-												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
-													<span class="truncate font-medium text-white">{item.name}</span>
-												</td>
-												<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
-													<span class="truncate text-grey">
-														{formatRelativeTime(item.lastUpdated)}
-													</span>
-												</td>
-												<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
-													<span class="truncate text-grey">
-														{formatRelativeTime(item.created)}
-													</span>
-												</td>
-											</tr>
-										)}
-									/>
-								</div>
-								<Pagination state={pagination} loading={secretsQuery.isFetching} />
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
+														</span>
+													</td>
+												</tr>
+											)}
+										/>
+									</div>
+									<Pagination state={pagination} loading={secretsQuery.isFetching} />
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

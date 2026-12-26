@@ -35,8 +35,8 @@ export const apiEnvironmentKeys = {
 
 export const deploymentKeys = {
 	all: (workspaceId: string) => ["deployments", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...deploymentKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...deploymentKeys.all(workspaceId), "list", page, count, q] as const,
 	detail: (workspaceId: string, id: string) => [...deploymentKeys.all(workspaceId), "detail", id] as const,
 	metrics: (workspaceId: string, deploymentId: string, interval: string) =>
 		[...deploymentKeys.all(workspaceId), "metrics", deploymentId, interval] as const,
@@ -45,13 +45,13 @@ export const deploymentKeys = {
 export const runnerKeys = {
 	all: (workspaceId: string) => ["runners", workspaceId] as const,
 	list: (workspaceId: string) => [...runnerKeys.all(workspaceId), "list"] as const,
-	pagedList: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...runnerKeys.all(workspaceId), "list", page, count] as const,
+	pagedList: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...runnerKeys.all(workspaceId), "list", page, count, q] as const,
 	infiniteList: (workspaceId: string, search: string) =>
 		[...runnerKeys.all(workspaceId), "infiniteList", search] as const,
 	detail: (workspaceId: string, id: string) => [...runnerKeys.all(workspaceId), "detail", id] as const,
-	deployments: (workspaceId: string, runnerId: string, page: number, count: number) =>
-		[...runnerKeys.all(workspaceId), "deployments", runnerId, page, count] as const,
+	deployments: (workspaceId: string, runnerId: string, page: number, count: number, q?: string) =>
+		[...runnerKeys.all(workspaceId), "deployments", runnerId, page, count, q] as const,
 	metrics: (workspaceId: string, runnerId: string, interval: string) =>
 		[...runnerKeys.all(workspaceId), "metrics", runnerId, interval] as const,
 };
@@ -68,8 +68,8 @@ export const workspaceKeys = {
 
 export const roleKeys = {
 	all: (workspaceId: string) => ["roles", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...roleKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...roleKeys.all(workspaceId), "list", page, count, q] as const,
 	allRoles: (workspaceId: string, page: string | undefined, count: string | undefined) =>
 		[...roleKeys.all(workspaceId), "allRoles", page, count] as const,
 	infiniteList: (workspaceId: string, search: string) =>
@@ -80,8 +80,8 @@ export const roleKeys = {
 
 export const memberKeys = {
 	all: (workspaceId: string) => ["members", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...memberKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...memberKeys.all(workspaceId), "list", page, count, q] as const,
 };
 
 export const inviteKeys = {
@@ -96,15 +96,15 @@ export const userInviteKeys = {
 
 export const apiTokenKeys = {
 	all: () => ["apiTokens"] as const,
-	list: (page: string | undefined, count: string | undefined) =>
-		[...apiTokenKeys.all(), "list", page, count] as const,
+	list: (page: string | undefined, count: string | undefined, q?: string) =>
+		[...apiTokenKeys.all(), "list", page, count, q] as const,
 	detail: (id: string) => [...apiTokenKeys.all(), "detail", id] as const,
 };
 
 export const containerRegistryKeys = {
 	all: (workspaceId: string) => ["containerRegistry", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...containerRegistryKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...containerRegistryKeys.all(workspaceId), "list", page, count, q] as const,
 	infiniteList: (workspaceId: string, search: string) =>
 		[...containerRegistryKeys.all(workspaceId), "infiniteList", search] as const,
 	detail: (workspaceId: string, id: string) => [...containerRegistryKeys.all(workspaceId), "detail", id] as const,
@@ -128,8 +128,8 @@ export const containerRegistryKeys = {
 
 export const domainKeys = {
 	all: (workspaceId: string) => ["domains", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...domainKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...domainKeys.all(workspaceId), "list", page, count, q] as const,
 	detail: (workspaceId: string, id: string) => [...domainKeys.all(workspaceId), "detail", id] as const,
 	verificationRecords: (workspaceId: string, domainId: string) =>
 		[...domainKeys.all(workspaceId), "verificationRecords", domainId] as const,
@@ -137,24 +137,24 @@ export const domainKeys = {
 
 export const secretKeys = {
 	all: (workspaceId: string) => ["secrets", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...secretKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...secretKeys.all(workspaceId), "list", page, count, q] as const,
 	detail: (workspaceId: string, id: string) => [...secretKeys.all(workspaceId), "detail", id] as const,
 	deployments: (workspaceId: string, id: string) => [...secretKeys.all(workspaceId), "deployments", id] as const,
 };
 
 export const serviceAccountKeys = {
 	all: (workspaceId: string) => ["serviceAccounts", workspaceId] as const,
-	list: (workspaceId: string, page: string | undefined, count: string | undefined) =>
-		[...serviceAccountKeys.all(workspaceId), "list", page, count] as const,
+	list: (workspaceId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...serviceAccountKeys.all(workspaceId), "list", page, count, q] as const,
 	detail: (workspaceId: string, id: string) => [...serviceAccountKeys.all(workspaceId), "detail", id] as const,
 };
 
 export const managedUrlKeys = {
 	all: (workspaceId: string) => ["managedUrls", workspaceId] as const,
 	list: (workspaceId: string, domainId: string) => [...managedUrlKeys.all(workspaceId), "list", domainId] as const,
-	page: (workspaceId: string, domainId: string, page: string | undefined, count: string | undefined) =>
-		[...managedUrlKeys.list(workspaceId, domainId), page, count] as const,
+	page: (workspaceId: string, domainId: string, page: string | undefined, count: string | undefined, q?: string) =>
+		[...managedUrlKeys.list(workspaceId, domainId), page, count, q] as const,
 };
 
 export const permissionKeys = {

@@ -42,6 +42,7 @@ import Tooltip from "~/components/tooltip";
 import CopyableField from "~/components/copyable-field";
 import Initials from "~/components/initials";
 import EmptyState from "~/components/empty-state";
+import SearchInput, { NoSearchMatches } from "~/components/search-input";
 import Pagination from "~/components/pagination";
 import Checkbox from "~/components/checkbox";
 import Radio from "~/components/radio";
@@ -103,6 +104,8 @@ export {
 	CopyableFieldVariant,
 	Initials,
 	EmptyState,
+	SearchInput,
+	NoSearchMatches,
 	Pagination,
 	Checkbox,
 	Radio,

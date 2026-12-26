@@ -4,11 +4,20 @@ import { GetDeploymentInfoResponse, ListDeploymentResponse } from "~/bindings";
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { deploymentKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 const DEPLOYING_REFETCH_INTERVAL = 3_000;
 
-export const useDeploymentsQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's deployments a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
+ */
+export const useDeploymentsQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	q?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -17,8 +26,10 @@ export const useDeploymentsQuery = (page: Accessor<string | undefined>, count: A
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const s = q?.();
 		return {
-			queryKey: deploymentKeys.list(wsId ?? "", p, c),
+			queryKey: deploymentKeys.list(wsId ?? "", p, c, s),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch deployments" },
 			refetchInterval: (query: { state: { data?: { deployments: { status: string }[] } } }) =>
@@ -26,13 +37,8 @@ export const useDeploymentsQuery = (page: Accessor<string | undefined>, count: A
 					? DEPLOYING_REFETCH_INTERVAL
 					: false,
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListDeploymentResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 

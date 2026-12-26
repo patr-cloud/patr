@@ -146,6 +146,7 @@ async fn list_deploy_history_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -371,6 +372,7 @@ async fn list_deploy_history_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -387,6 +389,184 @@ async fn list_deploy_history_page_out_of_bounds() {
 		response.status_code().as_u16(),
 		"a page past the end should be PageOutOfBounds (400)"
 	);
+}
+
+/// `q` matches part of a deploy's image digest, while the `imageDigest` filter
+/// still only matches a whole digest.
+#[tokio::test]
+async fn list_deploy_history_q_matches_part_of_digest() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let deployment = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let wanted = format!("sha256:{}{}", "a".repeat(32), "b".repeat(32));
+	seed_deploy_history(&setup, deployment.id, repo.id, &wanted, "2 hours").await;
+	seed_deploy_history(
+		&setup,
+		deployment.id,
+		repo.id,
+		&format!("sha256:{}", "c".repeat(64)),
+		"1 hour",
+	)
+	.await;
+
+	for (search, q, expected) in [
+		(
+			Default::default(),
+			Some("AB".to_string()),
+			vec![wanted.clone()],
+		),
+		(
+			DeploymentDeployHistorySearchParams {
+				image_digest: Some("ab".to_string()),
+				..Default::default()
+			},
+			None,
+			vec![],
+		),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
+					.path(ListDeploymentDeployHistoryPath {
+						workspace_id: workspace.id,
+						deployment_id: deployment.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search,
+						q,
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListDeploymentDeployHistoryRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!(expected.len().to_string(), response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListDeploymentDeployHistoryResponse>>();
+		assert_eq!(
+			expected,
+			body.response
+				.deploys
+				.iter()
+				.map(|deploy| deploy.image_digest.clone())
+				.collect::<Vec<_>>()
+		);
+	}
+}
+
+/// Lists a deployment's deploy history with `q`, under the given workspace's
+/// path.
+async fn list_deploy_history_with_q(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	deployment_id: Uuid,
+	q: Option<String>,
+) -> axum_test::TestResponse {
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
+				.path(ListDeploymentDeployHistoryPath {
+					workspace_id,
+					deployment_id,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q,
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListDeploymentDeployHistoryRequestHeaders {
+					authorization: token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+}
+
+/// A `q` matching only a deploy in another workspace finds nothing in this
+/// workspace's deployment, and doesn't count it. That deployment can't be
+/// listed under this workspace's path either, with or without `q`.
+#[tokio::test]
+async fn list_deploy_history_q_excludes_other_workspace() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let mut deployments = Vec::new();
+	for (digest_char, offset) in [('a', "2 hours"), ('b', "1 hour")] {
+		let workspace = setup.create_test_workspace(&user.access_token).await;
+		let runner = setup
+			.create_test_runner(&user.access_token, workspace.id)
+			.await;
+		let deployment = setup
+			.create_test_deployment(&user.access_token, workspace.id, runner.id)
+			.await;
+		let repo = setup
+			.create_test_container_repo(&user.access_token, workspace.id)
+			.await;
+		let digest = format!("sha256:{}", digest_char.to_string().repeat(64));
+		seed_deploy_history(&setup, deployment.id, repo.id, &digest, offset).await;
+		deployments.push((workspace.id, deployment.id));
+	}
+	let [(workspace_a, deployment_a), (workspace_b, deployment_b)] = deployments[..] else {
+		unreachable!();
+	};
+	let q_b = "B".repeat(8);
+
+	let response = list_deploy_history_with_q(
+		&setup,
+		&user.access_token,
+		workspace_a,
+		deployment_a,
+		Some(q_b.clone()),
+	)
+	.await;
+	assert_eq!("0", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListDeploymentDeployHistoryResponse>>();
+	assert!(body.response.deploys.is_empty());
+
+	let response = list_deploy_history_with_q(
+		&setup,
+		&user.access_token,
+		workspace_b,
+		deployment_b,
+		Some(q_b.clone()),
+	)
+	.await;
+	assert_eq!(
+		"1",
+		response.header("x-total-count"),
+		"q should find the deploy in its own workspace"
+	);
+
+	for q in [None, Some(q_b)] {
+		let response = list_deploy_history_with_q(
+			&setup,
+			&user.access_token,
+			workspace_a,
+			deployment_b,
+			q.clone(),
+		)
+		.await;
+		assert_eq!(401, response.status_code().as_u16(), "q = {q:?}");
+	}
 }
 
 #[tokio::test]

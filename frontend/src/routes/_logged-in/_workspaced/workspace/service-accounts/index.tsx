@@ -7,12 +7,20 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
+	SearchInput,
 	Table,
 } from "~/components";
-import { createPaginationState, recoverFromOutOfBounds, useIsAllowed, paginationSearch } from "~/hooks";
+import {
+	createListSearch,
+	createPaginationState,
+	recoverFromOutOfBounds,
+	useIsAllowed,
+	paginationSearch,
+} from "~/hooks";
 import { useServiceAccountsQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
 import WorkspaceHeader from "~/routes/_logged-in/_workspaced/workspace/-components/workspace-header";
 
@@ -28,8 +36,12 @@ const ListServiceAccounts = () => {
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
 	const serviceAccountsQuery = useServiceAccountsQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().q
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasServiceAccounts = () =>
+		serviceAccountsQuery.isSuccess && serviceAccountsQuery.data.serviceAccounts.length > 0;
 
 	createEffect(() => {
 		const totalCount = serviceAccountsQuery.data?.totalCount;
@@ -65,89 +77,109 @@ const ListServiceAccounts = () => {
 						</Show>
 					)}
 				/>
-				<PageContainerBody class="flex flex-col justify-between">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading service accounts: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
-						)}
-					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading service accounts...</span>
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasServiceAccounts() || listSearch.isSearching()}>
+						<SearchInput
+							id="service-account-search"
+							placeholder="Search service accounts"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<p class="text-error text-sm">Error loading service accounts: {err.message}</p>
+									<Button variant={ButtonVariant.Outlined} onClick={reset}>
+										Retry
+									</Button>
 								</div>
-							}
+							)}
 						>
-							<Show
-								when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
+							<Suspense
 								fallback={
-									<EmptyState
-										title="No Service Accounts Created"
-										description={
-											isCreateAllowed()
-												? "Create a service account to give CI pipelines and other automation their own token and roles."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/workspace/service-accounts/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Service Account
-												</Link>
-											) : undefined
-										}
-									/>
+									<div class="flex items-center justify-center gap-2 py-16 text-grey">
+										<LoadingSpinner size={20} />
+										<span class="text-sm">Loading service accounts...</span>
+									</div>
 								}
 							>
-								<Table
-									column_grids={["flex-3", "flex-5"]}
-									headings={["Name", "Description"]}
-									rows={serviceAccountsQuery.data?.serviceAccounts || []}
-									renderRow={(serviceAccount) => (
-										<tr
-											role="row"
-											tabIndex={0}
-											onClick={() => openServiceAccount(serviceAccount.id)}
-											onKeyDown={(e) => {
-												if (e.key === "Enter" || e.key === " ") {
-													e.preventDefault();
-													openServiceAccount(serviceAccount.id);
+								<Show
+									when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
+									fallback={
+										listSearch.isSearching() ? (
+											<NoSearchMatches
+												resource="Service Accounts"
+												query={listSearch.query}
+												onClear={listSearch.clear}
+											/>
+										) : (
+											<EmptyState
+												title="No Service Accounts Created"
+												description={
+													isCreateAllowed()
+														? "Create a service account to give CI pipelines and other automation their own token and roles."
+														: undefined
 												}
-											}}
-											class="table-row cursor-pointer focus-visible:outline-primary"
-										>
-											<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
-												<span class="truncate font-medium text-white">
-													{serviceAccount.name}
-												</span>
-											</td>
-											<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
-												<span
-													class={
-														serviceAccount.description
-															? "truncate"
-															: "truncate text-grey italic"
+												action={
+													isCreateAllowed() ? (
+														<Link
+															href="/workspace/service-accounts/new"
+															buttonVariant={ButtonVariant.Outlined}
+															external={false}
+														>
+															Create Service Account
+														</Link>
+													) : undefined
+												}
+											/>
+										)
+									}
+								>
+									<Table
+										column_grids={["flex-3", "flex-5"]}
+										headings={["Name", "Description"]}
+										rows={serviceAccountsQuery.data?.serviceAccounts || []}
+										renderRow={(serviceAccount) => (
+											<tr
+												role="row"
+												tabIndex={0}
+												onClick={() => openServiceAccount(serviceAccount.id)}
+												onKeyDown={(e) => {
+													if (e.key === "Enter" || e.key === " ") {
+														e.preventDefault();
+														openServiceAccount(serviceAccount.id);
 													}
-												>
-													{serviceAccount.description || "No description"}
-												</span>
-											</td>
-										</tr>
-									)}
-								/>
-								<Pagination state={pagination} loading={serviceAccountsQuery.isFetching} />
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
+												}}
+												class="table-row cursor-pointer focus-visible:outline-primary"
+											>
+												<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
+													<span class="truncate font-medium text-white">
+														{serviceAccount.name}
+													</span>
+												</td>
+												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
+													<span
+														class={
+															serviceAccount.description
+																? "truncate"
+																: "truncate text-grey italic"
+														}
+													>
+														{serviceAccount.description || "No description"}
+													</span>
+												</td>
+											</tr>
+										)}
+									/>
+									<Pagination state={pagination} loading={serviceAccountsQuery.isFetching} />
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

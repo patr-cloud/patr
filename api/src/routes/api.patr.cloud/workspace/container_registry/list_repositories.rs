@@ -18,6 +18,7 @@ pub async fn list_repositories(
 								last_updated: last_updated_filter,
 								created: created_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -156,29 +157,31 @@ pub async fn list_repositories(
 		ON
 			repos.id = permission_resource.id
 		WHERE
-			($4::TEXT IS NULL OR repos.name ILIKE '%' || $4 || '%') AND
+			($4::TEXT IS NULL OR repos.name ILIKE $4) AND
 			($5::BIGINT IS NULL OR repos.size >= $5) AND
 			($6::BIGINT IS NULL OR repos.size <= $6) AND
 			($7::TIMESTAMPTZ IS NULL OR repos.last_updated >= $7) AND
 			($8::TIMESTAMPTZ IS NULL OR repos.last_updated <= $8) AND
 			($9::TIMESTAMPTZ IS NULL OR repos.created >= $9) AND
-			($10::TIMESTAMPTZ IS NULL OR repos.created <= $10)
+			($10::TIMESTAMPTZ IS NULL OR repos.created <= $10) AND
+			($11::TEXT IS NULL OR repos.name ILIKE $11)
 		ORDER BY
 			repos.created
-		LIMIT $11
-		OFFSET $12;
+		LIMIT $12
+		OFFSET $13;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::ContainerRegistryRepository(ContainerRegistryRepositoryPermission::View)
 			.to_string(),
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		size_filter.as_ref().map(|size| *size.start() as i64),
 		size_filter.as_ref().map(|size| *size.end() as i64),
 		last_updated_filter.as_ref().map(|range| range.start()),
 		last_updated_filter.as_ref().map(|range| range.end()),
 		created_filter.as_ref().map(|range| range.start()),
 		created_filter.as_ref().map(|range| range.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32
 	)

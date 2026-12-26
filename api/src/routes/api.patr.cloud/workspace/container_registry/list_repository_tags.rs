@@ -21,6 +21,7 @@ pub async fn list_repository_tags(
 								digest: digest_filter,
 								last_updated: last_updated_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -53,20 +54,22 @@ pub async fn list_repository_tags(
 			container_registry_repository_tag
 		WHERE
 			repository_id = $1 AND
-			($2::TEXT IS NULL OR name ILIKE '%' || $2 || '%') AND
-			($3::TEXT IS NULL OR manifest_digest ILIKE '%' || $3 || '%') AND
+			($2::TEXT IS NULL OR name ILIKE $2) AND
+			($3::TEXT IS NULL OR manifest_digest ILIKE $3) AND
 			($4::TIMESTAMPTZ IS NULL OR last_updated >= $4) AND
-			($5::TIMESTAMPTZ IS NULL OR last_updated <= $5)
+			($5::TIMESTAMPTZ IS NULL OR last_updated <= $5) AND
+			($6::TEXT IS NULL OR name ILIKE $6 OR manifest_digest ILIKE $6)
 		ORDER BY
 			last_updated DESC
-		LIMIT $6
-		OFFSET $7;
+		LIMIT $7
+		OFFSET $8;
 		"#,
 		repository_id,
-		tag_filter,
-		digest_filter,
+		tag_filter.as_deref().map(utils::contains_pattern),
+		digest_filter.as_deref().map(utils::contains_pattern),
 		last_updated_filter.as_ref().map(|range| range.start()),
 		last_updated_filter.as_ref().map(|range| range.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32,
 	)

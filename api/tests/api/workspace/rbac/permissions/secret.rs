@@ -263,6 +263,7 @@ async fn secret_list_hides_secrets_without_view() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -317,6 +318,7 @@ async fn secret_view_include_list_counts_only_listed_resource() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),

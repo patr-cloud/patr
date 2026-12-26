@@ -17,6 +17,7 @@ pub async fn list_domains_in_workspace(
 								last_verified: last_verified_filter,
 								is_verified: is_verified_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -55,19 +56,20 @@ pub async fn list_domains_in_workspace(
 		WHERE
 			workspace_domain.workspace_id = $1 AND
 			workspace_domain.deleted IS NULL AND
-			($4::TEXT IS NULL OR CONCAT(name, '.', tld) ILIKE '%' || $4::TEXT || '%') AND
+			($4::TEXT IS NULL OR CONCAT(name, '.', tld) ILIKE $4) AND
 			($5::BOOLEAN IS NULL OR is_verified = $5) AND
 			($6::TIMESTAMPTZ IS NULL OR last_verified >= $6) AND
-			($7::TIMESTAMPTZ IS NULL OR last_verified <= $7)
+			($7::TIMESTAMPTZ IS NULL OR last_verified <= $7) AND
+			($8::TEXT IS NULL OR CONCAT(name, '.', tld) ILIKE $8)
 		ORDER BY
 			resource.created DESC
-		LIMIT $8
-		OFFSET $9;
+		LIMIT $9
+		OFFSET $10;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::Domain(DomainPermission::View) as _,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		is_verified_filter,
 		last_verified_filter
 			.as_ref()
@@ -75,6 +77,7 @@ pub async fn list_domains_in_workspace(
 		last_verified_filter
 			.as_ref()
 			.map(|last_verified_at| last_verified_at.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(count * page) as i32,
 	)

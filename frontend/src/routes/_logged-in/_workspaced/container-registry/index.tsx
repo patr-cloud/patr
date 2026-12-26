@@ -8,13 +8,21 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	Pagination,
+	SearchInput,
 	Table,
 } from "~/components";
-import { createPaginationState, recoverFromOutOfBounds, useIsAllowed, paginationSearch } from "~/hooks";
+import {
+	createListSearch,
+	createPaginationState,
+	recoverFromOutOfBounds,
+	useIsAllowed,
+	paginationSearch,
+} from "~/hooks";
 import { WithId, ContainerRepository } from "~/bindings";
 import { useContainerRegistriesQuery } from "~/hooks/fetch";
 import { formatRelativeTime, formatSize } from "~/utils/func";
@@ -61,8 +69,11 @@ const ListContainerRepositories = () => {
 
 	const repositoriesQuery = useContainerRegistriesQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().q
 	);
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasRepositories = () => repositoriesQuery.isSuccess && repositoriesQuery.data.repositories.length > 0;
 
 	createEffect(() => {
 		const totalCount = repositoriesQuery.data?.totalCount;
@@ -100,11 +111,9 @@ const ListContainerRepositories = () => {
 								Settings
 							</Link>
 							<Show
-								when={
-									isAllowedCreate() &&
-									repositoriesQuery.isSuccess &&
-									(repositoriesQuery.data?.repositories?.length ?? 0) > 0
-								}
+								// The empty state carries its own button, unless it's a search
+								// that matched nothing.
+								when={isAllowedCreate() && (hasRepositories() || listSearch.isSearching())}
 							>
 								<Link
 									href="/container-registry/new"
@@ -118,90 +127,112 @@ const ListContainerRepositories = () => {
 					)}
 				/>
 
-				<PageContainerBody class="flex flex-col justify-between">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading repositories: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
-						)}
-					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading repositories...</span>
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasRepositories() || listSearch.isSearching()}>
+						<SearchInput
+							id="repository-search"
+							placeholder="Search repositories"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<p class="text-error text-sm">Error loading repositories: {err.message}</p>
+									<Button variant={ButtonVariant.Outlined} onClick={reset}>
+										Retry
+									</Button>
 								</div>
-							}
+							)}
 						>
-							<Show
-								when={(repositoriesQuery.data?.repositories?.length ?? 0) > 0}
+							<Suspense
 								fallback={
-									<EmptyState
-										title="No Container Repositories Yet"
-										description={
-											isAllowedCreate() ? "Create one to store your container images." : undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/container-registry/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Repository
-												</Link>
-											) : undefined
-										}
-									/>
+									<div class="flex items-center justify-center gap-2 py-16 text-grey">
+										<LoadingSpinner size={20} />
+										<span class="text-sm">Loading repositories...</span>
+									</div>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
-									<For each={repositoriesQuery.data?.repositories || []}>
-										{(item) => <RepositoryCard item={item} />}
-									</For>
-								</div>
-								<div class="hidden md:block">
-									<Table
-										column_grids={["flex-2", "flex-2", "flex-1", "flex-2"]}
-										headings={["Repository", "Created", "Last Updated", "Size"]}
-										rows={repositoriesQuery.data?.repositories || []}
-										renderRow={(repo: WithId<ContainerRepository>) => (
-											<tr
-												role="row"
-												tabIndex={0}
-												class="table-row cursor-pointer focus-visible:outline-primary"
-												onClick={() => navigate({ to: `/container-registry/${repo.id}` })}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														navigate({ to: `/container-registry/${repo.id}` });
-													}
-												}}
-											>
-												<td role="cell" class="flex-2 min-w-0">
-													<span class="truncate font-medium text-white">{repo.name}</span>
-												</td>
-												<td role="cell" class="flex-2">
-													{formatRelativeTime(repo.created)}
-												</td>
-												<td role="cell" class="flex-1">
-													{formatRelativeTime(repo.lastUpdated)}
-												</td>
-												<td role="cell" class="flex-2">
-													{formatSize(repo.size)}
-												</td>
-											</tr>
-										)}
-									/>
-								</div>
-								<Pagination state={pagination} loading={repositoriesQuery.isFetching} />
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
+								<Show
+									when={(repositoriesQuery.data?.repositories?.length ?? 0) > 0}
+									fallback={
+										listSearch.isSearching() ? (
+											<NoSearchMatches
+												resource="Repositories"
+												query={listSearch.query}
+												onClear={listSearch.clear}
+											/>
+										) : (
+											<EmptyState
+												title="No Container Repositories Yet"
+												description={
+													isAllowedCreate()
+														? "Create one to store your container images."
+														: undefined
+												}
+												action={
+													isAllowedCreate() ? (
+														<Link
+															href="/container-registry/new"
+															buttonVariant={ButtonVariant.Outlined}
+															external={false}
+														>
+															Create Repository
+														</Link>
+													) : undefined
+												}
+											/>
+										)
+									}
+								>
+									<div class="md:hidden flex flex-col gap-2">
+										<For each={repositoriesQuery.data?.repositories || []}>
+											{(item) => <RepositoryCard item={item} />}
+										</For>
+									</div>
+									<div class="hidden md:block">
+										<Table
+											column_grids={["flex-2", "flex-2", "flex-1", "flex-2"]}
+											headings={["Repository", "Created", "Last Updated", "Size"]}
+											rows={repositoriesQuery.data?.repositories || []}
+											renderRow={(repo: WithId<ContainerRepository>) => (
+												<tr
+													role="row"
+													tabIndex={0}
+													class="table-row cursor-pointer focus-visible:outline-primary"
+													onClick={() => navigate({ to: `/container-registry/${repo.id}` })}
+													onKeyDown={(e) => {
+														if (e.key === "Enter" || e.key === " ") {
+															e.preventDefault();
+															navigate({ to: `/container-registry/${repo.id}` });
+														}
+													}}
+												>
+													<td role="cell" class="flex-2 min-w-0">
+														<span class="truncate font-medium text-white">{repo.name}</span>
+													</td>
+													<td role="cell" class="flex-2">
+														{formatRelativeTime(repo.created)}
+													</td>
+													<td role="cell" class="flex-1">
+														{formatRelativeTime(repo.lastUpdated)}
+													</td>
+													<td role="cell" class="flex-2">
+														{formatSize(repo.size)}
+													</td>
+												</tr>
+											)}
+										/>
+									</div>
+									<Pagination state={pagination} loading={repositoriesQuery.isFetching} />
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

@@ -9,7 +9,7 @@ use models::{
 
 use crate::{
 	prelude::*,
-	registry::helpers::{build_minimal_oci_image_with_ports, build_unique_oci_image},
+	registry::helpers::{TestOciImage, build_minimal_oci_image_with_ports, build_unique_oci_image},
 };
 
 #[tokio::test]
@@ -292,6 +292,7 @@ async fn list_manifests_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -460,6 +461,7 @@ async fn list_manifests_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -549,6 +551,7 @@ async fn list_tags_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -606,6 +609,7 @@ async fn list_tags_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -1499,6 +1503,7 @@ async fn list_repositories_ordered_created_asc() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -1544,6 +1549,7 @@ async fn list_repositories_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -1600,6 +1606,7 @@ async fn list_repositories_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 9,
 					additional_query: (),
@@ -1644,6 +1651,7 @@ async fn list_repositories_search_counts_only_matches() {
 						name: Some(repo1.name.clone()),
 						..Default::default()
 					},
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),
@@ -1660,6 +1668,417 @@ async fn list_repositories_search_counts_only_matches() {
 	let body = response.json::<ApiSuccessResponseBody<ListContainerRepositoriesResponse>>();
 	assert_eq!(1, body.response.repositories.len());
 	assert_eq!(repo1.id, body.response.repositories[0].id);
+}
+
+/// `q` matches a repository by name, and the total count only covers the
+/// matches.
+#[tokio::test]
+async fn list_repositories_q_counts_only_matches() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let repo1 = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListContainerRepositoriesRequest>::builder()
+				.path(ListContainerRepositoriesPath {
+					workspace_id: workspace.id,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q: Some(repo1.name.to_uppercase()),
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListContainerRepositoriesRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListContainerRepositoriesResponse>>();
+	assert_eq!(1, body.response.repositories.len());
+	assert_eq!(repo1.id, body.response.repositories[0].id);
+}
+
+/// Pushes an image built from `seed` to a repository under `tag`.
+async fn push_unique_image(
+	setup: &TestSetup,
+	api_token: &str,
+	workspace_id: &Uuid,
+	repo_name: &str,
+	seed: &str,
+	tag: &str,
+) -> TestOciImage {
+	let image = build_unique_oci_image(seed.as_bytes());
+	setup
+		.push_blob(
+			api_token,
+			workspace_id,
+			repo_name,
+			&image.config_digest,
+			&image.config_bytes,
+		)
+		.await;
+	setup
+		.push_blob(
+			api_token,
+			workspace_id,
+			repo_name,
+			&image.layer_digest,
+			&image.layer_bytes,
+		)
+		.await;
+	setup
+		.push_manifest(
+			api_token,
+			workspace_id,
+			repo_name,
+			tag,
+			&image.manifest_bytes,
+		)
+		.await;
+	image
+}
+
+/// `q` matches a tag by its name or by its manifest's digest, and the total
+/// count only covers the matches.
+#[tokio::test]
+async fn list_tags_q_matches_name_or_digest() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(workspace.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+	push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace.id,
+		&repo.name,
+		&format!("{}-alpha", repo.name),
+		"alpha",
+	)
+	.await;
+	let beta = push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace.id,
+		&repo.name,
+		&format!("{}-beta", repo.name),
+		"beta",
+	)
+	.await;
+
+	for (q, expected_tag) in [
+		("ALP".to_string(), "alpha"),
+		(beta.manifest_digest[7..27].to_string(), "beta"),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListContainerRepositoryTagsRequest>::builder()
+					.path(ListContainerRepositoryTagsPath {
+						workspace_id: workspace.id,
+						repository_id: repo.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(q),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListContainerRepositoryTagsRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!("1", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListContainerRepositoryTagsResponse>>();
+		assert_eq!(1, body.response.tags.len());
+		assert_eq!(expected_tag, body.response.tags[0].tag);
+	}
+}
+
+/// `q` matches a manifest by its digest or by one of its tags, and the total
+/// count only covers the matches.
+#[tokio::test]
+async fn list_manifests_q_matches_digest_or_tag() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(workspace.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+	let alpha = push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace.id,
+		&repo.name,
+		&format!("{}-alpha", repo.name),
+		"alpha",
+	)
+	.await;
+	let beta = push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace.id,
+		&repo.name,
+		&format!("{}-beta", repo.name),
+		"beta",
+	)
+	.await;
+
+	for (q, expected_digest) in [
+		("ALP".to_string(), alpha.manifest_digest.clone()),
+		(
+			beta.manifest_digest[7..27].to_string(),
+			beta.manifest_digest.clone(),
+		),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
+					.path(ListContainerRepositoryManifestsPath {
+						workspace_id: workspace.id,
+						repository_id: repo.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(q),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListContainerRepositoryManifestsRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!("1", response.header("x-total-count"));
+		let body =
+			response.json::<ApiSuccessResponseBody<ListContainerRepositoryManifestsResponse>>();
+		assert_eq!(1, body.response.manifests.len());
+		assert_eq!(expected_digest, body.response.manifests[0].digest);
+	}
+}
+
+/// A tag filter with a NUL byte is rejected (400) rather than failing in the
+/// database: list-of-strings filters get the same checks as text filters.
+#[tokio::test]
+async fn list_manifests_tag_filter_with_nul_is_rejected() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
+				.path(ListContainerRepositoryManifestsPath {
+					workspace_id: workspace.id,
+					repository_id: repo.id,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: ContainerRepositoryManifestInfoSearchParams {
+						tags: Some(vec!["latest".to_string(), "a\0b".to_string()]),
+						..Default::default()
+					},
+					q: None,
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListContainerRepositoryManifestsRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!(400, response.status_code().as_u16());
+}
+
+/// Lists a repository's tags with `q`, under the given workspace's path.
+async fn list_tags_with_q(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	repository_id: Uuid,
+	q: Option<String>,
+) -> axum_test::TestResponse {
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListContainerRepositoryTagsRequest>::builder()
+				.path(ListContainerRepositoryTagsPath {
+					workspace_id,
+					repository_id,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q,
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListContainerRepositoryTagsRequestHeaders {
+					authorization: token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+}
+
+/// A `q` matching only a tag in another workspace finds nothing in this
+/// workspace's repository, and doesn't count it.
+#[tokio::test]
+async fn list_tags_q_excludes_other_workspace() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace_a = setup.create_test_workspace(&user.access_token).await;
+	let workspace_b = setup.create_test_workspace(&user.access_token).await;
+	let repo_a = setup
+		.create_test_container_repo(&user.access_token, workspace_a.id)
+		.await;
+	let repo_b = setup
+		.create_test_container_repo(&user.access_token, workspace_b.id)
+		.await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([
+				(workspace_a.id, WorkspacePermission::SuperAdmin),
+				(workspace_b.id, WorkspacePermission::SuperAdmin),
+			]),
+		)
+		.await;
+	push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace_a.id,
+		&repo_a.name,
+		&format!("{}-a", repo_a.name),
+		"latest",
+	)
+	.await;
+	let tag_b = random_name(8);
+	let image_b = push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace_b.id,
+		&repo_b.name,
+		&format!("{}-b", repo_b.name),
+		&tag_b,
+	)
+	.await;
+
+	for q in [tag_b.clone(), image_b.manifest_digest[7..27].to_string()] {
+		let response = list_tags_with_q(
+			&setup,
+			&user.access_token,
+			workspace_a.id,
+			repo_a.id,
+			Some(q.clone()),
+		)
+		.await;
+
+		assert_eq!("0", response.header("x-total-count"), "q = {q}");
+		let body = response.json::<ApiSuccessResponseBody<ListContainerRepositoryTagsResponse>>();
+		assert!(body.response.tags.is_empty(), "q = {q}");
+	}
+
+	let response = list_tags_with_q(
+		&setup,
+		&user.access_token,
+		workspace_b.id,
+		repo_b.id,
+		Some(tag_b.clone()),
+	)
+	.await;
+	assert_eq!(
+		"1",
+		response.header("x-total-count"),
+		"q should find the tag in its own workspace"
+	);
+}
+
+/// Another workspace's repository can't be listed under this workspace's
+/// path, even by a caller who is super admin of both, with or without `q`.
+#[tokio::test]
+async fn list_tags_of_other_workspace_repository_denied() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace_a = setup.create_test_workspace(&user.access_token).await;
+	let workspace_b = setup.create_test_workspace(&user.access_token).await;
+	let repo_b = setup
+		.create_test_container_repo(&user.access_token, workspace_b.id)
+		.await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(workspace_b.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+	let tag_b = random_name(8);
+	push_unique_image(
+		&setup,
+		&api_token.token,
+		&workspace_b.id,
+		&repo_b.name,
+		&format!("{}-b", repo_b.name),
+		&tag_b,
+	)
+	.await;
+
+	for q in [None, Some(tag_b.clone())] {
+		let response = list_tags_with_q(
+			&setup,
+			&user.access_token,
+			workspace_a.id,
+			repo_b.id,
+			q.clone(),
+		)
+		.await;
+
+		assert_eq!(401, response.status_code().as_u16(), "q = {q:?}");
+	}
 }
 
 #[tokio::test]

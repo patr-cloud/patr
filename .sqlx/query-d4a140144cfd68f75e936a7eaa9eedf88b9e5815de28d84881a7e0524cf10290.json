@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT service_account.id, service_account.name, service_account.description, COUNT(*) OVER() AS \"total_count!\" FROM service_account INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($2, $3) AS resource ON service_account.id = resource.id WHERE service_account.workspace_id = $1 AND service_account.deleted IS NULL AND ($4::TEXT IS NULL OR service_account.name ILIKE '%' || $4 || '%') AND ($5::TEXT IS NULL OR service_account.description ILIKE '%' || $5 || '%') ORDER BY resource.created DESC LIMIT $6 OFFSET $7;",
+  "query": "SELECT service_account.id, service_account.name, service_account.description, COUNT(*) OVER() AS \"total_count!\" FROM service_account INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($2, $3) AS resource ON service_account.id = resource.id WHERE service_account.workspace_id = $1 AND service_account.deleted IS NULL AND ($4::TEXT IS NULL OR service_account.name ILIKE $4) AND ($5::TEXT IS NULL OR service_account.description ILIKE $5) AND ($6::TEXT IS NULL OR service_account.name ILIKE $6 OR service_account.description ILIKE $6) ORDER BY resource.created DESC LIMIT $7 OFFSET $8;",
   "describe": {
     "columns": [
       {
@@ -50,6 +50,7 @@
         "Text",
         "Text",
         "Text",
+        "Text",
         "Int8",
         "Int8"
       ]
@@ -61,5 +62,5 @@
       null
     ]
   },
-  "hash": "6411b0ea49b4bc13ec3d9f3972f4d95d49b2855f707787ceede181f0ffd67b8d"
+  "hash": "d4a140144cfd68f75e936a7eaa9eedf88b9e5815de28d84881a7e0524cf10290"
 }

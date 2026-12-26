@@ -637,6 +637,7 @@ async fn list_deploy_history(
 					page,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					search: Default::default(),
+					q: None,
 					sort: Default::default(),
 					additional_query: (),
 				})
@@ -747,6 +748,7 @@ impl Searchable for Deployment {
 						name: (!query.is_empty()).then(|| query.to_string()),
 						..Default::default()
 					},
+					q: None,
 					sort: Default::default(),
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					page,

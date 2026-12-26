@@ -27,6 +27,7 @@ An endpoint's shape — path, method, request/response DTOs, `authentication`, `
 - **A stream endpoint pings its client.** A WebSocket that can sit quiet (`stream_deployment_logs`, `stream_runner_logs`, the runner's stream) sends a `Ping` every `constants::WEBSOCKET_PING_INTERVAL`, or a proxy in front of the API closes it as idle. The dashboard isn't the only client: the CLI's `logs --follow` holds one open and doesn't reconnect.
 - **Tell runners with `redis_publisher::mark_dirty`, never `redis.publish`.** A handler that changes something a runner holds (a deployment, a managed URL, a secret) calls `mark_dirty` with the runner, the resource type and its id. It's a `pg_notify`, so it only takes effect once the transaction commits. The bridge (`redis_publisher::run`) loads the resource's current state and publishes what the runner should know to its channel (`keys::runner_events`). When something moves between runners, mark it dirty for both.
 - **Handlers must check the id is their kind of resource.** `ResourcePermissionAuthenticator` only proves the path id is *some* live resource in the workspace and that the caller holds the permission on it — not that it's a secret, a volume, etc. So a handler for a typed id must confirm its own row exists before doing anything else, above all before soft-deleting the shared `resource` row. Otherwise e.g. `DELETE /secret/{deployment_id}` soft-deletes the deployment. Check the typed `DELETE`'s `rows_affected()` (see `delete_secret`, `delete_role`) or `fetch_optional(…).ok_or(ErrorType::ResourceDoesNotExist)` on the typed `SELECT` (see `delete_deployment`). **Every new resource type's handlers need this**, and `api/tests/api/workspace/rbac/resource_type.rs` should get a wrong-type case for its delete route.
+- **List endpoints take a free-text `q`** (`ListResourceQuery.q`) as well as the per-field `search[...]` filters. Match it only against text columns of the row's own table that the response already returns (no new joins). Write it as one bracketed group in the same `WHERE` as the scoping filters: `AND ($n::TEXT IS NULL OR name ILIKE $n OR description ILIKE $n)`. Every `ILIKE`, whether for `q` or `search[...]`, binds `utils::contains_pattern(…)` (`src/utils/search.rs`), never `'%' || $n || '%'`, so `%` and `_` match literally. See `list_all_roles`.
 
 ## Auth & caching
 
@@ -61,6 +62,6 @@ apalis job queue in `src/worker/` (`WorkerTaskType` enum, Postgres-backed). Cron
 
 ## Tests (run from repo root)
 
-- Integration: `just api test [filter]` — boots docker-compose (pg/redis/rustfs/loki/mimir), copies config, runs `--migrate`, then `cargo nextest run -p api --test integration-tests`.
+- Integration: `just api test [filter]` — boots docker-compose (pg/redis/rustfs/loki/mimir), copies config, runs `--migrate`, then `cargo nextest run -p api --test integration-tests` (install `cargo-nextest` first).
 - OCI conformance: `just api conformance`.
 - (These recipes live in `api/tests/Justfile`, wired into the root `Justfile` as `mod api`.)

@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
 use models::{
-	api::workspace::rbac::role::*,
+	api::workspace::rbac::{role::*, user::*},
 	rbac::{DeploymentPermission, Permission},
+	utils::ListResourceQuery,
 };
 
 use super::{all, setup_permission_test};
@@ -207,4 +208,103 @@ async fn rbac_view_does_not_grant_modify() {
 		r_create.status_code().is_client_error(),
 		"viewRoles should not grant modifyRoles"
 	);
+}
+
+/// A `q` matching only a role in another workspace finds nothing in this one,
+/// and doesn't count it, even for a caller who is super admin of both.
+#[tokio::test]
+async fn rbac_list_roles_q_excludes_other_workspace() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace_a = setup.create_test_workspace(&user.access_token).await;
+	let workspace_b = setup.create_test_workspace(&user.access_token).await;
+	setup
+		.create_test_role(&user.access_token, workspace_a.id)
+		.await;
+	let role_b = setup
+		.create_test_role(&user.access_token, workspace_b.id)
+		.await;
+
+	for (workspace_id, expected_ids) in
+		[(workspace_a.id, vec![]), (workspace_b.id, vec![role_b.id])]
+	{
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListAllRolesRequest>::builder()
+					.path(ListAllRolesPath { workspace_id })
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(role_b.name.to_uppercase()),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListAllRolesRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!(
+			expected_ids.len().to_string(),
+			response.header("x-total-count")
+		);
+		let body = response.json::<ApiSuccessResponseBody<ListAllRolesResponse>>();
+		assert_eq!(
+			expected_ids,
+			body.response
+				.roles
+				.iter()
+				.map(|role| role.id)
+				.collect::<Vec<_>>()
+		);
+	}
+}
+
+/// A member without viewRoles can't list members, and `q` changes nothing
+/// about that.
+#[tokio::test]
+async fn rbac_list_members_q_denied_without_view_roles() {
+	let setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_role_with_permissions(
+			&admin.access_token,
+			workspace.id,
+			vec![setup.get_permission_id(Permission::Deployment(DeploymentPermission::View))],
+		)
+		.await;
+	let user_b = setup
+		.add_user_to_workspace_with_role(&admin.access_token, workspace.id, role.id)
+		.await;
+
+	for q in [None, Some(admin.email.clone())] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListUsersInWorkspaceRequest>::builder()
+					.path(ListUsersInWorkspacePath {
+						workspace_id: workspace.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: q.clone(),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListUsersInWorkspaceRequestHeaders {
+						authorization: user_b.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!(401, response.status_code().as_u16(), "q = {q:?}");
+	}
 }

@@ -47,6 +47,7 @@ Every value a user types into the deployment environment-variable editor runs th
 - **Every way to log in ends in `useFinishLogin`** (`hooks/use-finish-login.ts`), which also takes the user back to an invite they arrived with (`utils/pending-invite.ts`). Logging out goes through `useLogout` (`hooks/use-logout.ts`): going to `/login` doesn't end the session.
 - **The password from the sign-up form stays in memory** (`utils/pending-sign-up.ts`) until `/auth/join` takes it along with the code. Never put it in web storage, the URL or the router's history state. Both forms are laid out for password managers: a real `<form>`, the email in a visible `autocomplete="username"` field, and the values still in place when it submits.
 - **Read dates from the API with `parseDate`** (`utils/func.ts`). `new Date()` can't parse their offset, and comparing an invalid date is always false.
+- **List search is `?q=`**, matched on the server across the list's fields. A list page gets its box state from `createListSearch` and renders `SearchInput` and `NoSearchMatches`. Its fetch hook builds the URL with `listQueryString(page, count, q, search)` (field filters stay `search[field]`), keys the query on `q`, and sets `placeholderData: keepPreviousRowsIn(wsId)`. Copy `workspace/roles/index.tsx`.
 - `console.log` is fine — the production build strips it (`esbuild.pure`). Don't flag it as cleanup.
 - **JSX whitespace: use `&nbsp;`, not `{" "}`.** Prefix unused variables with `_`.
 

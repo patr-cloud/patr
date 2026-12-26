@@ -21,6 +21,7 @@ pub async fn list_all_roles(
 								name: name_filter,
 								description: description_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -51,16 +52,18 @@ pub async fn list_all_roles(
 			role
 		WHERE
 			workspace_id = $1 AND
-			($2::TEXT IS NULL OR name ILIKE '%' || $2::TEXT || '%') AND
-			($3::TEXT IS NULL OR description ILIKE '%' || $3::TEXT || '%')
+			($2::TEXT IS NULL OR name ILIKE $2) AND
+			($3::TEXT IS NULL OR description ILIKE $3) AND
+			($4::TEXT IS NULL OR name ILIKE $4 OR description ILIKE $4)
 		ORDER BY
 			id
-		LIMIT $4
-		OFFSET $5;
+		LIMIT $5
+		OFFSET $6;
 		"#,
 		workspace_id,
-		name_filter,
-		description_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
+		description_filter.as_deref().map(utils::contains_pattern),
+		q.as_deref().map(utils::contains_pattern),
 		count as i64,
 		(page * count) as i64,
 	)

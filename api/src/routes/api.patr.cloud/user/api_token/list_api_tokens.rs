@@ -21,6 +21,7 @@ pub async fn list_api_tokens(
 								allowed_ips: allowed_ips_filter,
 								created: created_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -57,21 +58,22 @@ pub async fn list_api_tokens(
 		WHERE
 			user_id = $1 AND
 			revoked IS NULL AND
-			($2::TEXT IS NULL OR name ILIKE '%' || $2 || '%') AND
+			($2::TEXT IS NULL OR name ILIKE $2) AND
 			($3::TIMESTAMPTZ IS NULL OR token_nbf >= $3) AND
 			($4::TIMESTAMPTZ IS NULL OR token_nbf <= $4) AND
 			($5::TIMESTAMPTZ IS NULL OR token_exp >= $5) AND
 			($6::TIMESTAMPTZ IS NULL OR token_exp <= $6) AND
 			($7::INET IS NULL OR $7::INET <<= ANY(allowed_ips)) AND
 			($8::TIMESTAMPTZ IS NULL OR created >= $8) AND
-			($9::TIMESTAMPTZ IS NULL OR created <= $9)
+			($9::TIMESTAMPTZ IS NULL OR created <= $9) AND
+			($10::TEXT IS NULL OR name ILIKE $10)
 		ORDER BY
 			created DESC
-		LIMIT $10
-		OFFSET $11;
+		LIMIT $11
+		OFFSET $12;
 		"#,
 		actor_data.id,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		token_nbf_filter.as_ref().map(|token_nbf| token_nbf.start()),
 		token_nbf_filter.as_ref().map(|token_nbf| token_nbf.end()),
 		token_exp_filter.as_ref().map(|token_exp| token_exp.start()),
@@ -79,6 +81,7 @@ pub async fn list_api_tokens(
 		allowed_ips_filter,
 		created_filter.as_ref().map(|created_at| created_at.start()),
 		created_filter.as_ref().map(|created_at| created_at.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(count * page) as i32,
 	)

@@ -20,6 +20,7 @@ pub async fn list_secrets_for_workspace(
 								created: created_filter,
 								last_updated: last_updated_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -54,20 +55,21 @@ pub async fn list_secrets_for_workspace(
 		WHERE
 			secret.workspace_id = $1 AND
 			secret.deleted IS NULL AND
-			($4::TEXT IS NULL OR secret.name ILIKE '%' || $4 || '%') AND
+			($4::TEXT IS NULL OR secret.name ILIKE $4) AND
 			($5::TIMESTAMPTZ IS NULL OR resource.created >= $5) AND
 			($6::TIMESTAMPTZ IS NULL OR resource.created <= $6) AND
 			($7::TIMESTAMPTZ IS NULL OR secret.last_updated >= $7) AND
-			($8::TIMESTAMPTZ IS NULL OR secret.last_updated <= $8)
+			($8::TIMESTAMPTZ IS NULL OR secret.last_updated <= $8) AND
+			($9::TEXT IS NULL OR secret.name ILIKE $9)
 		ORDER BY
 			resource.created DESC
-		LIMIT $9
-		OFFSET $10;
+		LIMIT $10
+		OFFSET $11;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::Secret(SecretPermission::View) as _,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		created_filter.as_ref().map(|created| created.start()),
 		created_filter.as_ref().map(|created| created.end()),
 		last_updated_filter
@@ -76,6 +78,7 @@ pub async fn list_secrets_for_workspace(
 		last_updated_filter
 			.as_ref()
 			.map(|last_updated| last_updated.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32,
 	)
