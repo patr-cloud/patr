@@ -1,5 +1,5 @@
 use api::{
-	models::social_login::{GithubSetupPayload, GithubStatePayload},
+	models::redis::{GithubSetupPayload, GithubStatePayload},
 	redis::keys as redis_keys,
 };
 use models::{

@@ -10,6 +10,9 @@ pub enum OAuthAuthorizeResponseType {
 	#[serde(rename = "code")]
 	#[default]
 	AuthorizationCode,
+	/// A response type this server doesn't issue. The endpoint refuses it
+	#[serde(other)]
+	Unknown,
 }
 
 /// The method used to hash the code challenge.
@@ -23,36 +26,44 @@ pub enum CodeChallengeHashMethod {
 	/// The code challenge is not hashed (plain text).
 	#[serde(rename = "plain")]
 	Plain,
+	/// A method this server doesn't know. The endpoint refuses it
+	#[serde(other)]
+	Unknown,
 }
 
 macros::declare_api_endpoint!(
-	/// The endpoint to authorize a user.
-	///
-	/// This is the first step. The third-party app opens a browser and sends the
-	/// user to this endpoint on our API. Here, the user logs in (using the
-	/// frontend) and gives the third-party app permission to access their data in
-	/// the API. This endpoint is used to authorize a user using OAuth2.1. It
-	/// returns a temporary code that can be exchanged for an access token and a
-	/// refresh token.
+	/// Where a client sends the browser to start a login. Parks the request
+	/// and redirects to the consent screen with its id. The query is
+	/// `snake_case`, as OAuth defines it.
 	OAuthAuthorize,
 	GET "/auth/oauth/authorize",
 	query = {
-		/// The request type that the third-party app is making
-		pub response_type: OAuthAuthorizeResponseType,
-		/// The client ID of the third-party app
+		/// The client asking.
+		#[serde(rename = "client_id")]
 		pub client_id: String,
-		/// The redirect URI of the third-party app
-		#[serde(default, skip_serializing_if = "Option::is_none")]
+		/// Where to send the browser afterwards.
+		#[serde(rename = "redirect_uri")]
 		pub redirect_uri: Option<String>,
-		/// The scopes requested by the third-party app
-		pub scope: String,
-		/// The state of the request, if any
+		/// Must be `code`.
+		#[serde(rename = "response_type")]
+		pub response_type: Option<OAuthAuthorizeResponseType>,
+		/// Space-separated identity scopes.
+		pub scope: Option<String>,
+		/// The client's CSRF token, echoed back untouched.
 		pub state: Option<String>,
-		/// The hashed value of a code challenge (as per PKCE)
-		pub code_challenge: String,
-		/// The method used to hash the code challenge
-		pub code_challenge_method: CodeChallengeHashMethod,
+		/// The OIDC nonce, bound into the id token.
+		pub nonce: Option<String>,
+		/// The PKCE challenge.
+		#[serde(rename = "code_challenge")]
+		pub code_challenge: Option<String>,
+		/// Must be `S256`.
+		#[serde(rename = "code_challenge_method")]
+		pub code_challenge_method: Option<CodeChallengeHashMethod>,
 	},
-	client_type = [WebLogin],
+	response_headers = {
+		/// The consent screen, or the client's redirect URI with an error.
+		pub location: Location,
+	},
+	client_type = [OAuthLogin],
 	audit_log = NoAuditLogger,
 );

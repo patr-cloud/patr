@@ -10,7 +10,7 @@ use sqlx::types::ipnetwork::IpNetwork;
 use time::OffsetDateTime;
 
 use crate::{
-	models::{access_token_data::AccessTokenData, permissions, social_login::GithubSetupPayload},
+	models::{access_token_data::AccessTokenData, permissions, redis::GithubSetupPayload},
 	prelude::*,
 	routes::api_patr_cloud::auth::is_sign_up_allowed,
 };

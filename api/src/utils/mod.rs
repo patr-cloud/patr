@@ -15,6 +15,9 @@ pub mod config;
 /// [1]: axum::extract::FromRequest
 /// [2]: axum::Router
 pub mod extractors;
+/// The HTTP client the social-login endpoints call GitHub with.
+#[cfg(feature = "cloud")]
+pub mod github;
 /// Contains the [`layer`][1]s that will be used with [`tower`] mounted on the
 /// axum [`Router`][2]
 ///

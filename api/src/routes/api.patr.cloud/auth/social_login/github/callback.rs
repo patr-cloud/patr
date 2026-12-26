@@ -13,10 +13,11 @@ use crate::{
 	models::{
 		access_token_data::AccessTokenData,
 		permissions,
-		social_login::{GITHUB_CLIENT, GithubSetupPayload, GithubStatePayload},
+		redis::{GithubSetupPayload, GithubStatePayload},
 	},
 	prelude::*,
 	routes::api_patr_cloud::auth::is_sign_up_allowed,
+	utils::github::GITHUB_CLIENT,
 };
 
 /// GitHub token exchange response
