@@ -43,3 +43,4 @@ mod m040_split_deployment_status;
 mod m041_backfill_deployment_kv;
 mod m042_drop_sign_up_password;
 mod m043_drop_invite_token;
+mod m044_oauth_provider;
