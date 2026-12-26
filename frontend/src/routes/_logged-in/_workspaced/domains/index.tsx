@@ -173,7 +173,7 @@ const DomainCard = (props: { item: WorkspaceDomain }) => {
 				<h3 data-morph={morphTarget(props.item.id)} class="font-medium text-white truncate min-w-0">
 					{props.item.name}
 				</h3>
-				<div class="flex items-center gap-2 shrink-0">
+				<div class="flex items-center gap-2 shrink-0" data-no-open>
 					<StatusChip status={props.item.isVerified ? "verified" : "not verified"} />
 					<Show when={!props.item.isVerified}>
 						<VerificationIcon domain={props.item} />
@@ -247,25 +247,32 @@ const ListDomainsPage = () => {
 							<Show
 								when={(domainsQuery.data?.domains?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Domains Added"
-										description={
-											isCreateAllowed()
-												? "Register a custom domain to route traffic to your deployments."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/domains/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Add Domain
-												</Link>
-											) : undefined
-										}
-									/>
+									domainsQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading domains: ${domainsQuery.error?.message}`}
+											onRetry={() => void domainsQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Domains Added"
+											description={
+												isCreateAllowed()
+													? "Register a custom domain to route traffic to your deployments."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/domains/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Domain
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<div class="md:hidden flex flex-col gap-2" data-stale={domainsQuery.isPlaceholderData}>

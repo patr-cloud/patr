@@ -31,6 +31,7 @@ const CreateContainerRepository = () => {
 
 	const [repositoryName, setRepositoryName] = createSignal("");
 	const [nameError, setNameError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 
 	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
 		if (!repositoryName().trim()) {
@@ -51,7 +52,11 @@ const CreateContainerRepository = () => {
 		);
 
 		if (!response.ok) {
-			setNameError("Failed to create repository. Please try a different name.");
+			if (response.data.error === "resourceAlreadyExists" || response.data.error === "wrongParameters") {
+				setNameError("Failed to create repository. Please try a different name.");
+			} else {
+				setRequestError("Failed to create repository. Please try again.");
+			}
 			return;
 		}
 
@@ -86,6 +91,7 @@ const CreateContainerRepository = () => {
 										onInput={(e) => {
 											setRepositoryName(e.currentTarget.value);
 											setNameError("");
+											setRequestError("");
 										}}
 										id="repository-name"
 										name="repository-name"
@@ -93,6 +99,7 @@ const CreateContainerRepository = () => {
 										type={InputType.Text}
 									/>
 									<FieldError message={nameError()} for="repository-name" />
+									<FieldError message={requestError()} />
 								</div>
 							</div>
 							<Collapse when={!!repositoryName().trim()}>

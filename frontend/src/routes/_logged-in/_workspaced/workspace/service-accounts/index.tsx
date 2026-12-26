@@ -75,25 +75,32 @@ const ListServiceAccounts = () => {
 							<Show
 								when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Service Accounts Created"
-										description={
-											isCreateAllowed()
-												? "Create a service account to give CI pipelines and other automation their own token and roles."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/workspace/service-accounts/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Service Account
-												</Link>
-											) : undefined
-										}
-									/>
+									serviceAccountsQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading service accounts: ${serviceAccountsQuery.error?.message}`}
+											onRetry={() => void serviceAccountsQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Service Accounts Created"
+											description={
+												isCreateAllowed()
+													? "Create a service account to give CI pipelines and other automation their own token and roles."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/workspace/service-accounts/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Service Account
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<Table

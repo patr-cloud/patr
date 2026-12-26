@@ -32,6 +32,13 @@ export function useCreateWorkspace(options: UseCreateWorkspaceOptions = {}) {
 
 	const [workspaceName, setWorkspaceName] = createSignal("");
 	const [nameError, setNameError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
+
+	const onNameInput = (name: string) => {
+		setWorkspaceName(name);
+		setNameError("");
+		setRequestError("");
+	};
 
 	const { execute: submit, isLoading } = createAsyncAction(async () => {
 		const auth = authState();
@@ -52,7 +59,16 @@ export function useCreateWorkspace(options: UseCreateWorkspaceOptions = {}) {
 		});
 
 		if (!response.ok) {
-			setNameError("Failed to create workspace. Please try a different name.");
+			const { error } = response.data;
+			if (
+				error === "workspaceNameAlreadyExists" ||
+				error === "resourceAlreadyExists" ||
+				error === "wrongParameters"
+			) {
+				setNameError("Failed to create workspace. Please try a different name.");
+			} else {
+				setRequestError("Failed to create workspace. Please try again.");
+			}
 			return;
 		}
 
@@ -65,5 +81,5 @@ export function useCreateWorkspace(options: UseCreateWorkspaceOptions = {}) {
 		}
 	});
 
-	return { workspaceName, setWorkspaceName, nameError, setNameError, isLoading, submit };
+	return { workspaceName, onNameInput, nameError, requestError, isLoading, submit };
 }

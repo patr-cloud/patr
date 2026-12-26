@@ -121,23 +121,32 @@ const ListContainerRepositories = () => {
 							<Show
 								when={(repositoriesQuery.data?.repositories?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Container Repositories Yet"
-										description={
-											isAllowedCreate() ? "Create one to store your container images." : undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/container-registry/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Repository
-												</Link>
-											) : undefined
-										}
-									/>
+									repositoriesQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading repositories: ${repositoriesQuery.error?.message}`}
+											onRetry={() => void repositoriesQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Container Repositories Yet"
+											description={
+												isAllowedCreate()
+													? "Create one to store your container images."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/container-registry/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Repository
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<div

@@ -82,19 +82,26 @@ const ListApiTokens = () => {
 							<Show
 								when={(apiTokensQuery.data?.tokens?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No API Tokens Created"
-										description="Create a token to access the Patr API programmatically."
-										action={
-											<Link
-												href="/profile/api-tokens/new"
-												buttonVariant={ButtonVariant.Outlined}
-												external={false}
-											>
-												Create API Token
-											</Link>
-										}
-									/>
+									apiTokensQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading API tokens: ${apiTokensQuery.error?.message}`}
+											onRetry={() => void apiTokensQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No API Tokens Created"
+											description="Create a token to access the Patr API programmatically."
+											action={
+												<Link
+													href="/profile/api-tokens/new"
+													buttonVariant={ButtonVariant.Outlined}
+													external={false}
+												>
+													Create API Token
+												</Link>
+											}
+										/>
+									)
 								}
 							>
 								<Table

@@ -2,7 +2,10 @@ import { createSignal, JSX } from "solid-js";
 import { useToast } from "~/components/toast";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 
-/** How long a button shows its tick after the action has worked. */
+/**
+ * How long a button shows its tick once the action has worked. The action itself
+ * has finished by then: its result is returned right away, and nothing waits.
+ */
 const DONE_MS = 900;
 
 function createAsyncAction<TArgs extends unknown[], TReturn>(fn: (...args: TArgs) => Promise<TReturn>) {

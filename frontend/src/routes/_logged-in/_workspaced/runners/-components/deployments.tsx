@@ -37,7 +37,7 @@ const DeploymentCard = (props: { item: WithId<Deployment> }) => {
 					<DeploymentImageName item={props.item} />
 				</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0">
+				<dd class="min-w-0" data-no-open>
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -80,7 +80,16 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 			<Show when={!deploymentsQuery.isPending} fallback={<LoadingState label="Loading deployments..." />}>
 				<Show
 					when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
-					fallback={<EmptyState title="No deployments on this runner" />}
+					fallback={
+						deploymentsQuery.isLoadingError ? (
+							<ErrorState
+								message={`Error loading deployments: ${deploymentsQuery.error?.message}`}
+								onRetry={() => void deploymentsQuery.refetch()}
+							/>
+						) : (
+							<EmptyState title="No deployments on this runner" />
+						)
+					}
 				>
 					<div class="md:hidden flex flex-col gap-2" data-stale={deploymentsQuery.isPlaceholderData}>
 						<For each={deploymentsQuery.data?.deployments || []}>

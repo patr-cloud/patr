@@ -51,7 +51,8 @@ const SecretDetailPage = () => {
 	// The value can't be read back, so its field stays hidden until the user
 	// asks to replace it.
 	const [editingValue, setEditingValue] = createSignal(false);
-	const [error, setError] = createSignal("");
+	const [nameError, setNameError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 
 	// Seed the editable name once the secret info loads. Only once: the query
 	// refetches whenever the window regains focus, and reseeding then would wipe
@@ -67,7 +68,7 @@ const SecretDetailPage = () => {
 		const secretName = (name() ?? "").trim();
 
 		if (!secretName) {
-			setError("Name is required.");
+			setNameError("Name is required.");
 			return;
 		}
 
@@ -85,7 +86,7 @@ const SecretDetailPage = () => {
 		);
 
 		if (!response.ok) {
-			setError("Failed to update secret. Please try again.");
+			setRequestError("Failed to update secret. Please try again.");
 			return;
 		}
 
@@ -194,9 +195,11 @@ const SecretDetailPage = () => {
 																disabled={!isEditAllowed()}
 																onInput={(e) => {
 																	setName(e.currentTarget.value);
-																	setError("");
+																	setNameError("");
+																	setRequestError("");
 																}}
 															/>
+															<FieldError message={nameError()} for="secret-name" />
 														</div>
 													</div>
 
@@ -255,7 +258,7 @@ const SecretDetailPage = () => {
 																		value={value()}
 																		onInput={(e) => {
 																			setValue(e.currentTarget.value);
-																			setError("");
+																			setRequestError("");
 																		}}
 																	/>
 																	<div class="flex items-center gap-4 mt-1">
@@ -278,7 +281,7 @@ const SecretDetailPage = () => {
 																	</div>
 																</div>
 															</Show>
-															<FieldError message={error()} for="secret-name" />
+															<FieldError message={requestError()} />
 														</div>
 													</div>
 												</div>

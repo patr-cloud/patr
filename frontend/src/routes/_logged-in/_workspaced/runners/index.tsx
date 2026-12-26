@@ -52,7 +52,7 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 				<dt>Last Seen</dt>
 				<dd class="text-white truncate">{lastSeenText()}</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0">
+				<dd class="min-w-0" data-no-open>
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -128,25 +128,32 @@ const ListRunnersPage = () => {
 							<Show
 								when={(runnersQuery.data?.runners?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Runners Added"
-										description={
-											isAllowedCreate()
-												? "Connect your infrastructure to start deploying."
-												: undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/runners/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Add Runner
-												</Link>
-											) : undefined
-										}
-									/>
+									runnersQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading runners: ${runnersQuery.error?.message}`}
+											onRetry={() => void runnersQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Runners Added"
+											description={
+												isAllowedCreate()
+													? "Connect your infrastructure to start deploying."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/runners/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Runner
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<div class="md:hidden flex flex-col gap-2" data-stale={runnersQuery.isPlaceholderData}>

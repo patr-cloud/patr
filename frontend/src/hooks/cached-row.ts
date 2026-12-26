@@ -3,9 +3,15 @@ import { Accessor, createMemo } from "solid-js";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 
 /**
- * A resource's row in the list pages already loaded, so that its page can show
- * the name and status before its details arrive. Those are all it's for: what a
- * user can do to the resource has to wait for the details.
+ * A resource's row from its list, if that's been loaded already.
+ *
+ * Opening a resource fetches its details, but the list the user came from already
+ * had its name and status. Its page shows those in the heading right away, instead
+ * of a grey bar, and the name needs to be there for it to move over from the list.
+ * Every resource's page uses this (`$id.tsx`).
+ *
+ * Only use it for the name and status. What a user can do to the resource, such as
+ * deleting it, has to wait for the details.
  *
  * @param listKey  what the keys of the list's pages start with, in the given
  *                 workspace. Rows of any other workspace are never looked at

@@ -18,7 +18,7 @@ const CreateWorkspace = () => {
 	const toast = useToast();
 	const navigate = useNavigate();
 
-	const { workspaceName, setWorkspaceName, nameError, setNameError, isLoading, submit } = useCreateWorkspace({
+	const { workspaceName, onNameInput, nameError, requestError, isLoading, submit } = useCreateWorkspace({
 		onCreated: (_id, name) => {
 			toast(`Switched to ${name}`, "success");
 			navigate({ to: "/workspace" });
@@ -59,14 +59,12 @@ const CreateWorkspace = () => {
 									id="workspace-name"
 									name="workspace-name"
 									value={workspaceName()}
-									onInput={(e) => {
-										setWorkspaceName(e.currentTarget.value);
-										setNameError("");
-									}}
+									onInput={(e) => onNameInput(e.currentTarget.value)}
 									placeholder="Enter Workspace Name"
 									type="text"
 								/>
 								<FieldError message={nameError()} for="workspace-name" />
+								<FieldError message={requestError()} />
 							</div>
 						</div>
 

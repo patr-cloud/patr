@@ -14,7 +14,8 @@ interface ClickableProps {
 
 /**
  * Opens the link on a click, Enter or Space. One meant for a button or link
- * inside, such as a copy button, is left to that.
+ * inside, such as a copy button, is left to that, and one in an element marked
+ * `data-no-open` does nothing. That's for text people select, such as an ID.
  */
 const useOpenOnActivate = (link: () => LinkOptions) => {
 	const navigate = useNavigate();
@@ -25,7 +26,7 @@ const useOpenOnActivate = (link: () => LinkOptions) => {
 
 	const open = (e: Event & { currentTarget: Element }) => {
 		// The row or card has a `tabindex` itself, so the search ends there at the latest.
-		if ((e.target as Element).closest("a, button, input, [tabindex]") !== e.currentTarget) return;
+		if ((e.target as Element).closest("a, button, input, [tabindex], [data-no-open]") !== e.currentTarget) return;
 		e.preventDefault();
 		void navigate(link());
 	};

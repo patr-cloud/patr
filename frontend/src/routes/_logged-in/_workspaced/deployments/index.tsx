@@ -56,7 +56,7 @@ const DeploymentCard = (props: { item: WithId<Deployment>; runnerName: string })
 					<RunnerLink runnerId={props.item.runner} runnerName={props.runnerName} />
 				</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0">
+				<dd class="min-w-0" data-no-open>
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -165,25 +165,32 @@ const ListDeploymentsPage = () => {
 							<Show
 								when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Deployments Added"
-										description={
-											isAllowedCreate()
-												? "Deploy a containerized application to get started."
-												: undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/deployments/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Deployment
-												</Link>
-											) : undefined
-										}
-									/>
+									deploymentsQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading deployments: ${deploymentsQuery.error?.message}`}
+											onRetry={() => void deploymentsQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Deployments Added"
+											description={
+												isAllowedCreate()
+													? "Deploy a containerized application to get started."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/deployments/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Deployment
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<div

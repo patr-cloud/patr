@@ -83,25 +83,32 @@ const ListSecretsPage = () => {
 							<Show
 								when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Secrets Added"
-										description={
-											isCreateAllowed()
-												? "Store sensitive values securely and reference them from your deployments."
-												: undefined
-										}
-										action={
-											isCreateAllowed() ? (
-												<Link
-													href="/secrets/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Add Secret
-												</Link>
-											) : undefined
-										}
-									/>
+									secretsQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading secrets: ${secretsQuery.error?.message}`}
+											onRetry={() => void secretsQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Secrets Added"
+											description={
+												isCreateAllowed()
+													? "Store sensitive values securely and reference them from your deployments."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/secrets/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Secret
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
 								<div class="md:hidden flex flex-col gap-2" data-stale={secretsQuery.isPlaceholderData}>

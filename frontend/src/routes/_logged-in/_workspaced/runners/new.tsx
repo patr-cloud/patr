@@ -37,6 +37,7 @@ const CreateRunnerPage = () => {
 
 	const [name, setName] = createSignal("");
 	const [nameError, setNameError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 	const [created, setCreated] = createSignal<{ workspaceId: string; id: string; name: string; token: string }>();
 	const [isLeaving, setIsLeaving] = createSignal(false);
 	const [tokenCopied, setTokenCopied] = createSignal(false);
@@ -68,11 +69,11 @@ const CreateRunnerPage = () => {
 		);
 
 		if (!response.ok) {
-			setNameError(
-				response.data.error === "resourceAlreadyExists"
-					? `A runner named "${runnerName}" already exists`
-					: "Failed to create the runner. Please try again."
-			);
+			if (response.data.error === "resourceAlreadyExists") {
+				setNameError(`A runner named "${runnerName}" already exists`);
+			} else {
+				setRequestError("Failed to create the runner. Please try again.");
+			}
 			return;
 		}
 
@@ -110,9 +111,11 @@ const CreateRunnerPage = () => {
 												onInput={(e) => {
 													setName(e.currentTarget.value);
 													setNameError("");
+													setRequestError("");
 												}}
 											/>
 											<FieldError message={nameError()} for="runner-name" />
+											<FieldError message={requestError()} />
 										</div>
 									</div>
 

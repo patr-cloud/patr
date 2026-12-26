@@ -403,6 +403,42 @@ test.describe('motion > between pages [UI]', () => {
 });
 
 test.describe('motion > lists [UI]', () => {
+	test("a list that can't load says so, instead of looking empty", async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		const domain = await addDomainAPI(api, user, user.workspaceId);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await page.goto('/runners', { waitUntil: 'domcontentloaded' });
+			const list = await holdRequests(page, 'GET', /\/domain$/);
+			list.fail();
+			await sidebarLink(page, 'Domains').click();
+
+			// It's retried a few times first.
+			await expect(page.getByText(/^Error loading domains/)).toBeVisible({ timeout: 15_000 });
+			await expect(page.getByText('No Domains Added')).toHaveCount(0);
+
+			list.release();
+			await page.getByRole('button', { name: 'Retry', exact: true }).click();
+			await expect(domainRow(page, domain.domain)).toBeVisible();
+		});
+	});
+
+	test('on a phone, tapping the ID on a card leaves the list open', async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		const deployment = await createDeployment(api, user);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await page.setViewportSize({ width: 390, height: 844 });
+			await page.goto('/deployments', { waitUntil: 'domcontentloaded' });
+			const card = page.getByRole('button', { name: `Open deployment ${deployment.name}` });
+
+			await card.getByText(deployment.id).click();
+			await page.waitForTimeout(500);
+			await expectUrl(page, /\/deployments$/);
+
+			await card.getByText(deployment.name, { exact: true }).click();
+			await expectUrl(page, new RegExp(`/deployments/${deployment.id}`));
+		});
+	});
+
 	test('changing page keeps the old rows until the new ones arrive', async ({ browser, api }) => {
 		await using user = await createUserWithWorkspace(api);
 		for (let i = 0; i < 3; i++) await addDomainAPI(api, user, user.workspaceId);
@@ -471,6 +507,31 @@ test.describe('motion > lists [UI]', () => {
 
 			await row.press('Enter');
 			await expectUrl(page, new RegExp(`/deployments/${deployment.id}`));
+		});
+	});
+});
+
+test.describe('motion > forms [UI]', () => {
+	test('a failed save shows an error without marking the name as wrong', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await page.goto('/domains/new', { waitUntil: 'domcontentloaded' });
+			const domain = page.locator('#domain-name');
+			const save = page.locator('form').getByRole('button', { name: /^Add/ });
+
+			await save.click();
+			await expect(page.getByText('Domain is required.')).toBeVisible();
+			await expect(domain).toHaveAttribute('aria-invalid', 'true');
+
+			const request = await holdRequests(page, 'POST', /\/domain$/);
+			request.fail();
+			await domain.fill('example.com');
+			await save.click();
+			await expect(page.getByText('Failed to add domain. Please try again.')).toBeVisible();
+			await expect(domain).not.toHaveAttribute('aria-invalid');
 		});
 	});
 });

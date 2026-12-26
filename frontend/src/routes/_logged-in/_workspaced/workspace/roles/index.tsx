@@ -16,6 +16,7 @@ import {
 	Table,
 	useToast,
 	morphTarget,
+	ErrorState,
 } from "~/components";
 import { Color } from "~/utils/color";
 import { useNavigate } from "@tanstack/solid-router";
@@ -172,23 +173,30 @@ const ManageRoles = () => {
 						<Show
 							when={(rolesQuery.data?.roles || []).length > 0}
 							fallback={
-								<EmptyState
-									title="No Roles Created"
-									description={
-										canModifyRoles() ? "Create roles to manage team permissions." : undefined
-									}
-									action={
-										canModifyRoles() ? (
-											<Link
-												href="/workspace/roles/new"
-												buttonVariant={ButtonVariant.Outlined}
-												external={false}
-											>
-												Create Role
-											</Link>
-										) : undefined
-									}
-								/>
+								rolesQuery.isLoadingError ? (
+									<ErrorState
+										message={`Error loading roles: ${rolesQuery.error?.message}`}
+										onRetry={() => void rolesQuery.refetch()}
+									/>
+								) : (
+									<EmptyState
+										title="No Roles Created"
+										description={
+											canModifyRoles() ? "Create roles to manage team permissions." : undefined
+										}
+										action={
+											canModifyRoles() ? (
+												<Link
+													href="/workspace/roles/new"
+													buttonVariant={ButtonVariant.Outlined}
+													external={false}
+												>
+													Create Role
+												</Link>
+											) : undefined
+										}
+									/>
+								)
 							}
 						>
 							<Table

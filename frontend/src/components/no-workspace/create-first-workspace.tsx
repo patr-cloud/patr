@@ -13,7 +13,7 @@ interface CreateFirstWorkspaceProps {
 /** The create-workspace form of the no-workspace screen. */
 const CreateFirstWorkspace = (props: CreateFirstWorkspaceProps) => {
 	const toast = useToast();
-	const { workspaceName, setWorkspaceName, nameError, setNameError, isLoading, submit } = useCreateWorkspace();
+	const { workspaceName, onNameInput, nameError, requestError, isLoading, submit } = useCreateWorkspace();
 
 	return (
 		<form
@@ -39,13 +39,11 @@ const CreateFirstWorkspace = (props: CreateFirstWorkspaceProps) => {
 						name="workspace-name"
 						id="workspace-name"
 						value={workspaceName}
-						onInput={(e: Event) => {
-							setWorkspaceName((e.currentTarget as HTMLInputElement).value);
-							setNameError("");
-						}}
+						onInput={(e: Event) => onNameInput((e.currentTarget as HTMLInputElement).value)}
 						styleVariant="medium"
 					/>
 					<FieldError message={nameError()} for="workspace-name" />
+					<FieldError message={requestError()} />
 				</div>
 
 				<div class="flex items-center justify-end">

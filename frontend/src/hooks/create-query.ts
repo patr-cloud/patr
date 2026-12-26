@@ -5,14 +5,20 @@ import {
 import { isServer } from "solid-js/web";
 
 /**
- * Reads `data` straight from the query's store once there is some.
+ * Works around a bug in Solid Query, where refetching makes the page lose the
+ * focus and scroll position and replay its animations:
+ * https://github.com/TanStack/query/issues/9955 and
+ * https://github.com/TanStack/query/issues/11024. Remove this once
+ * https://github.com/TanStack/query/pull/11230 or another fix is released.
  *
- * Solid Query reads it through a resource. When a component mounts with cached
- * data, that resource suspends for a moment, and again on every refetch after
- * that. Each time, `Suspense` takes the page out of the DOM and puts it back,
- * which drops the focus, resets scrolling and replays animations.
+ * Solid Query keeps its result in a store, but reads `data` through a resource.
+ * That's so a first load suspends. But when a component mounts with cached data,
+ * the resource also suspends, for a moment, on that mount and every refetch after
+ * it. Each time, `Suspense` takes the page out of the DOM and puts it back.
  *
- * Without data it still goes through the resource, so a first load suspends.
+ * So this reads `data` from that same store once there is some. Until then it still
+ * goes through the resource. Nothing else changes: fetching, caching and what's
+ * stored are all left to Solid Query.
  */
 const readFromStore = <TQuery extends object>(query: TQuery): TQuery => {
 	if (isServer) return query;

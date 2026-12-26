@@ -32,7 +32,8 @@ function extractHostname(input: string): string {
 
 const CreateDomainPage = () => {
 	const [domainInput, setDomainInput] = createSignal("");
-	const [error, setError] = createSignal("");
+	const [domainError, setDomainError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 	const [suggestedDomain, setSuggestedDomain] = createSignal("");
 	const navigate = useNavigate();
 	const toast = useToast();
@@ -40,7 +41,8 @@ const CreateDomainPage = () => {
 	const handleSuggestionClick = () => {
 		const suggested = suggestedDomain();
 		setDomainInput(suggested);
-		setError("");
+		setDomainError("");
+		setRequestError("");
 		setSuggestedDomain("");
 	};
 
@@ -48,13 +50,13 @@ const CreateDomainPage = () => {
 		const domain = domainInput().trim();
 
 		if (!domain) {
-			setError("Domain is required.");
+			setDomainError("Domain is required.");
 			return;
 		}
 
 		if (looksLikeUrl(domain)) {
 			const hostname = extractHostname(domain);
-			setError("Enter a base domain only, without protocols, paths, or query strings.");
+			setDomainError("Enter a base domain only, without protocols, paths, or query strings.");
 			setSuggestedDomain(hostname);
 			return;
 		}
@@ -72,7 +74,7 @@ const CreateDomainPage = () => {
 		);
 
 		if (!response.ok) {
-			setError("Failed to add domain. Please try again.");
+			setRequestError("Failed to add domain. Please try again.");
 			return;
 		}
 
@@ -110,11 +112,13 @@ const CreateDomainPage = () => {
 										value={domainInput()}
 										onInput={(e) => {
 											setDomainInput(e.currentTarget.value);
-											setError("");
+											setDomainError("");
+											setRequestError("");
 											setSuggestedDomain("");
 										}}
 									/>
-									<FieldError message={error()} for="domain-name" />
+									<FieldError message={domainError()} for="domain-name" />
+									<FieldError message={requestError()} />
 									<Collapse when={!!suggestedDomain()}>
 										<p class="text-grey text-sm pt-1">
 											Did you mean&nbsp;
