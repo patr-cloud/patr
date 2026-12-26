@@ -21,7 +21,8 @@ pub trait Context: Sized {
 	/// The flags the context adds to a command
 	type Flags: clap::Args + Clone + Debug;
 
-	/// Builds the context from its flags. This never writes anything.
+	/// Builds the context from its flags. The only thing this ever writes is a
+	/// saved login that it renewed.
 	fn build(
 		flags: Self::Flags,
 		local: LocalContext,

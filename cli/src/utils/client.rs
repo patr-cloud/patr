@@ -132,6 +132,24 @@ where
 	}
 }
 
+/// POST a form to one of the OAuth endpoints, which [`make_request`] can't
+/// call: they take a form and answer outside the API's envelope.
+pub async fn make_form_request(
+	path: &str,
+	form: &[(&str, &str)],
+) -> Result<reqwest::Response, reqwest::Error> {
+	REQUEST_CLIENT
+		.get_or_init(initialize_client)
+		.post(format!("{}{path}", super::constants::API_BASE_URL))
+		.header(
+			reqwest::header::USER_AGENT,
+			super::constants::USER_AGENT.as_str(),
+		)
+		.form(form)
+		.send()
+		.await
+}
+
 /// Open a stream endpoint of the API, and hand back the messages the server
 /// sends on it. The stream ends when the server closes it, and with an error
 /// when the connection is lost.

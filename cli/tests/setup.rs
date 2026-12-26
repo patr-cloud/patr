@@ -144,6 +144,7 @@ pub fn state(workspace_id: Uuid) -> AppState {
 		auth: AuthState::LoggedIn {
 			token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
 			current_workspace: Some(workspace_id),
+			session: None,
 		},
 	}
 }
