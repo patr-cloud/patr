@@ -1,4 +1,14 @@
-import { test, expect, newContext, seedGithubSetupToken, sql, expectUrl } from '@/prelude';
+import {
+	test,
+	expect,
+	newContext,
+	createUserWithWorkspace,
+	inviteToWorkspace,
+	listRolesAPI,
+	seedGithubSetupToken,
+	sql,
+	expectUrl,
+} from '@/prelude';
 import { expectFirstWorkspaceScreen } from '@/helpers/ui/workspace';
 
 // /login/github and /sign-up/github are the two halves of the GitHub OAuth
@@ -110,6 +120,32 @@ test.describe('social login > /sign-up/github [UI]', () => {
 			expect(rows).toHaveLength(1);
 			expect(rows[0].first_name).toBe('Ada');
 			expect(rows[0].last_name).toBe('Lovelace');
+		});
+	});
+
+	test('comes back to the invite the sign-up started from', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+		const email = `e2egithub${suffix}@example.com`;
+		const viewer = (await listRolesAPI(api, owner, owner.workspaceId)).find((r) =>
+			/Workspace: Viewer/i.test(r.name),
+		)!;
+		const { acceptPath } = await inviteToWorkspace(api, owner, owner.workspaceId, email, [
+			viewer.id,
+		]);
+		const setupToken = await seedGithubSetupToken(email);
+
+		await withContext(browser, async (page) => {
+			await page.goto(acceptPath, { waitUntil: 'domcontentloaded' });
+			await expect(page.getByRole('button', { name: /Create an account/i })).toBeVisible();
+			await page.goto(
+				`/sign-up/github?setupToken=${setupToken}&firstName=Ada&lastName=Lovelace`,
+				{ waitUntil: 'domcontentloaded' },
+			);
+			await page.getByRole('button', { name: /Create Account/i }).click();
+			await expect(
+				page.getByRole('button', { name: `Join ${owner.workspaceName}` }),
+			).toBeVisible({ timeout: 15_000 });
 		});
 	});
 });

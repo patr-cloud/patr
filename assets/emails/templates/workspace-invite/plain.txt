@@ -1,15 +1,12 @@
 Hi,
 
-{{ invited_by }} has invited you to join the {{ workspace_name }} workspace on Patr.
+{{ invited_by|user_text }} has invited you to join {{ workspace_name|user_text }} on Patr.
 
-Accept the invite by visiting:
-{{ accept_url }}
+This invite only works for {{ email }}, and expires in {{ expiry|human_duration }}.
 
-If you don't have a Patr account yet, you'll be able to create one first.
+Accept Invite: {{ accept_url }}
 
-This invite will expire in {{ expiry }}.
-
-If you weren't expecting this invite, you can safely ignore this email.
+If you weren't expecting this, you can ignore this email.
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

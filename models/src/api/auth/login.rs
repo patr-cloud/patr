@@ -14,7 +14,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user. This is their unique identifier.
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The password of the user policy:
 		/// Minimum length (often at least 8 characters).

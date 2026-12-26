@@ -9,6 +9,9 @@ import {
 	getOwnUserId,
 	getPermissionId,
 	createRoleAPI,
+	inviteToWorkspace,
+	expectUrl,
+	DASHBOARD_URL,
 } from '@/prelude';
 import { DEBUG_OTP } from '@/helpers/config';
 import { sql } from '@/helpers/db';
@@ -27,7 +30,8 @@ import {
 } from '@/helpers/ui/member';
 import { openSignupPage, fillSignupForm, submitSignup } from '@/helpers/ui/signup';
 import { fillOtp, submitConfirm } from '@/helpers/ui/confirm';
-import { fillLoginForm, submitLogin, waitForLoggedIn } from '@/helpers/ui/login';
+import { fillLoginForm, submitLogin } from '@/helpers/ui/login';
+import { getLastWorkspaceIdCookie } from '@/helpers/ui/workspace';
 
 type InviteRow = { id: string; email: string; workspace_id: string };
 
@@ -60,9 +64,29 @@ async function withUI(
 	}
 }
 
+// Opens an invite link as someone who is already logged in.
+async function withInvitee(
+	browser: import('@playwright/test').Browser,
+	invitee: Awaited<ReturnType<typeof createUserAccount>>,
+	acceptPath: string,
+	fn: (
+		page: import('@playwright/test').Page,
+		context: import('@playwright/test').BrowserContext,
+	) => Promise<void>,
+) {
+	const context = await newContext(browser, invitee.clientIp);
+	await loginAs(context, invitee);
+	const page = await context.newPage();
+	try {
+		await page.goto(acceptPath, { waitUntil: 'domcontentloaded' });
+		await fn(page, context);
+	} finally {
+		await context.close();
+	}
+}
+
 // Sends an invite through the UI and returns the created invite's id plus the
-// path of its accept link. The token is stored hashed, so the link the API hands
-// back on invite is the only place it can ever be read.
+// path of its accept link.
 async function inviteViaUI(
 	page: import('@playwright/test').Page,
 	email: string,
@@ -203,6 +227,63 @@ test.describe('member > invite [UI]', () => {
 		}
 	});
 
+	// An invite nobody touched in this tab. The address has characters that mean
+	// something else in a URL.
+	test('copies the link of an invite after a fresh page load', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		const roles = await listRolesAPI(api, owner, owner.workspaceId);
+		const viewerRole = roles.find((r) => /Workspace: Viewer/i.test(r.name))!;
+		const email = `e2e+tag${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const invite = await inviteToWorkspace(api, owner, owner.workspaceId, email, [
+			viewerRole.id,
+		]);
+
+		const context = await newContext(browser, owner.clientIp);
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await loginAs(context, owner, { workspaceId: owner.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openMembersPage(page);
+			await copyInviteLink(page, email);
+			const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+			expect(copied.origin).toBe(new URL(DASHBOARD_URL).origin);
+			expect(copied.pathname).toBe('/accept-invite');
+			expect(copied.searchParams.get('inviteId')).toBe(invite.id);
+			expect(copied.searchParams.get('email')).toBe(email);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('an expired invite says so, and has no link to copy', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using invitee = await createUserAccount(api);
+		const roles = await listRolesAPI(api, owner, owner.workspaceId);
+		const viewerRole = roles.find((r) => /Workspace: Viewer/i.test(r.name))!;
+		const invite = await inviteToWorkspace(api, owner, owner.workspaceId, invitee.email, [
+			viewerRole.id,
+		]);
+		await sql(
+			`UPDATE workspace_user_invite SET expiry = NOW() - INTERVAL '1 minute' WHERE id = $1`,
+			[invite.id],
+		);
+
+		await withUI(browser, owner, async (page) => {
+			await expect(inviteRow(page, invitee.email).getByText('Invite expired')).toBeVisible();
+			await inviteRow(page, invitee.email).click();
+			await expect(page.getByRole('button', { name: /^Resend$/ })).toBeVisible();
+			await expect(page.getByRole('button', { name: /Copy link/i })).toHaveCount(0);
+		});
+
+		await withInvitee(browser, invitee, invite.acceptPath, async (page) => {
+			await expect(page.getByRole('heading', { name: /Invite expired/i })).toBeVisible({
+				timeout: 15_000,
+			});
+			await page.getByRole('button', { name: /Go to dashboard/i }).click();
+			await expectUrl(page, /\/$/);
+		});
+	});
+
 	test('resends an invite, keeping a single pending row', async ({ browser, api }) => {
 		await using owner = await createUserWithWorkspace(api);
 		await using invitee = await createUserAccount(api);
@@ -269,11 +350,12 @@ test.describe('member > invite [UI]', () => {
 		const page = await context.newPage();
 		try {
 			await page.goto(invite!.acceptPath, { waitUntil: 'domcontentloaded' });
-			// Preview succeeds (the token is valid) — the ownership check bites on join.
-			await page.getByRole('button', { name: /^Join /i }).click();
 			await expect(page.getByRole('heading', { name: /Wrong account/i })).toBeVisible({
 				timeout: 15_000,
 			});
+			await expect(page.getByText(`You're signed in as ${bystander.email}`)).toBeVisible();
+			// Whose invite it is, and to where, is none of their business.
+			await expect(page.getByText(owner.workspaceName)).toHaveCount(0);
 
 			// Still pending, and the bystander did not join.
 			expect(await inviteRowsFor(invitee.email)).toHaveLength(1);
@@ -283,6 +365,127 @@ test.describe('member > invite [UI]', () => {
 				[owner.workspaceId, bystanderId],
 			);
 			expect(membership).toHaveLength(0);
+		} finally {
+			await context.close();
+		}
+	});
+});
+
+test.describe('member > invite > accept page [UI]', () => {
+	async function invited(
+		api: import('@/prelude').ApiClient,
+		owner: Awaited<ReturnType<typeof createUserWithWorkspace>>,
+		email: string,
+	) {
+		const roles = await listRolesAPI(api, owner, owner.workspaceId);
+		const viewerRole = roles.find((r) => /Workspace: Viewer/i.test(r.name))!;
+		return inviteToWorkspace(api, owner, owner.workspaceId, email, [viewerRole.id]);
+	}
+
+	test('selects the joined workspace for someone who already has one', async ({
+		browser,
+		api,
+	}) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using invitee = await createUserWithWorkspace(api);
+		const invite = await invited(api, owner, invitee.email);
+
+		const context = await newContext(browser, invitee.clientIp);
+		await loginAs(context, invitee, { workspaceId: invitee.workspaceId });
+		const page = await context.newPage();
+		try {
+			// Has the list of workspaces loaded before the invite is opened.
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			await expect(page.getByText(invitee.workspaceName).first()).toBeVisible();
+			await page.goto(invite.acceptPath, { waitUntil: 'domcontentloaded' });
+			await page.getByRole('button', { name: `Join ${owner.workspaceName}` }).click();
+
+			await expectUrl(page, /\/$/);
+			await expect(page.getByText(owner.workspaceName).first()).toBeVisible({
+				timeout: 15_000,
+			});
+			await expect.poll(() => getLastWorkspaceIdCookie(context)).toBe(owner.workspaceId);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('"Log out & switch account" logs out, and the right account comes back to the invite', async ({
+		browser,
+		api,
+	}) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using invitee = await createUserAccount(api);
+		await using bystander = await createUserAccount(api);
+		const invite = await invited(api, owner, invitee.email);
+
+		await withInvitee(browser, bystander, invite.acceptPath, async (page, context) => {
+			await page.getByRole('button', { name: /Log out & switch account/i }).click();
+			await expectUrl(page, /\/login$/);
+			const cookie = (await context.cookies()).find((c) => c.name === 'authState');
+			expect(decodeURIComponent(cookie?.value ?? '')).not.toContain('accessToken');
+
+			// The link says who it's for, so that's filled in already.
+			await expect(page.locator('#email')).toHaveValue(invitee.email);
+			await fillLoginForm(page, { email: invitee.email, password: invitee.password });
+			await submitLogin(page);
+			await expect(
+				page.getByRole('button', { name: `Join ${owner.workspaceName}` }),
+			).toBeVisible({ timeout: 15_000 });
+			// Seeing the invite doesn't join it.
+			expect(await inviteRowsFor(invitee.email)).toHaveLength(1);
+
+			// Declining for now doesn't leave it behind for the next login.
+			await page.getByRole('button', { name: /Maybe later/i }).click();
+			await expectUrl(page, /\/$/);
+			expect(
+				await page.evaluate(() => sessionStorage.getItem('pendingWorkspaceInvite')),
+			).toBeNull();
+		});
+	});
+
+	// Links sent before invites were checked by email have a token and no email.
+	test('a link with a token still works', async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using invitee = await createUserAccount(api);
+		const invite = await invited(api, owner, invitee.email);
+
+		await withInvitee(
+			browser,
+			invitee,
+			`/accept-invite?inviteId=${invite.id}&token=0123456789abcdef`,
+			async (page) => {
+				await page.getByRole('button', { name: `Join ${owner.workspaceName}` }).click();
+				await expect
+					.poll(async () => inviteRowsFor(invitee.email), { timeout: 15_000 })
+					.toHaveLength(0);
+			},
+		);
+	});
+
+	test('a failed request can be tried again, instead of calling the invite invalid', async ({
+		browser,
+		api,
+	}) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using invitee = await createUserAccount(api);
+		const invite = await invited(api, owner, invitee.email);
+
+		const context = await newContext(browser, invitee.clientIp);
+		await loginAs(context, invitee);
+		const page = await context.newPage();
+		try {
+			const preview = '**/api/user/workspace-invite/preview';
+			await page.route(preview, (route) => route.abort());
+			await page.goto(invite.acceptPath, { waitUntil: 'domcontentloaded' });
+			await expect(
+				page.getByRole('heading', { name: /Couldn't load your invite/i }),
+			).toBeVisible({ timeout: 15_000 });
+			await page.unroute(preview);
+			await page.getByRole('button', { name: /Try again/i }).click();
+			await expect(
+				page.getByRole('button', { name: `Join ${owner.workspaceName}` }),
+			).toBeVisible();
 		} finally {
 			await context.close();
 		}
@@ -366,6 +569,8 @@ test.describe('member > invite > sign-up handoff [UI] @racy', () => {
 			expect(stashed).toContain(invite!.id);
 
 			await page.getByRole('button', { name: /Create an account/i }).click();
+			// The address comes from the link.
+			await expect(page.locator('#email')).toHaveValue(email);
 
 			await openSignupPage(page);
 			await fillSignupForm(page, {
@@ -379,13 +584,8 @@ test.describe('member > invite > sign-up handoff [UI] @racy', () => {
 			await fillOtp(page, DEBUG_OTP);
 			await submitConfirm(page);
 
-			// Confirming a sign-up does not log you in — it drops you on /login.
-			// Logging in is what resumes the invite: login.tsx reads the stash and
-			// redirects here, so this also covers that handoff.
-			await fillLoginForm(page, { email, password });
-			await submitLogin(page);
-			await waitForLoggedIn(page);
-
+			// Confirming the sign-up logs in, which resumes the invite. Joining is
+			// still up to them.
 			await expect(
 				page.getByRole('heading', { name: /You've been invited to join/i }),
 			).toBeVisible({ timeout: 20_000 });

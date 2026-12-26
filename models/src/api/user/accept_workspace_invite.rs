@@ -2,8 +2,7 @@ use crate::prelude::*;
 
 macros::declare_api_endpoint!(
 	/// Route for the currently authenticated user to accept a workspace invite.
-	/// The `invite_id` and `token` come from the invite email link. The caller
-	/// must own the email address the invite was sent to.
+	/// The caller must own the email address the invite was sent to.
 	AcceptWorkspaceInvite,
 	POST "/user/workspace-invite/accept",
 	request_headers = {
@@ -19,9 +18,6 @@ macros::declare_api_endpoint!(
 		/// The ID of the invite being accepted
 		#[preprocess(none)]
 		pub invite_id: Uuid,
-		/// The invite token from the email link
-		#[preprocess(trim)]
-		pub token: String,
 	},
 	response = {
 		/// The ID of the workspace the user just joined

@@ -2,8 +2,8 @@ use crate::{api::workspace::rbac::user::RoleBindingGrant, prelude::*};
 
 macros::declare_api_endpoint!(
 	/// Route to update the roles a pending invite will grant once accepted. This
-	/// does not change the invite token or resend the email — the existing link
-	/// stays valid and grants the updated roles.
+	/// does not extend the invite or resend the email — the existing link stays
+	/// valid and grants the updated roles.
 	UpdateWorkspaceInviteRoles,
 	PATCH "/workspace/{workspace_id}/rbac/user/invite/{invite_id}" {
 		/// The ID of the workspace the invite belongs to

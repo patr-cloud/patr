@@ -11,7 +11,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user requesting the password reset
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The Cloudflare Turnstile token to verify that the request is made by a human
 		#[preprocess(trim, length(min = 1))]

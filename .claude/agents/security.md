@@ -19,7 +19,8 @@ These are the surfaces to probe:
   - token scopes that can be widened;
   - revocation that lags behind the cached permission map, or misses a request already past the authenticator;
   - MFA that can be skipped;
-  - auth endpoints that can be brute-forced.
+  - auth endpoints that can be brute-forced;
+  - checks that parallel requests can all get past, such as a limit read before it's counted, or a grant accepted while it's being revoked.
   
   The access-control agent checks the model is complete; you check whether it can be bypassed.
 - **Secrets.** Secret values must never reach logs, API responses, audit logs, error messages, metrics labels, runner SQLite or frontend state. In the CLI that includes what it says about its own flags: an error that quotes what a flag was given, `--help` printing an env var's value, and the `Debug` of a command's args. Check how the OpenBao proxy authenticates its callers. Credentials Patr mints for third parties, such as tunnel secrets, must be random per resource, never shared or hard-coded.

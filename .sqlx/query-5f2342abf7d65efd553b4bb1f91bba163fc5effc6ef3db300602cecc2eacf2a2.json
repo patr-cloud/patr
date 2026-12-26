@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE \"user\" SET password_reset_token = NULL, password_reset_token_expiry = NULL WHERE password_reset_token_expiry <= NOW();",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5f2342abf7d65efd553b4bb1f91bba163fc5effc6ef3db300602cecc2eacf2a2"
+}

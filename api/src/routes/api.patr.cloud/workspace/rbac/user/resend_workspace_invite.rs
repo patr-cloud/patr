@@ -1,6 +1,5 @@
 use std::ops::Add;
 
-use argon2::{Algorithm, PasswordHasher, Version, password_hash::generate_salt};
 use axum::http::StatusCode;
 use models::api::workspace::rbac::user::*;
 use time::OffsetDateTime;
@@ -8,9 +7,8 @@ use time::OffsetDateTime;
 use crate::prelude::*;
 
 /// The handler to resend a pending workspace invite. Requires the permission to
-/// modify roles. Regenerates the token (invalidating the old link), refreshes
-/// the expiry, resets the attempt counter, and sends the invite email again.
-/// The invited roles are left unchanged.
+/// modify roles. Refreshes the expiry, and sends the invite email again. The
+/// accept link and the invited roles are left unchanged.
 pub async fn resend_workspace_invite(
 	AuthenticatedAppRequest {
 		request:
@@ -36,17 +34,28 @@ pub async fn resend_workspace_invite(
 ) -> Result<AppResponse<ResendWorkspaceInviteRequest>, ErrorType> {
 	info!("Resending invite `{invite_id}` in workspace `{workspace_id}`");
 
+	let now = OffsetDateTime::now_utc();
+
+	let expiry = now.add(constants::WORKSPACE_INVITE_VALIDITY);
+
 	// The invite must exist and belong to this workspace.
 	let Some(invite) = query!(
 		r#"
-		SELECT
-			email
-		FROM
+		UPDATE
 			workspace_user_invite
+		SET
+			expiry = $1,
+			invited_by = $2,
+			created = $3
 		WHERE
-			id = $1 AND
-			workspace_id = $2;
+			id = $4 AND
+			workspace_id = $5
+		RETURNING
+			email;
 		"#,
+		expiry,
+		actor_data.id,
+		now,
 		invite_id,
 		workspace_id,
 	)
@@ -55,52 +64,6 @@ pub async fn resend_workspace_invite(
 	else {
 		return Err(ErrorType::InviteNotFound);
 	};
-
-	let now = OffsetDateTime::now_utc();
-
-	// Two v4 UUIDs = 256 bits, non-hyphenated hex. Only its hash is stored, so
-	// the `accept_url` below is the one and only time it can be read back.
-	let token = format!("{}{}", Uuid::new_v4(), Uuid::new_v4());
-
-	let token_hash = argon2::Argon2::new_with_secret(
-		state.config.password_pepper.as_ref(),
-		Algorithm::Argon2id,
-		Version::V0x13,
-		constants::HASHING_PARAMS,
-	)
-	.inspect_err(|err| {
-		error!("Error creating Argon2: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.hash_password_with_salt(token.as_bytes(), &generate_salt())
-	.inspect_err(|err| {
-		error!("Error hashing invite token: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.to_string();
-
-	let token_expiry = now.add(constants::WORKSPACE_INVITE_VALIDITY);
-
-	query!(
-		r#"
-		UPDATE
-			workspace_user_invite
-		SET
-			token_hash = $1,
-			token_expiry = $2,
-			invited_by = $3,
-			created = $4
-		WHERE
-			id = $5;
-		"#,
-		token_hash,
-		token_expiry,
-		actor_data.id,
-		now,
-		invite_id,
-	)
-	.execute(&mut **database)
-	.await?;
 
 	let workspace_name = query!(
 		r#"
@@ -119,26 +82,32 @@ pub async fn resend_workspace_invite(
 
 	info!("Invite `{invite_id}` refreshed. Resending invite email");
 
-	// The refreshed link, also returned once so the caller can offer a "copy
-	// link" affordance. Cloud serves the dashboard on the `app.` subdomain;
-	// self-hosted path-routes it off the base domain itself.
+	// Cloud serves the dashboard on `app.`; self-hosted off the base domain.
 	let base_domain = &state.config.server.base_domain;
 	let dashboard_url = if cfg!(feature = "cloud") {
 		format!("https://app.{base_domain}")
 	} else {
 		format!("https://{base_domain}")
 	};
-	let accept_url = format!("{dashboard_url}/accept-invite?inviteId={invite_id}&token={token}");
+	let accept_url = reqwest::Url::parse_with_params(
+		&format!("{dashboard_url}/accept-invite"),
+		[
+			("inviteId", invite_id.to_string().as_str()),
+			("email", &invite.email),
+		],
+	)?
+	.to_string();
 
 	state
 		.worker
 		.send_email(
-			invite.email,
+			invite.email.clone(),
 			WorkspaceInviteEmail {
 				workspace_name,
 				invited_by: actor_data.actor.display_name(),
+				email: invite.email,
 				accept_url: accept_url.clone(),
-				expiry: constants::WORKSPACE_INVITE_VALIDITY.to_string(),
+				expiry: constants::WORKSPACE_INVITE_VALIDITY,
 			},
 		)
 		.await

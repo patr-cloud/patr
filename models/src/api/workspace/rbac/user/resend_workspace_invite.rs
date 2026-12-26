@@ -1,9 +1,9 @@
 use crate::prelude::*;
 
 macros::declare_api_endpoint!(
-	/// Route to resend a pending workspace invite. This regenerates the invite
-	/// token (invalidating the old link), refreshes the expiry, and sends the
-	/// invite email again. The invited roles are left unchanged.
+	/// Route to resend a pending workspace invite. This refreshes the expiry and
+	/// sends the invite email again. The accept link and the invited roles are
+	/// left unchanged.
 	ResendWorkspaceInvite,
 	POST "/workspace/{workspace_id}/rbac/user/invite/{invite_id}/resend" {
 		/// The ID of the workspace the invite belongs to
@@ -25,8 +25,8 @@ macros::declare_api_endpoint!(
 		}
 	},
 	response = {
-		/// The refreshed accept link for this invite, containing the new
-		/// plaintext token, so the caller can offer a "copy link" affordance.
+		/// The accept link for this invite, so the caller can offer a "copy link"
+		/// affordance. It is the same link as before.
 		pub accept_url: String,
 	},
 	client_type = [WebLogin],

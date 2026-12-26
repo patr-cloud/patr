@@ -676,6 +676,9 @@ async fn remove_user_from_workspace_works() {
 					authorization: admin.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
+				.query(RemoveUserFromWorkspaceQuery {
+					cancel_invites: false,
+				})
 				.build(),
 		)
 		.await
@@ -1349,6 +1352,9 @@ async fn remove_user_from_workspace_not_member() {
 				.headers(RemoveUserFromWorkspaceRequestHeaders {
 					authorization: admin.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
+				})
+				.query(RemoveUserFromWorkspaceQuery {
+					cancel_invites: false,
 				})
 				.build(),
 		)

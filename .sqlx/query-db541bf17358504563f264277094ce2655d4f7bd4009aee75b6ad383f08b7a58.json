@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT workspace_user_invite.workspace_id, workspace_user_invite.email, workspace_user_invite.expiry, workspace_user_invite.invited_by, workspace.name::TEXT AS \"workspace_name!\" FROM workspace_user_invite INNER JOIN workspace ON workspace.id = workspace_user_invite.workspace_id WHERE workspace_user_invite.id = $1 AND workspace.deleted IS NULL FOR UPDATE OF workspace_user_invite;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workspace_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workspace_user_invite",
+            "name": "workspace_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "workspace_user_invite",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "expiry",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace_user_invite",
+            "name": "expiry"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "invited_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workspace_user_invite",
+            "name": "invited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "workspace_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "db541bf17358504563f264277094ce2655d4f7bd4009aee75b6ad383f08b7a58"
+}

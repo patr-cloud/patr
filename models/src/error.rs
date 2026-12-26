@@ -122,14 +122,16 @@ pub enum ErrorType {
 	/// for example, when a self-hosted deployment is asked to perform an action
 	/// that requires cloud-only infrastructure.
 	FeatureNotSupported,
-	/// The workspace invite does not exist. Also returned when the invite token
-	/// is wrong, to avoid leaking whether an invite exists.
+	/// The workspace invite does not exist.
 	InviteNotFound,
 	/// The workspace invite has expired and can no longer be accepted.
 	InviteExpired,
 	/// The logged-in user does not own the email address the invite was sent
-	/// to, so they are not allowed to accept it.
+	/// to, so they are not allowed to preview or accept it.
 	InviteEmailMismatch,
+	/// An account can only be created for an email address that has a pending
+	/// workspace invite, and this one has none.
+	InviteRequired,
 	/// The email being invited already belongs to a member of the workspace.
 	UserAlreadyMember,
 	/// A pending invite already exists for that email in the workspace. Edit or
@@ -190,6 +192,7 @@ impl ErrorType {
 			Self::InviteNotFound => StatusCode::BAD_REQUEST,
 			Self::InviteExpired => StatusCode::BAD_REQUEST,
 			Self::InviteEmailMismatch => StatusCode::FORBIDDEN,
+			Self::InviteRequired => StatusCode::FORBIDDEN,
 			Self::UserAlreadyMember => StatusCode::CONFLICT,
 			Self::InviteAlreadyExists => StatusCode::CONFLICT,
 			Self::CannotLeaveWorkspaceAsOwner => StatusCode::FORBIDDEN,
@@ -285,6 +288,13 @@ impl ErrorType {
 			Self::InviteExpired => "The invite has expired. Please ask for a new invite",
 			Self::InviteEmailMismatch => {
 				"This invite was sent to a different email address than the one you're signed in with"
+			}
+			Self::InviteRequired => {
+				concat!(
+					"You need an invite to create an account. ",
+					"Use the email address your invite was sent to, ",
+					"or ask a workspace admin to invite you",
+				)
 			}
 			Self::UserAlreadyMember => "That user is already a member of the workspace",
 			Self::InviteAlreadyExists => {

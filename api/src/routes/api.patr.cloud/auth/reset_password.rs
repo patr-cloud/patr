@@ -8,7 +8,6 @@ use argon2::{
 };
 use axum::http::StatusCode;
 use models::api::auth::*;
-use time::OffsetDateTime;
 
 use crate::{models::permissions, prelude::*};
 
@@ -66,10 +65,7 @@ pub async fn reset_password(
 	let user_data = query!(
 		r#"
 		SELECT
-			"user".id,
-			"user".password_reset_token,
-			"user".password_reset_token_expiry,
-			"user".password_reset_attempts
+			"user".id
 		FROM
 			"user"
 		WHERE
@@ -81,46 +77,30 @@ pub async fn reset_password(
 	.await?
 	.ok_or(ErrorType::UserNotFound)?;
 
-	let now = OffsetDateTime::now_utc();
-
-	if user_data
-		.password_reset_token_expiry
-		.unwrap_or(OffsetDateTime::UNIX_EPOCH) <
-		now
-	{
-		debug!("Password reset token has expired");
-		return Err(ErrorType::InvalidPasswordResetToken);
-	}
-
-	if user_data.password_reset_attempts.unwrap_or(0) >= constants::MAX_PASSWORD_RESET_ATTEMPTS {
-		debug!("Password reset attempts exceeded");
-		return Err(ErrorType::InvalidPasswordResetToken);
-	}
-
-	// Two things keep the ceiling above reachable, and it needs both:
-	//
-	// - Counted on the pool, not the request transaction. Every path below that rejects the attempt
-	//   returns an `Err`, which rolls the transaction back; an increment written there would be
-	//   discarded along with it.
-	// - COALESCE, because the column is nullable and rests at NULL — nothing initialises it on
-	//   sign-up, and a successful reset nulls it again. `NULL
-	//   + 1` is `NULL`, so a bare increment would never leave NULL.
-	query!(
+	// Counted and checked in one statement, so that parallel guesses can't all
+	// pass on the same count. On the pool, because a wrong token rolls the
+	// request transaction back, which would undo the count. The attempts are
+	// NULL until the first one.
+	let Some(password_reset_token) = query!(
 		r#"
 		UPDATE
 			"user"
 		SET
 			password_reset_attempts = COALESCE(password_reset_attempts, 0) + 1
 		WHERE
-			id = $1;
+			id = $1 AND
+			password_reset_token_expiry > NOW() AND
+			COALESCE(password_reset_attempts, 0) < $2
+		RETURNING
+			password_reset_token;
 		"#,
-		user_data.id
+		user_data.id,
+		constants::MAX_PASSWORD_RESET_ATTEMPTS,
 	)
-	.execute(&state.database)
-	.await?;
-
-	let Some(password_reset_token) = user_data.password_reset_token else {
-		debug!("Password reset token is missing");
+	.fetch_optional(&state.database)
+	.await?
+	.and_then(|row| row.password_reset_token) else {
+		debug!("No unexpired password reset token with attempts left");
 		return Err(ErrorType::InvalidPasswordResetToken);
 	};
 

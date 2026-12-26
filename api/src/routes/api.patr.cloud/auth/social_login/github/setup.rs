@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use crate::{
 	models::{access_token_data::AccessTokenData, permissions, social_login::GithubSetupPayload},
 	prelude::*,
+	routes::api_patr_cloud::auth::is_sign_up_allowed,
 };
 
 /// `POST /auth/social-login/{provider}/setup`
@@ -45,17 +46,29 @@ pub async fn social_login_setup(
 		return Err(ErrorType::SocialLoginFailed);
 	};
 
-	// Atomically fetch-and-consume the setup token. `GETDEL` ensures two
-	// concurrent requests with the same token cannot both observe it as valid.
 	let setup_key = redis::keys::social_login_setup(&provider, &setup_token);
 
 	let payload = serde_json::from_str::<GithubSetupPayload>(
 		&redis
-			.getdel::<Option<String>>(&setup_key)
+			.get::<Option<String>>(&setup_key)
 			.await
-			.inspect_err(|err| error!("Redis error consuming setup token: {err}"))?
+			.inspect_err(|err| error!("Redis error reading setup token: {err}"))?
 			.ok_or(ErrorType::SocialLoginFailed)?,
 	)?;
+
+	// Checked before the token is consumed, so that the user can try again with
+	// the same one once they have an invite.
+	if !is_sign_up_allowed(database, &state.config, &payload.email).await? {
+		return Err(ErrorType::InviteRequired);
+	}
+
+	// Atomically consume the setup token. `GETDEL` ensures two concurrent
+	// requests with the same token cannot both observe it as valid.
+	redis
+		.getdel::<Option<String>>(&setup_key)
+		.await
+		.inspect_err(|err| error!("Redis error consuming setup token: {err}"))?
+		.ok_or(ErrorType::SocialLoginFailed)?;
 
 	// Check email availability
 	let email_taken = query!(

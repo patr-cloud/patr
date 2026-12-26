@@ -13,6 +13,9 @@ mod change_password;
 mod get_user_details;
 /// The endpoint to get the details of the currently logged in user
 mod get_user_info;
+/// The endpoint to list the pending workspace invites of the currently logged
+/// in user
+mod list_user_workspace_invites;
 /// The endpoint to list all the workspaces that a user is a part of
 mod list_user_workspaces;
 /// All endpoints related to MFA
@@ -32,6 +35,7 @@ pub use self::{
 	change_password::*,
 	get_user_details::*,
 	get_user_info::*,
+	list_user_workspace_invites::*,
 	list_user_workspaces::*,
 	mfa::*,
 	preview_workspace_invite::*,

@@ -14,12 +14,12 @@ A feature's diff shows the permissions it declared, not the ones it forgot or th
 
 - `models/src/rbac/`: `Permission` and its sub-enums, `ResourceType`, workspace permissions. This is the RBAC source of truth.
 - The `authentication` and `audit_log` parts of every endpoint declared with `declare_api_endpoint!`.
-- Roles, bindings and members: `models/src/api/workspace/rbac/` and their handlers. Also the default roles every workspace gets: `default_roles()` in `api/src/routes/api.patr.cloud/workspace/create_workspace.rs` for new workspaces, and migrations for existing ones.
+- Roles, bindings, members and invites: `models/src/api/workspace/rbac/`, the invitee's endpoints in `models/src/api/user/`, and their handlers. Also the default roles every workspace gets: `default_roles()` in `api/src/routes/api.patr.cloud/workspace/create_workspace.rs` for new workspaces, and migrations for existing ones.
 - Authentication:
   - the request layers in `api/src/utils/layers/` (authenticator, authorizer, login ID manager, dashboard cookie);
   - token parsing in `api/src/models/permissions/`;
   - the cached permission map and its revocation in Redis;
-  - the account auth surfaces under `models/src/api/auth/` and `models/src/api/user/` (API tokens, MFA, web logins, social logins).
+  - the account auth surfaces under `models/src/api/auth/` and `models/src/api/user/` (who may sign up, API tokens, MFA, web logins, social logins).
 - Audit logs: `AuditLogType`, `api/src/utils/layers/audit_logger_layer.rs`, `api/src/db/workspace/audit_log.rs` and the audit log endpoints.
 - The identity registries: `actor` (`api/src/db/actor.rs`), `actor_client` and `workspace_actor`, and the ownership FKs between them.
 

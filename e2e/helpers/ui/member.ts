@@ -122,6 +122,11 @@ export async function clickRemoveMember(page: Page): Promise<void> {
 	await page.getByRole('button', { name: /^Remove member$/ }).click();
 }
 
+/** The option to also cancel the invites the selected member sent. */
+export function cancelInvitesCheckbox(page: Page) {
+	return page.getByRole('checkbox', { name: /Also cancel the \d+ invites? they sent/ });
+}
+
 export async function confirmRemoveMember(page: Page): Promise<void> {
 	// Inline confirm: the only button labeled "Remove" inside the confirm box.
 	await page.getByRole('button', { name: /^Remove$/ }).click();

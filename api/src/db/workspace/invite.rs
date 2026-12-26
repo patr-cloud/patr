@@ -12,10 +12,7 @@ pub async fn initialize_workspace_user_invite_tables(
 			id UUID NOT NULL,
 			workspace_id UUID NOT NULL,
 			email CITEXT NOT NULL,
-
-			token_hash TEXT NOT NULL,
-			token_expiry TIMESTAMPTZ NOT NULL,
-
+			expiry TIMESTAMPTZ NOT NULL,
 			invited_by UUID NOT NULL,
 			created TIMESTAMPTZ NOT NULL
 		);
@@ -76,9 +73,20 @@ pub async fn initialize_workspace_user_invite_indices(
 	query!(
 		r#"
 		CREATE INDEX
-			workspace_user_invite_idx_token_expiry
+			workspace_user_invite_idx_expiry
 		ON
-			workspace_user_invite(token_expiry);
+			workspace_user_invite(expiry);
+		"#
+	)
+	.execute(&mut *connection)
+	.await?;
+
+	query!(
+		r#"
+		CREATE INDEX
+			workspace_user_invite_idx_email_expiry
+		ON
+			workspace_user_invite(email, expiry);
 		"#
 	)
 	.execute(&mut *connection)

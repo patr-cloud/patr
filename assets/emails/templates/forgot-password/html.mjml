@@ -70,7 +70,7 @@
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            >This code expires in <b>{{ otp_expiry }}</b
+            >This code expires in <b>{{ otp_expiry|human_duration }}</b
             >. Enter it on the password reset page to set a new password. You
             can also click the button below to go directly to the password reset
             page:</mj-text
@@ -80,7 +80,7 @@
       <mj-section padding="10px 40px">
         <mj-column>
           <mj-button
-            href="https://app.patr.cloud/reset-password?userId={{ email|urlencode }}&amp;otp={{ otp_code|urlencode }}"
+            href="{{ globals.dashboard_url }}/reset-password?email={{ email|urlencode }}&amp;otp={{ otp_code|urlencode }}"
             >Reset Password</mj-button
           >
           <mj-text
@@ -89,8 +89,7 @@
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud/reset-password?userId={{ email|urlencode
-            }}&amp;otp={{ otp_code|urlencode }}
+            {{ globals.dashboard_url }}/reset-password?email={{ email|urlencode }}&amp;otp={{ otp_code|urlencode }}
           </mj-text>
         </mj-column>
       </mj-section>

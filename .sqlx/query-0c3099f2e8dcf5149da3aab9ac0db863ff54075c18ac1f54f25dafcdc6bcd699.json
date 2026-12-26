@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM user_to_sign_up WHERE otp_expiry <= NOW();",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0c3099f2e8dcf5149da3aab9ac0db863ff54075c18ac1f54f25dafcdc6bcd699"
+}

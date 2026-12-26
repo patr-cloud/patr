@@ -47,17 +47,23 @@
       <mj-section padding="30px 40px 0 40px">
         <mj-column>
           <mj-text font-size="18px" font-weight="700" color="#ffffff"
-            >You've been invited to <b>{{ workspace_name }}</b></mj-text
+            >Hi,</mj-text
           >
         </mj-column>
       </mj-section>
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            ><b>{{ invited_by }}</b> has invited you to join the
-            <b>{{ workspace_name }}</b> workspace on Patr. Click the button below
-            to accept the invite. If you don't have a Patr account yet, you'll be
-            able to create one first.</mj-text
+            ><b>{{ invited_by|user_text }}</b> has invited you to join
+            <b>{{ workspace_name|user_text }}</b> on Patr.</mj-text
+          >
+        </mj-column>
+      </mj-section>
+      <mj-section padding="10px 40px 0 40px">
+        <mj-column>
+          <mj-text
+            >This invite only works for <b>{{ email }}</b>, and expires in
+            <b>{{ expiry|human_duration }}</b>.</mj-text
           >
         </mj-column>
       </mj-section>
@@ -80,15 +86,7 @@
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            >This invite will expire in <b>{{ expiry }}</b>.</mj-text
-          >
-        </mj-column>
-      </mj-section>
-      <mj-section padding="10px 40px 0 40px">
-        <mj-column>
-          <mj-text
-            >If you weren't expecting this invite, you can safely ignore this
-            email.</mj-text
+            >If you weren't expecting this, you can ignore this email.</mj-text
           >
         </mj-column>
       </mj-section>

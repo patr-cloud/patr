@@ -3,6 +3,7 @@ import { Title } from "@solidjs/meta";
 import { createSignal, Show } from "solid-js";
 import { Alert, Button, Input, InputType, useToast, Turnstile, type TurnstileHandle } from "~/components";
 import { ButtonVariant } from "~/utils/color";
+import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { createAsyncAction } from "~/hooks";
 
@@ -20,7 +21,7 @@ const ForgotPassword = () => {
 			return;
 		}
 
-		if (!turnstileToken()) {
+		if (IS_CLOUD && !turnstileToken()) {
 			toast("Please complete the security verification", "error");
 			return;
 		}
@@ -29,7 +30,7 @@ const ForgotPassword = () => {
 			method: "POST",
 			body: JSON.stringify({
 				email: email(),
-				cfTurnstileToken: turnstileToken(),
+				cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
 			}),
 		});
 		setTurnstileToken("");
@@ -47,7 +48,7 @@ const ForgotPassword = () => {
 			<Title>Reset Password | Patr</Title>
 			<form
 				noValidate
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 				onSubmit={async (e) => {
 					e.preventDefault();
 					await handleSubmit().catch(() => {
@@ -56,7 +57,7 @@ const ForgotPassword = () => {
 				}}
 			>
 				{/* Header */}
-				<div class="mb-10 items-center justify-between flex flex-row">
+				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
 					<h1 class="font-bold text-2xl text-white">Reset Password</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Remember it?</div>
@@ -131,15 +132,17 @@ const ForgotPassword = () => {
 						</Show>
 
 						{/* Turnstile Widget */}
-						<div class="mt-6 flex justify-center">
-							<Turnstile
-								ref={(handle) => (turnstile = handle)}
-								onVerify={setTurnstileToken}
-								onExpire={() => setTurnstileToken("")}
-								onError={() => setTurnstileToken("")}
-								action="forgot-password"
-							/>
-						</div>
+						{IS_CLOUD && (
+							<div class="mt-6 flex justify-center">
+								<Turnstile
+									ref={(handle) => (turnstile = handle)}
+									onVerify={setTurnstileToken}
+									onExpire={() => setTurnstileToken("")}
+									onError={() => setTurnstileToken("")}
+									action="forgot-password"
+								/>
+							</div>
+						)}
 
 						{/* Submit Button */}
 						<div class="pt-8 w-full flex flex-row items-center justify-end">
@@ -149,7 +152,7 @@ const ForgotPassword = () => {
 								type="submit"
 								loading={isLoading}
 								loadingContent={() => <span>Sending...</span>}
-								disabled={!turnstileToken()}
+								disabled={IS_CLOUD && !turnstileToken()}
 							>
 								Send Reset Link
 							</Button>

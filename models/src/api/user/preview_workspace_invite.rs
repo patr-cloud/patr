@@ -3,8 +3,9 @@ use crate::prelude::*;
 macros::declare_api_endpoint!(
 	/// Route to preview a workspace invite before accepting it. Returns the name
 	/// of the workspace the invite is for, so the accept page can ask the user
-	/// to confirm ("You've been invited to join {workspace}"). Does not consume
-	/// the invite.
+	/// to confirm ("You've been invited to join {workspace}"). The caller must
+	/// own the email address the invite was sent to. Does not consume the
+	/// invite.
 	PreviewWorkspaceInvite,
 	POST "/user/workspace-invite/preview",
 	request_headers = {
@@ -20,9 +21,6 @@ macros::declare_api_endpoint!(
 		/// The ID of the invite to preview
 		#[preprocess(none)]
 		pub invite_id: Uuid,
-		/// The invite token from the email link
-		#[preprocess(trim)]
-		pub token: String,
 	},
 	response = {
 		/// The name of the workspace the invite is for

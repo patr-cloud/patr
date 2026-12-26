@@ -123,22 +123,29 @@ pub mod constants {
 	/// to prevent it from leaking old OTPs.
 	pub const OTP_VALIDITY: time::Duration = time::Duration::minutes(15);
 
+	/// How long to wait after emailing a sign-up OTP before another one can be
+	/// sent to the same address. Until then, the OTP that was already sent
+	/// stays valid.
+	pub const SIGN_UP_OTP_COOLDOWN: time::Duration = time::Duration::minutes(5);
+
 	/// The default maximum limit for the number of workspaces a user can
 	/// create. If this needs to be increased, the user should open a support
 	/// ticket with the team.
 	pub const DEFAULT_WORKSPACE_LIMIT: i32 = 10;
 
-	/// The maximum number of times a user can attempt to reset a password
-	/// before getting banned altogether
+	/// The maximum number of times a user can attempt to reset a password. A
+	/// new OTP doesn't reset the count, so the user has to wait for the daily
+	/// `cleanup_expired_otps` cron to try again.
 	pub const MAX_PASSWORD_RESET_ATTEMPTS: i32 = 5;
 
 	/// The maximum number of OTP-verification attempts a pending sign-up may
-	/// make before the row is effectively locked. The legitimate user must
-	/// wait for the OTP to expire and re-trigger sign-up to try again.
+	/// make before the row is effectively locked. A new OTP doesn't reset the
+	/// count, so the user has to wait for the daily `cleanup_expired_otps`
+	/// cron to try again.
 	pub const MAX_SIGN_UP_ATTEMPTS: i32 = 5;
 
-	/// How long a workspace invite is valid for before its link expires. After
-	/// this, the invitee must be re-invited.
+	/// How long a workspace invite is valid for before it expires. After this,
+	/// the invite must be resent.
 	pub const WORKSPACE_INVITE_VALIDITY: time::Duration = time::Duration::days(7);
 
 	/// How long an expired workspace invite is kept around before the cleanup

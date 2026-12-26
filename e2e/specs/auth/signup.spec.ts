@@ -5,15 +5,18 @@ import {
 	createUserAccount,
 	createPendingSignup,
 	randomIPv4,
+	DEBUG_OTP,
 } from '@/prelude';
 import { openSignupPage, fillSignupForm, submitSignup } from '@/helpers/ui/signup';
+import { fillOtp, submitConfirm } from '@/helpers/ui/confirm';
+import { waitForLoggedIn } from '@/helpers/ui/login';
 
 // Frontend sets `noValidate` on the form, so browser-level pattern/email
 // validation is bypassed. Client-side validation is the JS `validateInputs`
 // function: it checks `.trim()` non-empty + `validateEmail` +
 // `validatePassword` + confirm-match. Anything it lets through that the
-// server still rejects surfaces as a generic toast
-// ("Error creating account: ...").
+// server still rejects surfaces as a generic error on the page
+// ("Couldn't sign you up...").
 
 function newCreds(suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 12)) {
 	return {
@@ -46,12 +49,40 @@ test.describe('sign-up — happy path', () => {
 			const creds = newCreds();
 			await fillSignupForm(page, creds);
 			await submitSignup(page);
-			// The page strips ?email=... from the URL on mount, then renders
-			// "Confirming account for <email>" instead of the email input.
 			await expect(page).toHaveURL(/\/sign-up\/confirm/, { timeout: 10_000 });
-			await expect(
-				page.getByText(new RegExp(`Confirming account for.*${creds.email}`)),
-			).toBeVisible({ timeout: 5_000 });
+			await expect(page.locator('#email')).toHaveValue(creds.email, { timeout: 5_000 });
+			await expect(page.locator('#email')).toHaveAttribute('readonly');
+		});
+	});
+
+	// The server mustn't get a password from someone who hasn't proven that the
+	// inbox is theirs, and nothing that outlives the tab may hold on to it.
+	test('the password stays in the memory of the tab until the code is entered', async ({
+		browser,
+	}) => {
+		await withSignupContext(browser, async (page) => {
+			const creds = newCreds();
+			await fillSignupForm(page, creds);
+			const requestPromise = page.waitForRequest(
+				(r) => r.url().includes('/auth/sign-up') && r.method() === 'POST',
+			);
+			await submitSignup(page);
+			expect((await requestPromise).postData()).not.toContain(creds.password);
+
+			await expect(page).toHaveURL(/\/sign-up\/confirm/, { timeout: 10_000 });
+			// Same tab, so only the code is asked for.
+			await expect(page.locator('#otp-0')).toBeVisible();
+			await expect(page.locator('#password')).toHaveCount(0);
+			const kept = await page.evaluate(() =>
+				JSON.stringify([
+					window.location.href,
+					window.history.state,
+					document.cookie,
+					{ ...sessionStorage },
+					{ ...localStorage },
+				]),
+			);
+			expect(kept).not.toContain(creds.password);
 		});
 	});
 });
@@ -116,21 +147,16 @@ test.describe('sign-up — client-side field validation', () => {
 		});
 	});
 
-	// frontend/src/utils/validation.ts `validatePassword` doesn't check length —
-	// it only validates the four char classes. A 7-char password with all four
-	// classes (e.g. `Ab1!xyz`) passes client validation; the server rejects it
-	// (preprocessor `length(min = 8)`). Test the server path explicitly.
-	test('password too short (7 chars) → server rejects', async ({ browser }) => {
+	// The server only sees the password along with the code, so this is the last
+	// chance to say that it's too short.
+	test('password too short (7 chars) blocks submit', async ({ browser }) => {
 		await withSignupContext(browser, async (page) => {
 			const creds = newCreds();
 			await fillSignupForm(page, { ...creds, password: 'Ab1!xyz' });
-			const respPromise = page.waitForResponse(
-				(r) => r.url().includes('/auth/sign-up') && r.request().method() === 'POST',
-				{ timeout: 10_000 },
-			);
-			await submitSignup(page);
-			const resp = await respPromise;
-			expect(resp.ok()).toBe(false);
+			await expectNoSignupRequest(page, async () => {
+				await submitSignup(page);
+			});
+			await expect(page.getByText(/at least 8 characters/i)).toBeVisible();
 		});
 	});
 
@@ -213,9 +239,9 @@ test.describe('sign-up — client-side field validation', () => {
 
 test.describe('sign-up — server-side rejection (bypass client validation)', () => {
 	// What's left for the server: availability, and the email-format rules
-	// stricter than the client's shape check. The frontend dispatches a
-	// generic toast for unknown errors; the explicit handler maps
-	// emailUnavailable to an inline alert.
+	// stricter than the client's shape check. The frontend shows a generic
+	// error for unknown ones; the explicit handler maps emailUnavailable to an
+	// inline alert.
 
 	// Wait-for-response THEN assert: the API can occasionally take 10s+ to
 	// respond under sustained suite load, so polling the DOM with a fixed
@@ -242,15 +268,23 @@ test.describe('sign-up — server-side rejection (bypass client validation)', ()
 			const creds = newCreds();
 			await fillSignupForm(page, { ...creds, email: existing.email });
 			await submitAndExpectInlineError(page, /Email is already in use/i);
+			await expect(page.getByRole('link', { name: 'Log in', exact: true })).toBeVisible();
 		});
 	});
 
-	test('email already used by pending signup', async ({ browser, api }) => {
+	test('email with a pending signup can sign up again, with a new password', async ({
+		browser,
+		api,
+	}) => {
 		const pending = await createPendingSignup(api);
+		const creds = { ...newCreds(), email: pending.email, password: 'An0ther!Password' };
 		await withSignupContext(browser, async (page) => {
-			const creds = newCreds();
-			await fillSignupForm(page, { ...creds, email: pending.email });
-			await submitAndExpectInlineError(page, /Email is already in use/i);
+			await fillSignupForm(page, creds);
+			await submitSignup(page);
+			await expect(page).toHaveURL(/\/sign-up\/confirm/, { timeout: 10_000 });
+			await fillOtp(page, DEBUG_OTP);
+			await submitConfirm(page);
+			await waitForLoggedIn(page);
 		});
 	});
 
@@ -299,13 +333,10 @@ test.describe('sign-up — server-side rejection (bypass client validation)', ()
 });
 
 test.describe('sign-up — concurrency @racy', () => {
-	// The API's create_account handler does an UPSERT on user_to_sign_up
-	// (ON CONFLICT email DO UPDATE WHERE EXCLUDED.otp_expiry > NOW()).
-	// Two concurrent signups for the same email typically both succeed
-	// (the second overwrites the first), but the race can also leave one
-	// rejected if the conditional UPDATE evaluates false at the moment the
-	// second insert lands. Either outcome is acceptable; what's NOT
-	// acceptable is "both rejected" — that would mean the row is unowned.
+	// The API's create_account handler does an UPSERT on user_to_sign_up, so the
+	// second of two concurrent signups for the same email replaces the first.
+	// What's NOT acceptable is "both rejected" — that would mean the row is
+	// unowned.
 	test('two parallel contexts with the same email — at least one succeeds', async ({
 		browser,
 	}) => {

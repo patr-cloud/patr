@@ -1,0 +1,12 @@
+Hi {{ first_name|user_text }},
+
+{{ member_name|user_text }} ({{ email }}) accepted your invite and joined {{ workspace_name|user_text }}.
+
+If this isn't who you meant to invite, remove them right away.
+
+View Members: {{ globals.dashboard_url }}/workspace/members
+
+Need help? Talk to us on Discord: https://patr.cloud/discord
+
+---
+2026 Patr. All rights reserved.

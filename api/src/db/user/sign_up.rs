@@ -10,7 +10,6 @@ pub async fn initialize_user_sign_up_tables(
 		r#"
 		CREATE TABLE user_to_sign_up(
 			email CITEXT NOT NULL,
-			password TEXT NOT NULL,
 			first_name VARCHAR(100) NOT NULL,
 			last_name VARCHAR(100) NOT NULL,
 

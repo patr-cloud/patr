@@ -9,6 +9,13 @@ macros::declare_api_endpoint!(
 		/// The user ID of the user to add to the workspace
 		pub user_id: Uuid,
 	},
+	query = {
+		/// Whether to also cancel the pending invites to this workspace that the
+		/// user sent. If set to false, those invites can still be accepted. By
+		/// default, this is set to false.
+		#[serde(default)]
+		pub cancel_invites: bool,
+	},
 	request_headers = {
 		/// Token used to authorize user
 		pub authorization: BearerToken,

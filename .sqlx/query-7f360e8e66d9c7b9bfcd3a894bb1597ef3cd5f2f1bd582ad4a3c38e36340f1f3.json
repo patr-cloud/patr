@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE \"user\" SET password_reset_attempts = COALESCE(password_reset_attempts, 0) + 1 WHERE id = $1 AND password_reset_token_expiry > NOW() AND COALESCE(password_reset_attempts, 0) < $2 RETURNING password_reset_token;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "password_reset_token",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "\"user\"",
+            "name": "password_reset_token"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7f360e8e66d9c7b9bfcd3a894bb1597ef3cd5f2f1bd582ad4a3c38e36340f1f3"
+}

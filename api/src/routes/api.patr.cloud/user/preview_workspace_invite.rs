@@ -1,14 +1,12 @@
-use argon2::{Algorithm, PasswordHash, PasswordVerifier, Version};
 use axum::http::StatusCode;
 use models::api::user::*;
 use time::OffsetDateTime;
 
 use crate::prelude::*;
 
-/// The handler to preview a workspace invite before accepting. Verifies the
-/// invite token (so only someone with the link can see it) and returns the
-/// workspace name for the confirmation screen. Does not consume the invite or
-/// check email ownership — that happens on accept.
+/// The handler to preview a workspace invite before accepting. The caller must
+/// own the email address the invite was sent to. Returns the workspace name for
+/// the confirmation screen, and does not consume the invite.
 pub async fn preview_workspace_invite(
 	AuthenticatedAppRequest {
 		request:
@@ -20,13 +18,13 @@ pub async fn preview_workspace_invite(
 						authorization: _,
 						user_agent: _,
 					},
-				body: PreviewWorkspaceInviteRequestProcessed { invite_id, token },
+				body: PreviewWorkspaceInviteRequestProcessed { invite_id },
 			},
 		database,
 		redis: _,
 		client_ip: _,
-		actor_data: _,
-		state,
+		actor_data,
+		state: _,
 	}: AuthenticatedAppRequest<'_, PreviewWorkspaceInviteRequest>,
 ) -> Result<AppResponse<PreviewWorkspaceInviteRequest>, ErrorType> {
 	info!("Previewing invite `{invite_id}`");
@@ -36,8 +34,8 @@ pub async fn preview_workspace_invite(
 	let Some(invite) = query!(
 		r#"
 		SELECT
-			workspace_user_invite.token_hash,
-			workspace_user_invite.token_expiry,
+			workspace_user_invite.email,
+			workspace_user_invite.expiry,
 			workspace.name::TEXT AS "workspace_name!"
 		FROM
 			workspace_user_invite
@@ -46,7 +44,8 @@ pub async fn preview_workspace_invite(
 		ON
 			workspace.id = workspace_user_invite.workspace_id
 		WHERE
-			workspace_user_invite.id = $1;
+			workspace_user_invite.id = $1 AND
+			workspace.deleted IS NULL;
 		"#,
 		invite_id,
 	)
@@ -56,32 +55,32 @@ pub async fn preview_workspace_invite(
 		return Err(ErrorType::InviteNotFound);
 	};
 
-	let success = argon2::Argon2::new_with_secret(
-		state.config.password_pepper.as_ref(),
-		Algorithm::Argon2id,
-		Version::V0x13,
-		constants::HASHING_PARAMS,
+	let owns_email = query!(
+		r#"
+		SELECT EXISTS(
+			SELECT
+				1
+			FROM
+				"user"
+			WHERE
+				id = $1 AND
+				email = $2::CITEXT
+		) AS "owns_email!: bool";
+		"#,
+		actor_data.id,
+		invite.email,
 	)
-	.inspect_err(|err| {
-		error!("Error creating Argon2: `{err}`");
-	})
-	.map_err(ErrorType::server_error)?
-	.verify_password(
-		token.as_bytes(),
-		&PasswordHash::new(&invite.token_hash).map_err(ErrorType::server_error)?,
-	)
-	.inspect_err(|err| {
-		info!("Error verifying invite token: `{err}`");
-	})
-	.is_ok();
+	.fetch_one(&mut **database)
+	.await?
+	.owns_email;
 
-	if !success {
-		return Err(ErrorType::InviteNotFound);
+	if !owns_email {
+		return Err(ErrorType::InviteEmailMismatch);
 	}
 
-	// Only past a valid token, so that a caller holding nothing but an invite id
-	// can't tell an expired invite apart from one that never existed.
-	if invite.token_expiry <= now {
+	// Only past the ownership check, so that nobody else can tell whether an
+	// invite has expired.
+	if invite.expiry <= now {
 		return Err(ErrorType::InviteExpired);
 	}
 

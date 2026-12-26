@@ -36,7 +36,7 @@ pub async fn list_workspace_invites(
 			workspace_user_invite.email,
 			workspace_user_invite.invited_by,
 			workspace_user_invite.created,
-			workspace_user_invite.token_expiry
+			workspace_user_invite.expiry
 		FROM
 			workspace_user_invite
 		WHERE
@@ -95,7 +95,7 @@ pub async fn list_workspace_invites(
 					roles: grants.remove(&row.id).unwrap_or_default(),
 					invited_by: row.invited_by,
 					created: row.created,
-					expiry: row.token_expiry,
+					expiry: row.expiry,
 				},
 			)
 		})

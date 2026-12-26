@@ -180,3 +180,39 @@ async fn asks_which_workspace_on_a_terminal() {
 		]
 	);
 }
+
+/// Someone who is in no workspace has none to pick, so they are told where to
+/// get one.
+#[tokio::test]
+async fn says_where_to_get_a_workspace_on_a_terminal() {
+	let server = setup::reset().await;
+
+	Mock::given(method("GET"))
+		.and(path("/user/workspaces"))
+		.respond_with(setup::success(ListUserWorkspacesResponse {
+			workspaces: vec![],
+		}))
+		.mount(server)
+		.await;
+
+	let shown = Terminal::run(
+		AppState {
+			auth: AuthState::LoggedIn {
+				token: "patrv1.test-token".parse().unwrap(),
+				current_workspace: None,
+			},
+			..Default::default()
+		},
+		&["workspace", "info"],
+	)
+	.ends();
+
+	assert!(
+		shown.contains(&format!(
+			"user is not in any workspace. Join or create one in the dashboard at {}",
+			constants::FRONTEND_BASE_URL
+		)),
+		"{shown}"
+	);
+	assert_eq!(routes(server).await, ["GET /user/workspaces"]);
+}

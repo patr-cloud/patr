@@ -82,6 +82,19 @@ test.describe('reset-password [needs-ui] — happy path', () => {
 	});
 });
 
+test.describe('reset-password [needs-ui] — URL parameter handling', () => {
+	// The router parses a code that doesn't start with 0 as a number.
+	test('a code from the link that is all digits is filled in', async ({ browser }) => {
+		await withContext(browser, async (page) => {
+			await page.goto('/reset-password?email=someone%40example.com&otp=482913');
+			for (let i = 0; i < 6; i++) {
+				await expect(page.locator(`#otp-${i}`)).toHaveValue('482913'[i]!);
+			}
+			await expect(page.locator('#email')).toHaveValue('someone@example.com');
+		});
+	});
+});
+
 test.describe('reset-password [needs-ui] — client-side validation', () => {
 	test('empty email blocks submit', async ({ browser, api }) => {
 		await using user = await createUserAccount(api);

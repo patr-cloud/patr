@@ -54,6 +54,36 @@ pub async fn delete_role(
 		return Err(ErrorType::RoleIsImmutable);
 	}
 
+	// Lock the invites that grant the role before touching any of its rows, so
+	// that any that are being accepted finish first and their bindings are seen
+	// below.
+	query!(
+		r#"
+		SELECT
+			id
+		FROM
+			workspace_user_invite
+		WHERE
+			workspace_id = $1 AND
+			id IN (
+				SELECT
+					invite_id
+				FROM
+					workspace_user_invite_role
+				WHERE
+					workspace_id = $1 AND
+					role_id = $2
+			)
+		ORDER BY
+			id
+		FOR UPDATE;
+		"#,
+		workspace_id,
+		role_id,
+	)
+	.fetch_all(&mut **database)
+	.await?;
+
 	// Only count when the caller might want to abort. With `remove_bindings=true`
 	// we'd delete regardless, so paying for a COUNT round-trip is wasted work.
 	// The handler runs in a transaction, so we *could* rely on the DELETE

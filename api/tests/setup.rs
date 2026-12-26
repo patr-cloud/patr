@@ -34,7 +34,7 @@ use axum_test::{TestResponse, TestServer};
 use http::header;
 use models::{
 	ApiRequest,
-	api::ApiEndpoint,
+	api::{ApiEndpoint, SignUpMode},
 	rbac::Permission,
 	utils::{Headers, Uuid},
 };
@@ -93,6 +93,21 @@ impl TestSetup {
 	/// reads the same DB/redis/S3 the seeding helpers write to.
 	pub(crate) fn state(&self) -> &AppState {
 		&self.state
+	}
+
+	/// Serve the web routes in another sign-up mode, from the same state. A
+	/// second [`setup`] can't take over from this one: the password pepper and
+	/// the JWT secret are random per call, so it would reject every user and
+	/// session made here.
+	pub async fn set_sign_up_mode(&mut self, sign_up_mode: SignUpMode) {
+		self.state.config.sign_up_mode = sign_up_mode;
+		self.web = serve_web(
+			TcpListener::bind("127.0.0.1:0")
+				.await
+				.expect("failed to bind the web server"),
+			&self.state,
+		)
+		.await;
 	}
 
 	/// Make a typed API call using `ApiRequest<E>`.
@@ -619,6 +634,19 @@ impl TestSetup {
 	}
 }
 
+/// Serve the routes that the web dashboard calls.
+async fn serve_web(listener: TcpListener, state: &AppState) -> TestServer {
+	TestServer::builder().save_cookies().build(axum::serve(
+		listener,
+		api_patr_cloud::setup_routes(
+			state,
+			&[ActorClientType::UserLogin(UserLoginType::WebLogin)],
+		)
+		.await
+		.into_make_service_with_connect_info::<SocketAddr>(),
+	))
+}
+
 /// Helps setup the test server and database for API tests. This is used by all
 /// API tests, so it should be kept up to date and working.
 pub async fn setup() -> Result<TestSetup, anyhow::Error> {
@@ -774,6 +802,7 @@ pub async fn setup() -> Result<TestSetup, anyhow::Error> {
 			token: std::env::var("PATR_TEST_OPENBAO_TOKEN")
 				.unwrap_or_else(|_| "test-root-token".to_string()),
 		},
+		sign_up_mode: SignUpMode::Open,
 	};
 
 	TRACING.call_once(|| {
@@ -884,15 +913,7 @@ pub async fn setup() -> Result<TestSetup, anyhow::Error> {
 		.into_make_service_with_connect_info::<SocketAddr>(),
 	));
 
-	let web = TestServer::builder().save_cookies().build(axum::serve(
-		web_listener,
-		api_patr_cloud::setup_routes(
-			&state,
-			&[ActorClientType::UserLogin(UserLoginType::WebLogin)],
-		)
-		.await
-		.into_make_service_with_connect_info::<SocketAddr>(),
-	));
+	let web = serve_web(web_listener, &state).await;
 
 	let registry = TestServer::builder().build(axum::serve(
 		registry_listener,

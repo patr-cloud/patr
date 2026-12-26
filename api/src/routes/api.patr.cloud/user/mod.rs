@@ -8,6 +8,8 @@ mod api_token;
 mod change_password;
 mod get_user_details;
 mod get_user_info;
+/// The endpoint to list the pending workspace invites of the authenticated user
+mod list_user_workspace_invites;
 mod list_workspaces;
 mod mfa;
 /// The endpoint to preview a workspace invite before accepting
@@ -23,6 +25,7 @@ use self::{
 	change_password::*,
 	get_user_details::*,
 	get_user_info::*,
+	list_user_workspace_invites::*,
 	list_workspaces::*,
 	preview_workspace_invite::*,
 	update_user_info::*,
@@ -46,6 +49,7 @@ pub async fn setup_routes(state: &AppState, host_client_types: &[ActorClientType
 		)
 		.merge(web_logins::setup_routes(state, host_client_types).await)
 		.mount_auth_endpoint(accept_workspace_invite, state, host_client_types)
+		.mount_auth_endpoint(list_user_workspace_invites, state, host_client_types)
 		.mount_auth_endpoint(preview_workspace_invite, state, host_client_types)
 		.mount_auth_endpoint(change_password, state, host_client_types)
 		.mount_auth_endpoint(get_user_details, state, host_client_types)

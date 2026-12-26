@@ -24,6 +24,7 @@ test *args:
     if [ ! -f config/api.json ]; then
         jq '. + {
             primaryHostedDomain: "testonpatr.cloud",
+            signUpMode: "open",
             cloudflare: {
                 apiKey: "fake-api-key",
                 accountId: "fake-account-id",

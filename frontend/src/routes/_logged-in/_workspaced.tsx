@@ -1,15 +1,9 @@
 import { createFileRoute, Outlet, useLocation } from "@tanstack/solid-router";
-import { createEffect, ErrorBoundary, lazy, on, Show } from "solid-js";
+import { createEffect, ErrorBoundary, Match, on, Show, Switch } from "solid-js";
 import { useWorkspacesQuery, useUserPermissionsQuery } from "~/hooks/fetch";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { Sidebar } from "~/components";
+import { Alert, Button, ButtonVariant, NoWorkspace, Sidebar } from "~/components";
 import { useSidebar } from "~/components/sidebar/context";
-import { IS_CLOUD } from "~/utils/env";
-
-// The first-workspace screen is cloud-only and lazy + IS_CLOUD-gated so it (and
-// the create-workspace form it pulls in) tree-shakes out of the self-hosted
-// bundle, which has no create-workspace flow.
-const CreateFirstWorkspace = IS_CLOUD ? lazy(() => import("~/components/create-first-workspace")) : null;
 
 const WorkspacedLayout = () => {
 	const workspacesQuery = useWorkspacesQuery();
@@ -31,6 +25,9 @@ const WorkspacedLayout = () => {
 					// tree doesn't 403 on every query.
 					setWorkspaceId(ws[0].id);
 				}
+			} else if (ws && workspaceId()) {
+				// Same, with nothing to fall back to.
+				setWorkspaceId(null);
 			}
 		}
 	});
@@ -43,7 +40,11 @@ const WorkspacedLayout = () => {
 		)
 	);
 
-	const hasNoWorkspace = () => !workspacesQuery.isPending && (workspacesQuery.data?.workspaces?.length ?? 0) === 0;
+	const hasNoWorkspace = () => !workspacesQuery.isPending && workspacesQuery.data?.workspaces.length === 0;
+
+	// With a workspace already selected, the pages work without the list.
+	const failedToLoad = () =>
+		!workspaceId() && workspacesQuery.dataUpdatedAt === 0 && workspacesQuery.errorUpdateCount > 0;
 
 	return (
 		<div class="flex h-full">
@@ -63,23 +64,24 @@ const WorkspacedLayout = () => {
 						</div>
 					)}
 				>
-					<Show
-						when={!hasNoWorkspace()}
-						fallback={
-							CreateFirstWorkspace ? (
-								<CreateFirstWorkspace />
-							) : (
-								<div class="flex items-center justify-center h-full text-white p-8 text-center">
-									<p>
-										Self-hosted workspace is not initialised. Ask your administrator to seed the
-										workspace before signing in.
-									</p>
-								</div>
-							)
-						}
-					>
-						<Outlet />
-					</Show>
+					<Switch fallback={<Outlet />}>
+						<Match when={failedToLoad()}>
+							<div class="flex flex-col items-center justify-center gap-4 h-full p-8">
+								<Alert message="Couldn't load your workspaces." type="error" />
+								<Button
+									variant={ButtonVariant.Outlined}
+									loading={workspacesQuery.isFetching}
+									loadingContent={() => <span>Trying...</span>}
+									onClick={() => void workspacesQuery.refetch()}
+								>
+									Try again
+								</Button>
+							</div>
+						</Match>
+						<Match when={hasNoWorkspace()}>
+							<NoWorkspace />
+						</Match>
+					</Switch>
 				</ErrorBoundary>
 			</div>
 		</div>

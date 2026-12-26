@@ -14,7 +14,7 @@ import {
 import { useWorkspaceInfoQuery } from "./workspace";
 import { useRolesQuery, useAllRolesQuery, useRolePicker, useRoleInfoQuery, useRoleBindingsQuery } from "./roles";
 import { useMembersQuery } from "./members";
-import { useInvitesQuery } from "./invitations";
+import { useInvitesQuery, useUserInvitesQuery } from "./invitations";
 import { useApiTokensQuery, useApiTokenInfoQuery } from "./api-tokens";
 import {
 	useContainerRegistriesQuery,
@@ -59,6 +59,7 @@ export {
 	useRoleBindingsQuery,
 	useMembersQuery,
 	useInvitesQuery,
+	useUserInvitesQuery,
 	useApiTokensQuery,
 	useApiTokenInfoQuery,
 	useContainerRegistriesQuery,

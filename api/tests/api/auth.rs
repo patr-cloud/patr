@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use api::models::{access_token_data::AccessTokenData, permissions};
 use headers::authorization::Authorization;
 use models::{
+	ApiErrorResponseBody,
 	ApiSuccessResponseBody,
 	api::{auth::*, user::*, workspace::*},
 	rbac::WorkspacePermission,
@@ -29,7 +30,6 @@ pub async fn create_account_works() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: password.clone(),
 					first_name: "John".to_string(),
 					last_name: "Doe".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -48,6 +48,7 @@ pub async fn create_account_works() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -72,29 +73,47 @@ pub async fn create_account_works() {
 }
 
 #[tokio::test]
-async fn create_account_invalid_password() {
+async fn complete_sign_up_invalid_password() {
 	let setup = setup().await.expect("failed to setup test server");
+	let email = format!("{}@example.com", random_name(8));
 
-	let response = setup
+	setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateAccountRequest>::builder()
 				.headers(CreateAccountRequestHeaders {
 					user_agent: TEST_USER_AGENT,
 				})
 				.body(CreateAccountRequest {
-					email: "bad@example.com".to_string(),
-					password: "short".to_string(),
+					email: email.clone(),
 					first_name: "Bad".to_string(),
 					last_name: "Pass".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
 		)
+		.await
+		.assert_json(&ApiSuccessResponseBody::new(CreateAccountResponse));
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<CompleteSignUpRequest>::builder()
+				.headers(CompleteSignUpRequestHeaders {
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(CompleteSignUpRequest {
+					email,
+					verification_token: "000000".to_string(),
+					password: "short".to_string(),
+					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
+				})
+				.build(),
+		)
 		.await;
 
-	assert!(
-		response.status_code().is_client_error(),
-		"expected client error for invalid password"
+	assert_eq!(
+		response.json::<ApiErrorResponseBody>().error,
+		ErrorType::WrongParameters,
+		"a password that breaks the policy should be rejected"
 	);
 }
 
@@ -112,7 +131,6 @@ async fn complete_sign_up_wrong_otp() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: password.clone(),
 					first_name: "OTP".to_string(),
 					last_name: "Test".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -131,6 +149,7 @@ async fn complete_sign_up_wrong_otp() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "999999".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -156,6 +175,7 @@ async fn complete_sign_up_nonexistent_user() {
 				.body(CompleteSignUpRequest {
 					email: format!("{}@example.com", random_name(8)),
 					verification_token: "000000".to_string(),
+					password: random_password(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -785,7 +805,6 @@ async fn resend_otp_works() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: password.clone(),
 					first_name: "Resend".to_string(),
 					last_name: "Test".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -827,6 +846,7 @@ async fn resend_otp_works() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -841,57 +861,8 @@ async fn resend_otp_works() {
 }
 
 // ---------------------------------------------------------------------------
-// Email / Username Validation
+// Docker Login
 // ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn is_email_valid_available() {
-	let setup = setup().await.expect("failed to setup test server");
-
-	let response = setup
-		.make_web_dashboard_call(
-			ApiRequest::<IsEmailValidRequest>::builder()
-				.headers(IsEmailValidRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.query(IsEmailValidQuery {
-					email: "unused@example.com".to_string(),
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<IsEmailValidResponse>>();
-
-	assert!(
-		response.response.available,
-		"unused email should be available"
-	);
-}
-
-#[tokio::test]
-async fn is_email_valid_taken() {
-	let setup = setup().await.expect("failed to setup test server");
-	let user = setup.create_test_user().await;
-
-	let response = setup
-		.make_web_dashboard_call(
-			ApiRequest::<IsEmailValidRequest>::builder()
-				.headers(IsEmailValidRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.query(IsEmailValidQuery {
-					email: user.email.clone(),
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<IsEmailValidResponse>>();
-
-	assert!(
-		!response.response.available,
-		"registered email should not be available"
-	);
-}
 
 #[tokio::test]
 async fn docker_login_works() {
@@ -1017,11 +988,9 @@ async fn docker_login_invalid_token() {
 async fn sign_up_and_login_are_case_insensitive() {
 	let setup = setup().await.expect("failed to setup test server");
 
-	// `email` is CITEXT on both `"user"` and `user_to_sign_up`, so every
-	// lookup matches case-insensitively while the column still stores what
-	// the user typed. Sign up with one casing, confirm with a second, log in
-	// with a third — all three have to land on the same account, and the
-	// stored address keeps the casing used at sign-up.
+	// Every email is lowercased before it reaches a handler. Sign up with one
+	// casing, confirm with a second, log in with a third — all three have to
+	// land on the same account, and the stored address is lowercase.
 	let local_part = random_name(8);
 	let signup_email = format!("{}@Example.COM", local_part.to_uppercase());
 	let password = random_password();
@@ -1034,7 +1003,6 @@ async fn sign_up_and_login_are_case_insensitive() {
 				})
 				.body(CreateAccountRequest {
 					email: signup_email.clone(),
-					password: password.clone(),
 					first_name: "Mixed".to_string(),
 					last_name: "Case".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1053,6 +1021,7 @@ async fn sign_up_and_login_are_case_insensitive() {
 				.body(CompleteSignUpRequest {
 					email: format!("{}@EXAMPLE.com", local_part),
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -1076,9 +1045,7 @@ async fn sign_up_and_login_are_case_insensitive() {
 		.await
 		.json::<ApiSuccessResponseBody<GetUserInfoResponse>>();
 
-	// Case preserved as entered at sign-up, not normalised and not overwritten
-	// by the casing used on the confirmation form.
-	assert_eq!(signup_email, info.response.email);
+	assert_eq!(signup_email.to_lowercase(), info.response.email);
 }
 
 #[tokio::test]
@@ -1093,7 +1060,6 @@ async fn create_account_invalid_email() {
 				})
 				.body(CreateAccountRequest {
 					email: "not-an-email".to_string(),
-					password: random_password(),
 					first_name: "Bad".to_string(),
 					last_name: "Email".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1124,6 +1090,7 @@ async fn complete_sign_up_otp_wrong_format() {
 					.body(CompleteSignUpRequest {
 						email: format!("{}@example.com", random_name(8)),
 						verification_token: bad_otp.to_string(),
+						password: random_password(),
 						cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 					})
 					.build(),
@@ -1139,28 +1106,9 @@ async fn complete_sign_up_otp_wrong_format() {
 }
 
 #[tokio::test]
-async fn create_account_duplicate_email() {
+async fn create_account_registered_email() {
 	let setup = setup().await.expect("failed to setup test server");
-
-	let shared_email = format!("{}@example.com", random_name(8));
-
-	setup
-		.make_web_dashboard_call(
-			ApiRequest::<CreateAccountRequest>::builder()
-				.headers(CreateAccountRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.body(CreateAccountRequest {
-					email: shared_email.clone(),
-					password: random_password(),
-					first_name: "First".to_string(),
-					last_name: "User".to_string(),
-					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
-				})
-				.build(),
-		)
-		.await
-		.assert_json(&ApiSuccessResponseBody::new(CreateAccountResponse));
+	let user = setup.create_test_user().await;
 
 	let response = setup
 		.make_web_dashboard_call(
@@ -1169,8 +1117,8 @@ async fn create_account_duplicate_email() {
 					user_agent: TEST_USER_AGENT,
 				})
 				.body(CreateAccountRequest {
-					email: shared_email,
-					password: random_password(),
+					// Emails are case-insensitive, so this is the same address.
+					email: user.email.to_uppercase(),
 					first_name: "Second".to_string(),
 					last_name: "User".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1179,10 +1127,10 @@ async fn create_account_duplicate_email() {
 		)
 		.await;
 
-	assert!(
-		response.status_code().is_client_error(),
-		"expected client error for duplicate email, got {}",
-		response.status_code()
+	assert_eq!(
+		response.json::<ApiErrorResponseBody>().error,
+		ErrorType::EmailUnavailable,
+		"an email that has an account should not be available"
 	);
 }
 
@@ -1289,7 +1237,6 @@ async fn complete_sign_up_expired_otp() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: random_password(),
 					first_name: "Expired".to_string(),
 					last_name: "Otp".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1317,6 +1264,7 @@ async fn complete_sign_up_expired_otp() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "000000".to_string(),
+					password: random_password(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -1641,7 +1589,6 @@ async fn complete_sign_up_already_completed() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password,
 					first_name: "Test".to_string(),
 					last_name: "User".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1660,6 +1607,7 @@ async fn complete_sign_up_already_completed() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -1678,6 +1626,7 @@ async fn complete_sign_up_already_completed() {
 				.body(CompleteSignUpRequest {
 					email,
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -1790,7 +1739,6 @@ async fn assert_create_account_first_name_rejected(setup: &TestSetup, bad: &str)
 				})
 				.body(CreateAccountRequest {
 					email: format!("{}@example.com", random_name(8)),
-					password: random_password(),
 					first_name: bad.to_string(),
 					last_name: "Doe".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1822,7 +1770,6 @@ async fn create_account_rejects_html_bracket_in_last_name() {
 				})
 				.body(CreateAccountRequest {
 					email: format!("{}@example.com", random_name(8)),
-					password: random_password(),
 					first_name: "Ada".to_string(),
 					last_name: "<img onerror=foo()>".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1855,7 +1802,6 @@ async fn create_account_accepts_unicode_first_name() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: random_password(),
 					first_name: "José".to_string(),
 					last_name: "Núñez".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -1982,7 +1928,6 @@ async fn complete_sign_up_exhausts_attempts() {
 				})
 				.body(CreateAccountRequest {
 					email: email.clone(),
-					password: password.clone(),
 					first_name: "OTP".to_string(),
 					last_name: "Test".to_string(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
@@ -2002,6 +1947,7 @@ async fn complete_sign_up_exhausts_attempts() {
 					.body(CompleteSignUpRequest {
 						email: email.clone(),
 						verification_token: "999999".to_string(),
+						password: password.clone(),
 						cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 					})
 					.build(),
@@ -2022,6 +1968,7 @@ async fn complete_sign_up_exhausts_attempts() {
 				.body(CompleteSignUpRequest {
 					email: email.clone(),
 					verification_token: "000000".to_string(),
+					password: password.clone(),
 					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
 				})
 				.build(),
@@ -2095,4 +2042,59 @@ async fn reset_password_exhausts_attempts() {
 		response.status_code().is_client_error(),
 		"a locked reset must not succeed even with the correct OTP"
 	);
+}
+
+/// Guesses sent all at once must not get past the limit on wrong OTPs.
+#[tokio::test]
+async fn reset_password_parallel_guesses_keep_to_the_attempt_limit() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<ForgotPasswordRequest>::builder()
+				.headers(ForgotPasswordRequestHeaders {
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(ForgotPasswordRequest {
+					email: user.email.clone(),
+					cf_turnstile_token: "1x00000000000000000000AA".to_string(),
+				})
+				.build(),
+		)
+		.await
+		.assert_json(&ApiSuccessResponseBody::new(ForgotPasswordResponse));
+
+	// Each request holds a connection of its own while it counts the attempt on
+	// another, so this has to stay below the size of the pool.
+	let guesses = futures::future::join_all((0..8).map(async |_| {
+		setup
+			.make_web_dashboard_call(
+				ApiRequest::<ResetPasswordRequest>::builder()
+					.headers(ResetPasswordRequestHeaders {
+						user_agent: TEST_USER_AGENT,
+					})
+					.body(ResetPasswordRequest {
+						email: user.email.clone(),
+						password: random_password(),
+						verification_token: "999999".to_string(),
+						cf_turnstile_token: "1x00000000000000000000AA".to_string(),
+					})
+					.build(),
+			)
+			.await
+			.json::<ApiErrorResponseBody>()
+			.error
+	}))
+	.await;
+	assert_eq!(guesses, vec![ErrorType::InvalidPasswordResetToken; 8]);
+
+	let attempts = sqlx::query_scalar::<_, Option<i32>>(
+		"SELECT password_reset_attempts FROM \"user\" WHERE email = $1::CITEXT",
+	)
+	.bind(&user.email)
+	.fetch_one(setup.database())
+	.await
+	.expect("attempts query");
+	assert_eq!(attempts, Some(constants::MAX_PASSWORD_RESET_ATTEMPTS));
 }

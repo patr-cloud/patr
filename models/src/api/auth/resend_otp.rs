@@ -1,8 +1,8 @@
 use crate::prelude::*;
 
 macros::declare_api_endpoint!(
-	/// Route to resent an OTP to the linked recovery method opted by the user to
-	/// verify their account. The recovery method can either be an email or a phone number.
+	/// Route to resend the sign-up OTP to an email address. The response is the
+	/// same whether or not an OTP was sent.
 	ResendOtp,
 	POST "/auth/resend-otp",
 	request_headers = {
@@ -11,7 +11,7 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 	},
 	client_type = [WebLogin],

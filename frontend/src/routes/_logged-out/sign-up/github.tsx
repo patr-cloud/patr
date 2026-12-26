@@ -1,12 +1,15 @@
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/solid-router";
+import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
 import type { SocialLoginSetupRequest, SocialLoginSetupResponse } from "~/bindings";
 import { Alert, Button, Input, InputType, useToast } from "~/components";
 import { ButtonVariant } from "~/utils/color";
-import { createAsyncAction, useAuthState } from "~/hooks";
+import { createAsyncAction } from "~/hooks";
+import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
+import { searchString } from "~/utils/validation";
+import GithubInviteRequired from "../-components/github-invite-required";
 
 interface FieldErrors {
 	firstName: string;
@@ -19,8 +22,7 @@ const emptyErrors: FieldErrors = {
 };
 
 const CompleteGithubSignup = () => {
-	const [, setAuthState] = useAuthState();
-	const router = useRouter();
+	const finishLogin = useFinishLogin();
 	const navigate = useNavigate();
 	const toast = useToast();
 
@@ -29,6 +31,7 @@ const CompleteGithubSignup = () => {
 	const [firstName, setFirstName] = createSignal(search().firstName ?? "");
 	const [lastName, setLastName] = createSignal(search().lastName ?? "");
 	const [errors, setErrors] = createSignal<FieldErrors>({ ...emptyErrors });
+	const [isInviteRequired, setIsInviteRequired] = createSignal(false);
 
 	// Redirect to login if we arrive without a setup token
 	onMount(() => {
@@ -76,23 +79,12 @@ const CompleteGithubSignup = () => {
 		});
 
 		if (resp.ok) {
-			const newAuth = {
-				type: "LoggedIn" as const,
-				accessToken: resp.data.accessToken,
-				refreshToken: resp.data.refreshToken,
-			};
-			setAuthState(newAuth);
-			router.update({
-				...router.options,
-				context: {
-					...router.options.context,
-					auth: newAuth,
-				},
-			});
-			await router.invalidate();
-			navigate({ to: "/", replace: true });
+			await finishLogin(resp.data);
 		} else {
 			switch (resp.data?.error) {
+				case "inviteRequired":
+					setIsInviteRequired(true);
+					break;
 				case "socialLoginFailed":
 					toast("Your GitHub session has expired. Please sign in with GitHub again.", "error");
 					navigate({ to: "/login", replace: true });
@@ -108,7 +100,12 @@ const CompleteGithubSignup = () => {
 		<>
 			<Title>Complete Profile | Patr</Title>
 
+			<Show when={isInviteRequired()}>
+				<GithubInviteRequired onRetry={() => setIsInviteRequired(false)} />
+			</Show>
+
 			<form
+				hidden={isInviteRequired()}
 				noValidate
 				onSubmit={async (e) => {
 					e.preventDefault();
@@ -116,7 +113,7 @@ const CompleteGithubSignup = () => {
 						toast("An unexpected error occurred. Please try again.", "error");
 					});
 				}}
-				class="bg-secondary p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-6">
@@ -217,10 +214,10 @@ export const Route = createFileRoute("/_logged-out/sign-up/github")(
 			lastName?: string;
 			email?: string;
 		} => ({
-			setupToken: (search.setupToken as string) || undefined,
-			firstName: (search.firstName as string) || undefined,
-			lastName: (search.lastName as string) || undefined,
-			email: (search.email as string) || undefined,
+			setupToken: searchString(search.setupToken),
+			firstName: searchString(search.firstName),
+			lastName: searchString(search.lastName),
+			email: searchString(search.email),
 		}),
 		component: CompleteGithubSignup,
 	})

@@ -5,6 +5,7 @@ import {
 	Button,
 	ButtonVariant,
 	BindingRows,
+	Checkbox,
 	Link,
 	PageContainer,
 	PageContainerBody,
@@ -15,7 +16,7 @@ import {
 } from "~/components";
 import { createBindingsDraft } from "~/components/binding-rows";
 import { FiCopy, FiMail, FiTrash } from "solid-icons/fi";
-import { useLocation, useNavigate } from "@tanstack/solid-router";
+import { useNavigate } from "@tanstack/solid-router";
 import {
 	createAuthenticatedAction,
 	createPaginationState,
@@ -26,9 +27,9 @@ import {
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { UpdateUserRolesInWorkspaceRequest } from "~/bindings/UpdateUserRolesInWorkspaceRequest";
 import { RemoveUserFromWorkspaceResponse } from "~/bindings/RemoveUserFromWorkspaceResponse";
-import { ResendWorkspaceInviteResponse } from "~/bindings/ResendWorkspaceInviteResponse";
 import { UpdateWorkspaceInviteRolesRequest } from "~/bindings/UpdateWorkspaceInviteRolesRequest";
 import { RoleBindingGrant } from "~/bindings/RoleBindingGrant";
+import { parseDate } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
 import { bindingsToGrants, grantsToBindings } from "~/utils/scope";
 import WorkspaceHeader from "./-components/workspace-header";
@@ -78,7 +79,7 @@ const ManageWorkspace = () => {
 
 	// An expired invite is still listed for a while so it can be resent, but its
 	// link no longer works — say so rather than showing it as merely pending.
-	const isExpired = (expiry: Date) => new Date(expiry).getTime() <= Date.now();
+	const isExpired = (expiry: Date) => (parseDate(expiry)?.getTime() ?? Infinity) <= Date.now();
 
 	const isFirstPage = createMemo(() => !search().page);
 
@@ -161,18 +162,6 @@ const ManageWorkspace = () => {
 	};
 
 	const [selectedKey, setSelectedKey] = createSignal<string | null>(null);
-	// Accept links are only returned when an invite is created or resent, so the
-	// "copy link" button only appears for invites touched in this session.
-	const [inviteLinks, setInviteLinks] = createSignal<Record<string, string>>({});
-
-	// An invite created on the invite page hands its accept link back through
-	// history state, since the token is never retrievable again.
-	const location = useLocation();
-	createEffect(() => {
-		const handoff = (location().state as { newInvite?: { id: string; acceptUrl: string } })?.newInvite;
-		if (!handoff) return;
-		setInviteLinks((prev) => ({ ...prev, [handoff.id]: handoff.acceptUrl }));
-	});
 
 	createEffect(() => {
 		const rows = people();
@@ -194,6 +183,19 @@ const ManageWorkspace = () => {
 	/** Whose removal is waiting for confirmation. */
 	const [deleteRequestedFor, setDeleteRequestedFor] = createSignal<string>();
 	const pendingDelete = () => deleteRequestedFor() === personKey();
+
+	/** How many of the invites that are still out were sent by the selected member. */
+	const sentInviteCount = createMemo(() => {
+		const row = selected();
+		if (row?.kind !== "member") return 0;
+		return (invitesQuery.data ?? []).filter((invite) => invite.invitedBy === row.id).length;
+	});
+	const [cancelInvites, setCancelInvites] = createSignal(false);
+
+	const requestDelete = () => {
+		setCancelInvites(false);
+		setDeleteRequestedFor(personKey());
+	};
 
 	// The selected person's access, edited in place and saved with one button.
 	// The table shows one row per role, so flat grants are grouped.
@@ -254,7 +256,9 @@ const ManageWorkspace = () => {
 
 		if (row.kind === "member") {
 			const response = await httpRequest<RemoveUserFromWorkspaceResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/${row.id}`,
+				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/${row.id}${
+					cancelInvites() ? "?cancelInvites=true" : ""
+				}`,
 				{ method: "DELETE" }
 			);
 			if (!response.ok) {
@@ -263,6 +267,7 @@ const ManageWorkspace = () => {
 			}
 			toast("User removed successfully", "success");
 			refetchMembers();
+			if (cancelInvites()) refetchInvites();
 		} else {
 			const response = await httpRequest(
 				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/invite/${row.id}`,
@@ -286,7 +291,7 @@ const ManageWorkspace = () => {
 		const wsId = workspaceId();
 		if (!wsId) return;
 
-		const response = await httpRequest<ResendWorkspaceInviteResponse>(
+		const response = await httpRequest(
 			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user/invite/${inviteId}/resend`,
 			{ method: "POST" }
 		);
@@ -296,16 +301,14 @@ const ManageWorkspace = () => {
 			return;
 		}
 
-		setInviteLinks((prev) => ({ ...prev, [inviteId]: response.data.acceptUrl }));
 		toast("Invite resent", "success");
 		refetchInvites();
 	};
 
-	const copyInviteLink = async (inviteId: string) => {
-		const link = inviteLinks()[inviteId];
-		if (!link) return;
+	const copyInviteLink = async (inviteId: string, email: string) => {
+		const params = new URLSearchParams({ inviteId, email });
 		try {
-			await navigator.clipboard.writeText(link);
+			await navigator.clipboard.writeText(`${window.location.origin}/accept-invite?${params.toString()}`);
 			toast("Invite link copied", "success");
 		} catch {
 			toast("Couldn't copy the link", "error");
@@ -396,7 +399,7 @@ const ManageWorkspace = () => {
 																	>
 																		{row.subtitle}
 																	</span>
-																	<Show when={row.kind === "invite"}>
+																	<Show when={row.kind === "invite" && !row.expired}>
 																		<span class="shrink-0 text-xs text-grey border border-border-color rounded-xs px-1.5">
 																			Pending
 																		</span>
@@ -431,7 +434,7 @@ const ManageWorkspace = () => {
 								>
 									{(row) => (
 										<div class="p-lg flex flex-col gap-5">
-											<div class="flex items-start justify-between gap-3">
+											<div class="flex flex-wrap items-start justify-between gap-3">
 												<Initials
 													size="lg"
 													styleVariant="medium"
@@ -441,11 +444,13 @@ const ManageWorkspace = () => {
 												<Show when={!pendingDelete() && canEditAccess()}>
 													<div class="flex items-center gap-2">
 														<Show when={row().kind === "invite"}>
-															<Show when={inviteLinks()[row().id]}>
+															<Show when={!row().expired}>
 																<Button
 																	variant={ButtonVariant.Outlined}
 																	class="flex items-center gap-2"
-																	onClick={() => copyInviteLink(row().id)}
+																	onClick={() =>
+																		copyInviteLink(row().id, row().title)
+																	}
 																>
 																	<FiCopy size={14} />
 																	Copy link
@@ -466,7 +471,7 @@ const ManageWorkspace = () => {
 																	? "Revoke invite"
 																	: "Remove member"
 															}
-															onClick={() => setDeleteRequestedFor(personKey())}
+															onClick={requestDelete}
 															class="text-error border border-border-color hover:bg-white/10 p-2 rounded-xs transition-colors cursor-pointer"
 														>
 															<FiTrash size={16} />
@@ -547,6 +552,17 @@ const ManageWorkspace = () => {
 															? `Revoke the invite for ${row().title}?`
 															: `Remove ${row().title} from this workspace?`}
 													</p>
+													<Show when={sentInviteCount() > 0}>
+														<Checkbox
+															checked={cancelInvites}
+															onChange={setCancelInvites}
+															label={
+																sentInviteCount() === 1
+																	? "Also cancel the 1 invite they sent"
+																	: `Also cancel the ${sentInviteCount()} invites they sent`
+															}
+														/>
+													</Show>
 													<div class="flex gap-2 justify-end">
 														<Button
 															variant={ButtonVariant.Outlined}

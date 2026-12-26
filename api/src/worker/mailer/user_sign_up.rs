@@ -6,7 +6,7 @@ use crate::utils::assets::email_images as filters;
 /// The email template for the user sign up email. This email is sent to the
 /// user when they sign up, and contains an OTP for verification.
 #[derive(Debug, Clone, Serialize, Deserialize, EmailTemplate)]
-#[template(path = "user-sign-up", subject = "Verify your account | Patr")]
+#[template(path = "user-sign-up", subject = "Your Patr sign-up code")]
 #[serde(rename_all = "camelCase")]
 pub struct UserSignUpEmail {
 	/// The first name of the user who signed up.
@@ -16,6 +16,6 @@ pub struct UserSignUpEmail {
 	pub email: String,
 	/// The OTP to be sent to the user for verification.
 	pub otp: String,
-	/// The expiry time of the OTP, in a human-readable format.
-	pub otp_expiry: String,
+	/// How long the OTP is valid for.
+	pub otp_expiry: time::Duration,
 }

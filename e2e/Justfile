@@ -3,6 +3,9 @@ set shell := ["bash", "-uc"]
 export PATR__SERVER__BIND_ADDRESS              := "0.0.0.0:3000"
 export PATR__SERVER__API_BASE_PATH             := "/"
 export PATR__SERVER__BASE_DOMAIN               := "patr.cloud"
+# Pinned, so that a local config/api.json can't close sign-ups. `just test`
+# overrides it for the @invite-only pass.
+export PATR__SIGN_UP_MODE                      := "open"
 export PATR__PASSWORD_PEPPER                   := "keyboard cat"
 export PATR__JWT_SECRET                        := "keyboard cat"
 export PATR__PRIMARY_HOSTED_DOMAIN             := "onpatr.cloud"
@@ -58,9 +61,9 @@ export VINXI_PORT := "13030"
 export FRONTEND_URL := "http://localhost:13030"
 export VITE_BASE_URL := "http://localhost:3001"
 # Build the frontend in cloud mode so it matches the cloud-feature API the suite
-# spawns. Without this IS_CLOUD is false (self-hosted) and the cloud-only routes
-# the suite drives — sign-up, confirm-signup, workspace creation, the workspace
-# switcher — 404 / tree-shake out.
+# spawns. Without this IS_CLOUD is false (self-hosted) and the cloud-only parts
+# the suite drives — GitHub login, workspace creation, the workspace switcher —
+# 404 / tree-shake out.
 export VITE_CLOUD_MODE := "true"
 # Cloudflare's always-passes test site key (public; matches the test secret
 # used in PATR__CLOUDFLARE__TURNSTILE_SECRET above).
@@ -99,14 +102,27 @@ test *args:
     node mocks/observability.mjs &
     echo $! > .pids/observability.pid
     until nc -z localhost $OBS_MOCK_PORT; do sleep 0.2; done
-    if [ -n "${API_BIN:-}" ]; then
-        "$API_BIN" &
-    else
-        cargo run --manifest-path ../Cargo.toml -p api &
-    fi
-    echo $! > .pids/api.pid
-    until nc -z localhost 3000; do sleep 0.2; done
-    until nc -z localhost 3001; do sleep 0.2; done
+    start_api() {
+        if [ -n "${API_BIN:-}" ]; then
+            "$API_BIN" &
+        else
+            cargo run --manifest-path ../Cargo.toml -p api &
+        fi
+        echo $! > .pids/api.pid
+        until nc -z localhost 3000; do sleep 0.2; done
+        until nc -z localhost 3001; do sleep 0.2; done
+    }
+    stop_api() {
+        local pid=$(cat .pids/api.pid)
+        kill -TERM -$pid
+        # An open connection can hold up its graceful shutdown.
+        for _ in $(seq 50); do
+            kill -0 -$pid 2>/dev/null || return 0
+            sleep 0.2
+        done
+        kill -KILL -$pid
+    }
+    start_api
     PORT=$VINXI_PORT pnpm --dir ../frontend run start &
     echo $! > .pids/frontend.pid
     until nc -z localhost $VINXI_PORT; do sleep 0.2; done
@@ -114,9 +130,13 @@ test *args:
     # the start of every run, so sharing them meant the @racy pass destroyed the
     # main pass's failure traces before CI could upload them — the reason CI
     # flakes were undebuggable.
-    PW_REPORT_DIR=playwright-report/main pnpm exec playwright test {{args}} --grep-invert @racy --output=test-results/main --pass-with-no-tests; rc1=$?
+    PW_REPORT_DIR=playwright-report/main pnpm exec playwright test {{args}} --grep-invert '@racy|@invite-only' --output=test-results/main --pass-with-no-tests; rc1=$?
     PW_REPORT_DIR=playwright-report/racy pnpm exec playwright test {{args}} --grep @racy --workers=1 --output=test-results/racy --pass-with-no-tests; rc2=$?
-    exit $(( rc1 || rc2 ))
+    # The sign-up mode is only read when the API starts.
+    stop_api
+    PATR__SIGN_UP_MODE=inviteOnly start_api
+    PW_REPORT_DIR=playwright-report/invite-only pnpm exec playwright test {{args}} --grep @invite-only --workers=1 --output=test-results/invite-only --pass-with-no-tests; rc3=$?
+    exit $(( rc1 || rc2 || rc3 ))
 
 serve:
     #!/usr/bin/env bash

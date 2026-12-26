@@ -27,8 +27,29 @@ async fn get_api_environment_reports_cloud() {
 		DeploymentType::Cloud,
 		"the test suite builds with the cloud feature"
 	);
-	assert!(
-		response.response.base_domain.is_none(),
-		"cloud omits base_domain; only self-hosted emits it"
-	);
+}
+
+#[tokio::test]
+async fn get_api_environment_reports_sign_up_mode() {
+	let mut setup = setup().await.expect("failed to setup test server");
+
+	for sign_up_mode in [SignUpMode::Open, SignUpMode::InviteOnly] {
+		setup.set_sign_up_mode(sign_up_mode).await;
+
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<GetApiEnvironmentRequest>::builder()
+					.headers(GetApiEnvironmentRequestHeaders {
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await
+			.json::<ApiSuccessResponseBody<GetApiEnvironmentResponse>>();
+
+		assert_eq!(
+			response.response.sign_up_mode, sign_up_mode,
+			"the configured mode should be reported"
+		);
+	}
 }

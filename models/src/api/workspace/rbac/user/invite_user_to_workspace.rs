@@ -35,9 +35,9 @@ macros::declare_api_endpoint!(
 		/// The ID of the created invite
 		#[serde(flatten)]
 		pub id: OnlyId,
-		/// The accept link for this invite, containing the plaintext token. This
-		/// is the only time the token is returned (it is stored hashed), so the
-		/// caller can offer a "copy link" affordance right after inviting.
+		/// The accept link for this invite, so the caller can offer a "copy link"
+		/// affordance right after inviting. It only works for whoever owns the
+		/// invited email address.
 		pub accept_url: String,
 	},
 	client_type = [WebLogin],

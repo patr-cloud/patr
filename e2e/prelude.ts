@@ -11,6 +11,7 @@ export {
 	createUserWithWorkspace,
 	createUserWithWorkspaces,
 	createPendingSignup,
+	inviteToWorkspace,
 	addMemberToWorkspace,
 	createSecondMemberWithRole,
 	createSecondUserNoMembership,
@@ -56,6 +57,7 @@ export {
 	backdatePasswordResetToken,
 	backdateWebLoginExpiry,
 	deleteWebLogin,
+	seedWorkspaceInvite,
 	sql,
 } from '@/helpers/db';
 

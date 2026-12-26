@@ -64,6 +64,11 @@ export function validatePassword(value: string): {
 	valid: boolean;
 	error?: string;
 } {
+	// The backend trims the password before checking its length.
+	if (value.trim().length < 8) {
+		return { valid: false, error: "Password must be at least 8 characters" };
+	}
+
 	let hasDigit = false;
 	let hasUppercase = false;
 	let hasLowercase = false;
@@ -131,11 +136,7 @@ export interface PasswordStrengthResult {
  *   back to a length heuristic (< 12 = good, >= 12 = strong) so the meter still
  *   works on the first keystrokes.
  *
- * In both paths a password shorter than 8 characters is capped at `fair`, since
- * the backend rejects it for length regardless of composition.
- *
- * The requirements list surfaces every individual rule (including the 8-char
- * minimum, which `validatePassword` itself does not check).
+ * The requirements list surfaces every individual rule.
  */
 export function passwordStrength(value: string, score?: number): PasswordStrengthResult {
 	let hasDigit = false;
@@ -160,10 +161,6 @@ export function passwordStrength(value: string, score?: number): PasswordStrengt
 
 	if (!validatePassword(value).valid) {
 		return { tier: "weak", segments: 1, color: "error", requirements };
-	}
-	// Never advertise more than "fair" for a password the backend rejects for length.
-	if (value.length < 8) {
-		return { tier: "fair", segments: 2, color: "warning", requirements };
 	}
 
 	if (score !== undefined) {
@@ -235,6 +232,17 @@ export function requireUuidParam(id: string): void {
 	if (!/^[0-9a-f]{32}$/i.test(id)) {
 		throw notFound();
 	}
+}
+
+/**
+ * Reads a search param as a string. Use it in `validateSearch` instead of a
+ * cast: the router parses values as JSON, so `?otp=123456` arrives as a number,
+ * and a crafted link can make a value an object. Solid's server renderer takes
+ * an object for finished HTML and doesn't escape it.
+ */
+export function searchString(value: unknown): string | undefined {
+	if (typeof value === "number") return String(value);
+	return typeof value === "string" && value ? value : undefined;
 }
 
 export {

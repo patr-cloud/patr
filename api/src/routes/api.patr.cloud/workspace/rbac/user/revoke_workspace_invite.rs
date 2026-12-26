@@ -31,29 +31,25 @@ pub async fn revoke_workspace_invite(
 	info!("Revoking invite `{invite_id}` from workspace `{workspace_id}`");
 
 	// Scope the lookup to the workspace so an admin of one workspace cannot
-	// touch invites belonging to another.
-	let exists = query!(
+	// touch invites belonging to another. Locked so that an accept in flight
+	// finishes first, and there is nothing left to revoke if it went through.
+	query!(
 		r#"
-		SELECT EXISTS(
-			SELECT
-				1
-			FROM
-				workspace_user_invite
-			WHERE
-				id = $1 AND
-				workspace_id = $2
-		) AS "exists!: bool";
+		SELECT
+			id
+		FROM
+			workspace_user_invite
+		WHERE
+			id = $1 AND
+			workspace_id = $2
+		FOR UPDATE;
 		"#,
 		invite_id,
 		workspace_id,
 	)
-	.fetch_one(&mut **database)
+	.fetch_optional(&mut **database)
 	.await?
-	.exists;
-
-	if !exists {
-		return Err(ErrorType::InviteNotFound);
-	}
+	.ok_or(ErrorType::InviteNotFound)?;
 
 	// Delete the role rows first (no cascade), then the invite itself.
 	query!(

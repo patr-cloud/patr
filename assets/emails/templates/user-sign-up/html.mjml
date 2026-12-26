@@ -52,8 +52,8 @@
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            >Enter the code below to verify your email address and complete your
-            Patr sign-up:</mj-text
+            >Use this code to finish creating your Patr account for
+            <b>{{ email }}</b>:</mj-text
           >
         </mj-column>
       </mj-section>
@@ -72,11 +72,8 @@
       </mj-section>
       <mj-section padding="10px 40px">
         <mj-column>
-          <mj-text align="center" padding="0 0 10px 0"
-            >Or click the button below:</mj-text
-          >
           <mj-button
-            href="https://app.patr.cloud/sign-up/confirm?otp={{ otp|urlencode }}&amp;email={{ email|urlencode }}"
+            href="{{ globals.dashboard_url }}/sign-up/confirm?otp={{ otp|urlencode }}&amp;email={{ email|urlencode }}"
             >Verify Email</mj-button
           >
           <mj-text
@@ -85,14 +82,14 @@
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud/sign-up/confirm?otp={{ otp|urlencode }}&amp;email={{ email|urlencode }}
+            {{ globals.dashboard_url }}/sign-up/confirm?otp={{ otp|urlencode }}&amp;email={{ email|urlencode }}
           </mj-text>
         </mj-column>
       </mj-section>
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            >This code will expire in <b>{{ otp_expiry }}</b
+            >This code expires in <b>{{ otp_expiry|human_duration }}</b
             >.</mj-text
           >
         </mj-column>
@@ -100,8 +97,8 @@
       <mj-section padding="10px 40px 0 40px">
         <mj-column>
           <mj-text
-            >If you did not create an account, you can safely ignore this
-            email.</mj-text
+            >If you didn't ask for this, you can ignore this email. No account is
+            created without the code.</mj-text
           >
         </mj-column>
       </mj-section>

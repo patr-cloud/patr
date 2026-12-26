@@ -12,8 +12,6 @@ mod create_account;
 mod docker_login;
 /// The endpoint to trigger a forgot password flow
 mod forgot_password;
-/// The endpoint to check if an email is valid
-mod is_email_valid;
 /// The endpoint to login
 mod login;
 /// The endpoint to logout
@@ -30,7 +28,6 @@ pub use self::{
 	create_account::*,
 	docker_login::*,
 	forgot_password::*,
-	is_email_valid::*,
 	login::*,
 	logout::*,
 	renew_access_token::*,

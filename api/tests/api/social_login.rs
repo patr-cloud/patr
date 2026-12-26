@@ -3,8 +3,9 @@ use api::{
 	redis::keys as redis_keys,
 };
 use models::{
+	ApiErrorResponseBody,
 	ApiSuccessResponseBody,
-	api::{auth::*, user::*},
+	api::{SignUpMode, auth::*, user::*, workspace::rbac::user::*},
 	utils::Uuid,
 };
 
@@ -312,5 +313,108 @@ async fn social_login_setup_email_taken() {
 		response.status_code().is_client_error(),
 		"expected client error for taken email, got {}",
 		response.status_code()
+	);
+}
+
+/// On an invite-only instance, a new GitHub user needs a live invite too. A
+/// refusal keeps the setup token, so they can try again with the same one.
+#[tokio::test]
+async fn social_login_setup_needs_an_invite_when_invite_only() {
+	let mut setup = setup().await.expect("failed to setup test server");
+	let admin = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&admin.access_token).await;
+	let role = setup
+		.create_test_role(&admin.access_token, workspace.id)
+		.await;
+	setup.set_sign_up_mode(SignUpMode::InviteOnly).await;
+
+	let email = format!("{}@example.com", random_name(8));
+	let setup_token = seed_github_setup(&setup, &email.to_uppercase()).await;
+	let complete_setup = || {
+		setup.make_web_dashboard_call(
+			ApiRequest::<SocialLoginSetupRequest>::builder()
+				.path(SocialLoginSetupPath {
+					provider: SocialLoginProvider::GitHub,
+				})
+				.headers(SocialLoginSetupRequestHeaders {
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(SocialLoginSetupRequest {
+					setup_token: setup_token.clone(),
+					first_name: "Octo".to_string(),
+					last_name: "Cat".to_string(),
+				})
+				.build(),
+		)
+	};
+	let accounts = || {
+		sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM \"user\" WHERE email = $1::CITEXT")
+			.bind(&email)
+			.fetch_one(setup.database())
+	};
+
+	let response = complete_setup().await;
+	assert_eq!(response.status_code(), StatusCode::FORBIDDEN);
+	assert_eq!(
+		response.json::<ApiErrorResponseBody>().error,
+		ErrorType::InviteRequired
+	);
+	assert_eq!(accounts().await.expect("account query"), 0);
+
+	let invite_id = setup
+		.make_web_dashboard_call(
+			ApiRequest::<InviteUserToWorkspaceRequest>::builder()
+				.path(InviteUserToWorkspacePath {
+					workspace_id: workspace.id,
+				})
+				.headers(InviteUserToWorkspaceRequestHeaders {
+					authorization: admin.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(InviteUserToWorkspaceRequest {
+					email: email.clone(),
+					roles: vec![RoleBindingGrant {
+						role_id: role.id,
+						resource_id: workspace.id,
+					}],
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<InviteUserToWorkspaceResponse>>()
+		.response
+		.id
+		.id;
+
+	setup
+		.execute_sql(&format!(
+			"UPDATE workspace_user_invite SET expiry = NOW() - INTERVAL '1 minute' \
+			 WHERE id = '{invite_id}'"
+		))
+		.await;
+	assert_eq!(
+		complete_setup().await.json::<ApiErrorResponseBody>().error,
+		ErrorType::InviteRequired,
+		"an expired invite should not count"
+	);
+	assert_eq!(accounts().await.expect("account query"), 0);
+
+	setup
+		.execute_sql(&format!(
+			"UPDATE workspace_user_invite SET expiry = NOW() + INTERVAL '1 day' \
+			 WHERE id = '{invite_id}'"
+		))
+		.await;
+	assert_eq!(
+		complete_setup().await.status_code(),
+		StatusCode::ACCEPTED,
+		"the setup should go through once there is a live invite"
+	);
+	assert_eq!(accounts().await.expect("account query"), 1);
+
+	// Going through consumed the token.
+	assert_eq!(
+		complete_setup().await.json::<ApiErrorResponseBody>().error,
+		ErrorType::SocialLoginFailed
 	);
 }

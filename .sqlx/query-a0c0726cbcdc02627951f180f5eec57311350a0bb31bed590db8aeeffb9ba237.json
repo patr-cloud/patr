@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE TABLE workspace_user_invite(id UUID NOT NULL, workspace_id UUID NOT NULL, email CITEXT NOT NULL, expiry TIMESTAMPTZ NOT NULL, invited_by UUID NOT NULL, created TIMESTAMPTZ NOT NULL);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a0c0726cbcdc02627951f180f5eec57311350a0bb31bed590db8aeeffb9ba237"
+}

@@ -16,6 +16,6 @@ pub struct ForgotPasswordEmail {
 	pub email: String,
 	/// The OTP code to be sent to the user for password reset verification.
 	pub otp_code: String,
-	/// The expiry time of the OTP, in a human-readable format.
-	pub otp_expiry: String,
+	/// How long the OTP is valid for.
+	pub otp_expiry: time::Duration,
 }

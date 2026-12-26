@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_to_sign_up(email, first_name, last_name,  otp_hash, otp_expiry, sign_up_attempts) VALUES ($1, $2, $3,  $4, $5, 0) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email, first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name, otp_hash = CASE WHEN user_to_sign_up.otp_expiry > $6 THEN user_to_sign_up.otp_hash ELSE EXCLUDED.otp_hash END, otp_expiry = CASE WHEN user_to_sign_up.otp_expiry > $6 THEN user_to_sign_up.otp_expiry ELSE EXCLUDED.otp_expiry END RETURNING otp_hash = $4 AS \"is_otp_replaced!\";",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_otp_replaced!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0746300db574c401b0f2ab26dbd5f3450375ddde2abfa4fc8144ee7bcc020f4c"
+}

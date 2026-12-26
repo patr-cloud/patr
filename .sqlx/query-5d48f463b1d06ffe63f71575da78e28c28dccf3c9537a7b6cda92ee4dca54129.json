@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_to_sign_up SET sign_up_attempts = sign_up_attempts + 1 WHERE email = $1::CITEXT AND otp_expiry > NOW() AND sign_up_attempts < $2 RETURNING *;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "first_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "last_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "otp_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "otp_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "otp_expiry",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "otp_expiry"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sign_up_attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "user_to_sign_up",
+            "name": "sign_up_attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5d48f463b1d06ffe63f71575da78e28c28dccf3c9537a7b6cda92ee4dca54129"
+}

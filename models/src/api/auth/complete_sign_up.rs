@@ -1,4 +1,7 @@
-use crate::{prelude::*, utils::constants::OTP_VERIFICATION_TOKEN_REGEX};
+use crate::{
+	prelude::*,
+	utils::{constants::OTP_VERIFICATION_TOKEN_REGEX, validate_password},
+};
 
 macros::declare_api_endpoint!(
 	/// Route when user verifies his identity/recovery-method by entering the OTP
@@ -12,11 +15,22 @@ macros::declare_api_endpoint!(
 	},
 	request = {
 		/// The email address of the user verifying their account
-		#[preprocess(trim, email)]
+		#[preprocess(trim, lowercase, email)]
 		pub email: String,
 		/// The OTP which will validate the verification
 		#[preprocess(trim, length(min = 6, max = 7), regex = OTP_VERIFICATION_TOKEN_REGEX)]
 		pub verification_token: String,
+		/// The password for the new account. It is only asked for along with the
+		/// OTP, so that it always comes from whoever owns the email address.
+		///
+		/// The password policy:
+		/// Minimum length (often at least 8 characters).
+		/// At least one uppercase letter.
+		/// At least one lowercase letter.
+		/// At least one digit.
+		/// At least one special character (e.g., !@#$%^&*)
+		#[preprocess(trim, length(min = 8), custom = "validate_password")]
+		pub password: String,
 		/// The Cloudflare Turnstile token to verify that the request is made by a human
 		#[preprocess(trim, length(min = 1))]
 		pub cf_turnstile_token: String,
