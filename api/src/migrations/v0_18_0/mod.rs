@@ -44,3 +44,4 @@ mod m041_backfill_deployment_kv;
 mod m042_drop_sign_up_password;
 mod m043_drop_invite_token;
 mod m044_oauth_provider;
+mod m045_oauth_login_resources;
