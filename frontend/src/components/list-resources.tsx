@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { get, parseCamelCase } from "~/utils/func";
 import { useWorkspaceResourcesQuery } from "~/hooks/fetch/resources";
-import InputDropdownCheckbox from "./input-dropdown-checkbox";
+import InputDropdownCheckbox from "~/components/input-dropdown-checkbox";
 import { MaybeAccessor } from "~/utils/types";
 
 const ListResources = (props: {

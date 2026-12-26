@@ -1,6 +1,6 @@
 import { httpRequest } from "~/utils/http-request";
-import { createAsyncAction } from "./actions";
-import { useAuthState } from "./state-hooks";
+import { createAsyncAction } from "~/hooks/actions";
+import { useAuthState } from "~/hooks/state-hooks";
 
 /** How long logging out waits for the server before going ahead without it. */
 const LOGOUT_TIMEOUT_MS = 5000;

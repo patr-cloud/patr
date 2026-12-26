@@ -1,9 +1,9 @@
 import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { FiX } from "solid-icons/fi";
-import IconButton from "./icon-button";
-import InputDropdown, { InputDropdownOption } from "./input-dropdown";
-import ScopePicker from "./scope-picker";
-import type { Binding } from "./binding-rows";
+import IconButton from "~/components/icon-button";
+import InputDropdown, { InputDropdownOption } from "~/components/input-dropdown";
+import ScopePicker from "~/components/binding-rows/scope-picker";
+import type { Binding } from "~/components/binding-rows";
 
 /** Columns shared by the add row and every table row, so they line up. */
 export const BINDING_GRID =

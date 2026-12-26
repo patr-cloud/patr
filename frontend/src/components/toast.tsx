@@ -2,7 +2,7 @@ import { Portal } from "solid-js/web";
 import { createContext, createEffect, For, onCleanup, ParentProps, useContext } from "solid-js";
 import { createStore, SetStoreFunction } from "solid-js/store";
 import { FiAlertCircle, FiCheckCircle, FiInfo } from "solid-icons/fi";
-import MotionList from "./motion/motion-list";
+import MotionList from "~/components/motion/motion-list";
 
 export interface ToastData {
 	id: number;

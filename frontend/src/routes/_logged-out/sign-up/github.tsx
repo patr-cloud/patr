@@ -9,7 +9,7 @@ import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { searchString } from "~/utils/validation";
-import GithubInviteRequired from "../-components/github-invite-required";
+import GithubInviteRequired from "~/routes/_logged-out/-components/github-invite-required";
 
 interface FieldErrors {
 	firstName: string;

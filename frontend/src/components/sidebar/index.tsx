@@ -17,7 +17,7 @@ import { IS_CLOUD } from "~/utils/env";
 
 // Lazy + IS_CLOUD-gated so Vite tree-shakes the switcher chunk out of
 // self-hosted bundles entirely.
-const WorkspaceSwitcher = IS_CLOUD ? lazy(() => import("./workspace-switcher")) : null;
+const WorkspaceSwitcher = IS_CLOUD ? lazy(() => import("~/components/sidebar/workspace-switcher")) : null;
 
 interface SidebarItemProps {
 	label: string;

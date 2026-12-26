@@ -4,8 +4,8 @@ import { DASHBOARD_URL } from '@/helpers/urls';
 import { HYDRATION_TIMEOUT } from '@/helpers/config';
 
 // Frontend reference:
-//   frontend/src/components/no-workspace.tsx  (zero-workspace screen)
-//   frontend/src/components/create-first-workspace.tsx  (its create form)
+//   frontend/src/components/no-workspace/index.tsx  (zero-workspace screen)
+//   frontend/src/components/no-workspace/create-first-workspace.tsx  (its create form)
 //   frontend/src/routes/_logged-in/_workspaced/workspace_/new.tsx
 //   frontend/src/routes/_logged-in/_workspaced/workspace/index.tsx
 //   frontend/src/components/sidebar/workspace-switcher.tsx

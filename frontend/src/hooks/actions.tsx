@@ -1,7 +1,6 @@
 import { createSignal, JSX } from "solid-js";
 import { useToast } from "~/components/toast";
-import { useAuthState } from "./state-hooks";
-import { useLastWorkspaceId } from "./state-hooks";
+import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 
 /** How long a button shows its tick after the action has worked. */
 const DONE_MS = 900;

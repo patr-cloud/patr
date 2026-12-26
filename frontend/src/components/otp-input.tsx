@@ -1,5 +1,5 @@
 import { For } from "solid-js";
-import { InputType } from "./input";
+import { InputType } from "~/components/input";
 import { MaybeAccessor } from "~/utils/types";
 import { get, variantBgClass } from "~/utils/func";
 

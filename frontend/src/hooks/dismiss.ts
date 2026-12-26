@@ -1,5 +1,5 @@
 import { Accessor, createEffect, onCleanup } from "solid-js";
-import useClickOutside from "./click-outside";
+import useClickOutside from "~/hooks/click-outside";
 
 /**
  * Closes a menu on a click outside it or on Escape. Escape puts the focus back on

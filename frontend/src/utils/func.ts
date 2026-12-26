@@ -1,7 +1,7 @@
 import type { ResourceTypeName } from "~/bindings/ResourceTypeName";
 import { Accessor, JSX } from "solid-js";
-import { ButtonVariant, ButtonVariantEnum, Color } from "./color";
-import { ActionTypes, ResourceTypes } from "./types";
+import { ButtonVariant, ButtonVariantEnum, Color } from "~/utils/color";
+import { ActionTypes, ResourceTypes } from "~/utils/types";
 
 const resourceActionMap: Record<ResourceTypes, ActionTypes[]> = {
 	billing: ["view", "edit", "makePayment"],

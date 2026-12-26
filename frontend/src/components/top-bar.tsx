@@ -1,8 +1,8 @@
 import { Link, useMatches, useRouter } from "@tanstack/solid-router";
 import { Component, Show } from "solid-js";
 import { FiMenu, FiArrowLeft } from "solid-icons/fi";
-import UserDropdown from "./user-dropdown";
-import { useSidebar } from "./sidebar/context";
+import UserDropdown from "~/components/user-dropdown";
+import { useSidebar } from "~/components/sidebar/context";
 
 const TopBar: Component = () => {
 	const sidebar = useSidebar();

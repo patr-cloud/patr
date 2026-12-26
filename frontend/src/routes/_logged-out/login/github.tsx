@@ -6,7 +6,7 @@ import { morphCard, useToast } from "~/components";
 import { useFinishLogin } from "~/hooks/use-finish-login";
 import { cloudOnly } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
-import GithubInviteRequired from "../-components/github-invite-required";
+import GithubInviteRequired from "~/routes/_logged-out/-components/github-invite-required";
 
 const GithubCallback = () => {
 	const finishLogin = useFinishLogin();

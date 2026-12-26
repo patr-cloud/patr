@@ -2,7 +2,6 @@ import { useParams } from "@tanstack/solid-router";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createMemo, For, Show, Suspense } from "solid-js";
 import {
-	AccessRow,
 	BindingRows,
 	Button,
 	ButtonVariant,
@@ -10,8 +9,10 @@ import {
 	Presence,
 	UnsavedChangesGuard,
 	useToast,
+	createBindingsDraft,
+	type Binding,
 } from "~/components";
-import { createBindingsDraft, type Binding } from "~/components/binding-rows";
+import AccessRow from "~/routes/_logged-in/_workspaced/workspace/-components/access-row";
 import { RoleBindingGrant } from "~/bindings/RoleBindingGrant";
 import { UpdateUserRolesInWorkspaceRequest } from "~/bindings/UpdateUserRolesInWorkspaceRequest";
 import { useMembersQuery, useRoleBindingsQuery } from "~/hooks/fetch";

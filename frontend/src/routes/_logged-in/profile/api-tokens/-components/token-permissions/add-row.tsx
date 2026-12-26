@@ -1,13 +1,13 @@
 import { createSignal, Show } from "solid-js";
-import Button from "./button";
+import Button from "~/components/button";
 import { ButtonVariant } from "~/utils/color";
-import Input from "./input";
-import InputDropdown, { InputDropdownOption } from "./input-dropdown";
-import InputDropdownCheckbox from "./input-dropdown-checkbox";
-import ListResources from "./list-resources";
-import { PERMISSION_GRID, scopeOptions } from "./token-permission-row";
+import Input from "~/components/input";
+import InputDropdown, { InputDropdownOption } from "~/components/input-dropdown";
+import InputDropdownCheckbox from "~/components/input-dropdown-checkbox";
+import ListResources from "~/components/list-resources";
+import { PERMISSION_GRID, scopeOptions } from "./row";
 import { Scope, scopableResourceType } from "~/utils/scope";
-import type { PermissionInfo } from "./token-permission-editor";
+import type { PermissionInfo } from "./editor";
 
 interface TokenPermissionAddRowProps {
 	workspaceId: string;

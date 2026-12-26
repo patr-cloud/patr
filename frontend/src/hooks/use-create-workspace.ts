@@ -2,9 +2,9 @@ import { createSignal } from "solid-js";
 import { useQueryClient } from "@tanstack/solid-query";
 import { CreateWorkspaceResponse } from "~/bindings";
 import { useToast } from "~/components/toast";
-import { createAsyncAction } from "./actions";
-import { useAuthState, useLastWorkspaceId } from "./state-hooks";
-import { workspacesKeys } from "./query-keys";
+import { createAsyncAction } from "~/hooks/actions";
+import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
+import { workspacesKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 
 /** Options for {@link useCreateWorkspace}. */

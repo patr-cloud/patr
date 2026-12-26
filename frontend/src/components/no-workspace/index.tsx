@@ -13,7 +13,7 @@ import { parseDate } from "~/utils/func";
 
 // Lazy + IS_CLOUD-gated so the form tree-shakes out of the self-hosted bundle,
 // which has no create-workspace flow.
-const CreateFirstWorkspace = IS_CLOUD ? lazy(() => import("~/components/create-first-workspace")) : null;
+const CreateFirstWorkspace = IS_CLOUD ? lazy(() => import("~/components/no-workspace/create-first-workspace")) : null;
 
 /** What's between the invites and the form. Part of what opens and closes, so the form slides along. */
 const spacing = IS_CLOUD ? "pb-8" : "";

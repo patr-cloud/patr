@@ -1,7 +1,7 @@
 import { createMemo, mergeProps, ParentProps, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Transition } from "solid-transition-group";
-import { onEnter, onExit } from "./settle";
+import { onEnter, onExit } from "~/components/motion/settle";
 
 /** How an element enters and leaves. Each kind is a pair of classes in `app.css`. */
 export type PresenceKind =

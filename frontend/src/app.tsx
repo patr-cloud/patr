@@ -1,10 +1,10 @@
-import "./app.css";
+import "~/app.css";
 import { RouterProvider } from "@tanstack/solid-router";
 import { MetaProvider } from "@solidjs/meta";
 import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { createAppRouter } from "./router";
+import { createAppRouter } from "~/router";
 import { AuthStateProvider, LastWorkspaceIdProvider, useAuthState } from "~/hooks/state-hooks";
-import { ToastProvider, useToast } from "./components";
+import { ToastProvider, useToast } from "~/components";
 import { isServer } from "solid-js/web";
 import { ParentProps } from "solid-js";
 

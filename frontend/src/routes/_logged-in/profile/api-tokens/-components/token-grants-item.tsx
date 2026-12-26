@@ -1,6 +1,7 @@
 import { Show, Suspense } from "solid-js";
-import { Checkbox, Collapse, LoadingState, Presence, Radio, TokenPermissionEditor } from "~/components";
-import type { PermissionGrant } from "~/components/token-permission-editor";
+import { Checkbox, Collapse, LoadingState, Presence, Radio } from "~/components";
+import TokenPermissionEditor from "./token-permissions/editor";
+import type { PermissionGrant } from "./token-permissions/editor";
 import { WithId, Workspace } from "~/bindings";
 
 interface TokenGrantsItemProps {

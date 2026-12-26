@@ -1,7 +1,7 @@
 import { JSX, ParentProps, createSignal, mergeProps, onCleanup } from "solid-js";
 import { MaybeAccessor } from "~/utils/types";
 import { get } from "~/utils/func";
-import Presence from "./motion/presence";
+import Presence from "~/components/motion/presence";
 
 interface TooltipProps {
 	/**

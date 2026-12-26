@@ -5,9 +5,9 @@ import { useClickOutside } from "~/hooks";
 import { createDropdownPosition } from "~/hooks/dropdown-position";
 import { get, variantBgClass } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
-import { LoadingSpinner } from "./loading-spinner";
-import IconSwap from "./motion/icon-swap";
-import Presence from "./motion/presence";
+import { LoadingSpinner } from "~/components/loading-spinner";
+import IconSwap from "~/components/motion/icon-swap";
+import Presence from "~/components/motion/presence";
 
 /// The Type of the input
 const InputType = {

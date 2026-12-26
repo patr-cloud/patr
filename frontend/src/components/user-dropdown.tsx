@@ -3,13 +3,13 @@ import { createSignal } from "solid-js";
 import { FiKey, FiSettings, FiLogOut } from "solid-icons/fi";
 import { useDismiss } from "~/hooks";
 import { useLogout } from "~/hooks/use-logout";
-import CopyableField from "./copyable-field";
-import { LoadingSpinner } from "./loading-spinner";
+import CopyableField from "~/components/copyable-field";
+import { LoadingSpinner } from "~/components/loading-spinner";
 import { CopyableFieldVariant } from "~/utils/color";
-import Initials from "./initials";
+import Initials from "~/components/initials";
 import { useUserInfoQuery } from "~/hooks/fetch";
-import IconSwap from "./motion/icon-swap";
-import Presence from "./motion/presence";
+import IconSwap from "~/components/motion/icon-swap";
+import Presence from "~/components/motion/presence";
 
 const UserDropdown = () => {
 	const [isOpen, setIsOpen] = createSignal(false);

@@ -13,8 +13,8 @@ import {
 	PageContainerBody,
 	PageContainerHead,
 	useToast,
+	type Binding,
 } from "~/components";
-import type { Binding } from "~/components/binding-rows";
 import { createFormAction, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { scopeResources } from "~/utils/scope";

@@ -1,7 +1,7 @@
 import { createSignal, JSX } from "solid-js";
 import { useDismiss } from "~/hooks";
-import IconButton from "./icon-button";
-import Presence from "./motion/presence";
+import IconButton from "~/components/icon-button";
+import Presence from "~/components/motion/presence";
 
 interface InfoPopupProps {
 	triggerIcon: () => JSX.Element;

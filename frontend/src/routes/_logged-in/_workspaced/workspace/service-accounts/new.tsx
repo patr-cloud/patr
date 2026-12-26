@@ -19,8 +19,8 @@ import {
 	PageContainerHead,
 	UnsavedChangesGuard,
 	useToast,
+	type Binding,
 } from "~/components";
-import type { Binding } from "~/components/binding-rows";
 import { createFormAction, useGetPermissions, useIsAllowed } from "~/hooks";
 import { useRegistryHost, useRolePicker } from "~/hooks/fetch";
 import { roleKeys, serviceAccountKeys } from "~/hooks/query-keys";

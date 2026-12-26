@@ -23,7 +23,7 @@ import { useFinishLogin } from "~/hooks/use-finish-login";
 import { IS_CLOUD } from "~/utils/env";
 import { readPendingInvite } from "~/utils/pending-invite";
 import { EMAIL_PATTERN, validateEmail } from "~/utils/validation";
-import { setTypedEmail, typedEmail } from "../-components/typed-email";
+import { setTypedEmail, typedEmail } from "~/routes/_logged-out/-components/typed-email";
 
 interface InputFields {
 	email: string;

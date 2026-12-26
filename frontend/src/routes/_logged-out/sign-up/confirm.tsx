@@ -23,7 +23,7 @@ import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { searchString, validatePassword } from "~/utils/validation";
-import { setTypedEmail, typedEmail } from "../-components/typed-email";
+import { setTypedEmail, typedEmail } from "~/routes/_logged-out/-components/typed-email";
 
 const ConfirmSignUp = () => {
 	const navigate = useNavigate();

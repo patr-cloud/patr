@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, 
 import { createStore, produce } from "solid-js/store";
 import { useToast } from "~/components";
 import IconButton from "~/components/icon-button";
-import LogLine from "~/components/log-line";
+import LogLine from "~/components/log-terminal/line";
 import { useAuthState } from "~/hooks";
 import { createQuery } from "~/hooks/create-query";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";

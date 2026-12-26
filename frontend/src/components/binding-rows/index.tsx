@@ -1,11 +1,11 @@
 import { Accessor, createMemo, createSignal, For, JSX, Show, Suspense } from "solid-js";
-import Button from "./button";
-import Input from "./input";
-import InputDropdown, { InputDropdownOption } from "./input-dropdown";
-import ScopePicker from "./scope-picker";
-import BindingRow, { BINDING_GRID } from "./binding-row";
-import Collapse from "./motion/collapse";
-import MotionList from "./motion/motion-list";
+import Button from "~/components/button";
+import Input from "~/components/input";
+import InputDropdown, { InputDropdownOption } from "~/components/input-dropdown";
+import ScopePicker from "~/components/binding-rows/scope-picker";
+import BindingRow, { BINDING_GRID } from "~/components/binding-rows/row";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
 import { createDraft } from "~/hooks";
 import { useResourcesInfoQuery } from "~/hooks/fetch";
 import { ButtonVariant } from "~/utils/color";

@@ -19,10 +19,18 @@ Every value a user types into the deployment environment-variable editor runs th
 
 - `src/routes/` — file-based routes. `_logged-in/` is auth-guarded (`beforeLoad` redirect); route-local components go in a `-components/` subdir (the `-` prefix excludes them from routing); a trailing `_` opts out of layout nesting.
   - **There is no `/onboard` route.** When a user has no workspace, `_workspaced.tsx` renders `<NoWorkspace />` (their pending invites and, on cloud, the create-workspace form) inline in the content area instead of redirecting — don't reintroduce a redirect (it raced the workspace query and hung). Non-workspaced pages like `profile/` sit directly under `_logged-in/`.
-- `src/components/` — reusable components, exported through the `components/index.tsx` barrel. **Import from `~/components`, never deep paths.**
+- `src/components/` — components that more than one page uses, or that any page could, such as `Radio`. They're exported through the `components/index.tsx` barrel.
+  - **One that belongs to a single page goes in that route's `-components/`,** and one that a few routes share in the `-components/` of the folder above them (`workspace/-components/access-row.tsx`).
+  - **A cloud-only component stays in `src/components/`** even if one page uses it, like the form in `no-workspace/`. SolidStart ships every file under `src/routes/` as a chunk of its own, so the self-hosted build would include it.
+  - **Files that only work together share a folder,** named after what the rest of the app imports: `binding-rows/index.tsx`, with `row.tsx` and `scope-picker.tsx` next to it.
 - `src/hooks/` — `state-hooks.tsx` (auth/workspace context), `actions.tsx` (async action wrappers), `query-keys.ts` (centralized query-key factories), `hooks/fetch/*` (one file per domain).
 - `src/bindings/` — **generated** from Rust `models` via ts-rs. Only `index.ts` + `.gitkeep` are committed; the rest is gitignored.
 - Path alias `~/*` → `./src/*`.
+
+## Imports
+
+- **Import with `~/`, never `./` or `../`.** The one exception is a file inside the same route folder: `./-components/info`. ESLint checks this.
+- **Import components from `~/components`,** not from their own files. Inside `src/components/` and `src/hooks/` it's the other way round (`~/components/button`), because the barrel imports those files itself. `metric-card` isn't in the barrel, as it would bring Chart.js along.
 
 ## Generated files — never hand-edit
 

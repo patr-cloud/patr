@@ -1,6 +1,6 @@
-import PageContainerBody from "./page/body";
-import PageContainer from "./page/container";
-import PageContainerHead from "./page/head";
+import PageContainerBody from "~/components/page/body";
+import PageContainer from "~/components/page/container";
+import PageContainerHead from "~/components/page/head";
 
 const NoPermissionPage = (props: { title: string; subTitle?: string; titleUrl?: string; message: string }) => {
 	return (

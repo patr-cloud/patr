@@ -23,7 +23,7 @@ import { httpRequest } from "~/utils/http-request";
 import { readPendingInvite } from "~/utils/pending-invite";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { validateEmail, validateNameField, validatePassword } from "~/utils/validation";
-import { setTypedEmail, typedEmail } from "../-components/typed-email";
+import { setTypedEmail, typedEmail } from "~/routes/_logged-out/-components/typed-email";
 
 interface FieldErrors {
 	firstName: string;

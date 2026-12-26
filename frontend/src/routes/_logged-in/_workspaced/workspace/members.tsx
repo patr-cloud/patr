@@ -17,8 +17,8 @@ import {
 	UnsavedChangesGuard,
 	useToast,
 	Initials,
+	createBindingsDraft,
 } from "~/components";
-import { createBindingsDraft } from "~/components/binding-rows";
 import { FiCopy, FiMail, FiTrash } from "solid-icons/fi";
 import { useNavigate } from "@tanstack/solid-router";
 import {

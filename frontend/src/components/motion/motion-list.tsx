@@ -1,7 +1,7 @@
 import { mergeProps, ParentProps } from "solid-js";
 import { TransitionGroup } from "solid-transition-group";
-import type { PresenceKind } from "./presence";
-import { onEnter, onExit } from "./settle";
+import type { PresenceKind } from "~/components/motion/presence";
+import { onEnter, onExit } from "~/components/motion/settle";
 
 interface MotionListProps {
 	/**

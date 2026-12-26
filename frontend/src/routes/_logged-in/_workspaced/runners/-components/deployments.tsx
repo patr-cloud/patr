@@ -15,7 +15,7 @@ import {
 } from "~/components";
 import { createPaginationState } from "~/hooks";
 import { useRunnerDeploymentsQuery } from "~/hooks/fetch";
-import DeploymentImageName from "~/components/deployment-image-name";
+import DeploymentImageName from "./deployment-image-name";
 
 interface RunnerDeploymentsProps {
 	runnerId: string;

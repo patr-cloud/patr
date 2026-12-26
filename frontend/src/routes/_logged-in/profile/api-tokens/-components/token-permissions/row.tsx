@@ -1,11 +1,11 @@
 import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { FiX } from "solid-icons/fi";
-import IconButton from "./icon-button";
-import Input from "./input";
-import InputDropdown, { InputDropdownOption } from "./input-dropdown";
-import ListResources from "./list-resources";
+import IconButton from "~/components/icon-button";
+import Input from "~/components/input";
+import InputDropdown, { InputDropdownOption } from "~/components/input-dropdown";
+import ListResources from "~/components/list-resources";
 import { Scope, scopableResourceType, scopeResources } from "~/utils/scope";
-import type { PermissionInfo } from "./token-permission-editor";
+import type { PermissionInfo } from "./editor";
 
 /** The scope choices for a permission, narrowed to what it can actually be scoped to. */
 export const scopeOptions = (resourceType: string | undefined): InputDropdownOption[] => [

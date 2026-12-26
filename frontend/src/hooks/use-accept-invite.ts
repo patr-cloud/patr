@@ -3,9 +3,9 @@ import { useQueryClient } from "@tanstack/solid-query";
 import { AcceptWorkspaceInviteRequest, AcceptWorkspaceInviteResponse, ErrorType } from "~/bindings";
 import { useToast } from "~/components/toast";
 import { httpRequest } from "~/utils/http-request";
-import { useWorkspacesQuery } from "./fetch";
-import { userInviteKeys } from "./query-keys";
-import { useLastWorkspaceId } from "./state-hooks";
+import { useWorkspacesQuery } from "~/hooks/fetch";
+import { userInviteKeys } from "~/hooks/query-keys";
+import { useLastWorkspaceId } from "~/hooks/state-hooks";
 
 /**
  * Shared accept-invite flow used by both the no-workspace screen and the page an

@@ -20,7 +20,7 @@ import { createAsyncAction, useAuthState } from "~/hooks";
 import { useUserInfo } from "~/hooks/state-hooks";
 import { useWorkspacesQuery } from "~/hooks/fetch";
 import { CreateApiTokenRequest, CreateApiTokenResponse } from "~/bindings";
-import { PermissionGrant, toWorkspacePermission } from "~/components/token-permission-editor";
+import { PermissionGrant, toWorkspacePermission } from "./-components/token-permissions/editor";
 import { useNavigate } from "@tanstack/solid-router";
 import ApiTokenModal from "./-components/api-token-modal";
 import TokenGrantsItem from "./-components/token-grants-item";

@@ -2,8 +2,8 @@ import { Accessor, createEffect, createMemo, createSignal, For, Index, onCleanup
 import { FiCheck, FiX } from "solid-icons/fi";
 import { passwordStrength } from "~/utils/validation";
 import { loadEstimator } from "~/utils/password-estimator";
-import IconSwap from "./motion/icon-swap";
-import Presence from "./motion/presence";
+import IconSwap from "~/components/motion/icon-swap";
+import Presence from "~/components/motion/presence";
 
 interface PasswordStrengthProps {
 	/** Accessor for the current password value. */

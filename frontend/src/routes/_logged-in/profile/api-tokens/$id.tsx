@@ -9,7 +9,7 @@ import {
 	PermissionGrant,
 	toPermissionGrants,
 	toWorkspacePermission,
-} from "~/components/token-permission-editor";
+} from "./-components/token-permissions/editor";
 import {
 	Button,
 	ButtonVariant,

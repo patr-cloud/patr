@@ -13,7 +13,6 @@ import {
 	WithId,
 } from "~/bindings";
 import {
-	AccessRow,
 	BindingRows,
 	Button,
 	ButtonVariant,
@@ -35,8 +34,9 @@ import {
 	UnsavedChangesGuard,
 	useToast,
 	fadeNextPage,
+	type Binding,
 } from "~/components";
-import type { Binding } from "~/components/binding-rows";
+import AccessRow from "~/routes/_logged-in/_workspaced/workspace/-components/access-row";
 import { createAuthenticatedAction, createFormAction, useGetPermissions, useIsAllowed, useIsMounted } from "~/hooks";
 import { useAllRolesQuery, useServiceAccountQuery } from "~/hooks/fetch";
 import { roleKeys, serviceAccountKeys } from "~/hooks/query-keys";

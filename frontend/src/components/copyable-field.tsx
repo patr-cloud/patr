@@ -3,8 +3,8 @@ import { createSignal, mergeProps, Show } from "solid-js";
 import { CopyableFieldVariant, CopyableFieldVariantEnum } from "~/utils/color";
 import { get, variantBgClass } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
-import IconButton from "./icon-button";
-import IconSwap from "./motion/icon-swap";
+import IconButton from "~/components/icon-button";
+import IconSwap from "~/components/motion/icon-swap";
 
 interface CopyableFieldProps {
 	/** The text to display and copy */

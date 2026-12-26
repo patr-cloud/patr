@@ -1,9 +1,9 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import Input from "./input";
-import Collapse from "./motion/collapse";
-import MotionList from "./motion/motion-list";
-import TokenPermissionAddRow from "./token-permission-add-row";
-import TokenPermissionRow from "./token-permission-row";
+import Input from "~/components/input";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
+import TokenPermissionAddRow from "./add-row";
+import TokenPermissionRow from "./row";
 import { groupScopes, Scope } from "~/utils/scope";
 import { usePermissionsQuery, useResourcesInfoQuery } from "~/hooks/fetch";
 import { parseCamelCase, parsePermissionName } from "~/utils/func";

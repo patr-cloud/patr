@@ -1,7 +1,7 @@
 import { ParentProps } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
-import Presence from "./presence";
+import Presence from "~/components/motion/presence";
 
 interface CollapseProps {
 	/** Whether the content is open. It is unmounted once it has closed. */

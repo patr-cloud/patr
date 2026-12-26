@@ -1,8 +1,8 @@
 import { createMemo, For, Show, Suspense } from "solid-js";
-import InputDropdown from "./input-dropdown";
-import ListResources from "./list-resources";
-import LoadingState from "./loading-state";
-import Collapse from "./motion/collapse";
+import InputDropdown from "~/components/input-dropdown";
+import ListResources from "~/components/list-resources";
+import LoadingState from "~/components/loading-state";
+import Collapse from "~/components/motion/collapse";
 import { Scope } from "~/utils/scope";
 import { useResourcesInfoQuery, useRoleInfoQuery, usePermissionsQuery } from "~/hooks/fetch";
 import { getResourceEndpoint, parsePermissionName } from "~/utils/func";

@@ -1,7 +1,7 @@
 import { createSignal, For } from "solid-js";
 import { FiX } from "solid-icons/fi";
-import Collapse from "./motion/collapse";
-import MotionList from "./motion/motion-list";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
 
 interface ChipInputProps {
 	/** Current list of values */

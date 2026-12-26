@@ -1,14 +1,14 @@
 import { MaybeAccessor } from "~/utils/types";
-import { InputDropdownOption } from "./input-dropdown";
-import { startsGroup } from "./input";
+import { InputDropdownOption } from "~/components/input-dropdown";
+import { startsGroup } from "~/components/input";
 import { createSignal, For, JSX, mergeProps, Show } from "solid-js";
 import { get, variantBgClass } from "~/utils/func";
 import { FiChevronDown } from "solid-icons/fi";
 import { useClickOutside } from "~/hooks";
 import { createDropdownPosition } from "~/hooks/dropdown-position";
-import Checkbox from "./checkbox";
-import { LoadingSpinner } from "./loading-spinner";
-import Presence from "./motion/presence";
+import Checkbox from "~/components/checkbox";
+import { LoadingSpinner } from "~/components/loading-spinner";
+import Presence from "~/components/motion/presence";
 
 interface InputDropdownCheckboxProps {
 	/** Dropdown Options */

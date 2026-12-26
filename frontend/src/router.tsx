@@ -1,8 +1,8 @@
 import { createRouter, createMemoryHistory } from "@tanstack/solid-router";
-import { routeTree } from "./routeTree.gen";
-import { AuthState } from "./hooks/state-hooks";
+import { routeTree } from "~/routeTree.gen";
+import { AuthState } from "~/hooks/state-hooks";
 import { isServer, getRequestEvent } from "solid-js/web";
-import { trackNavigation, viewTransition } from "./components/motion/navigation";
+import { trackNavigation, viewTransition } from "~/components/motion/navigation";
 
 export interface RouterContext {
 	auth: AuthState | null;

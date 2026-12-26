@@ -1,6 +1,6 @@
 import { QueryKey, useQueryClient } from "@tanstack/solid-query";
 import { Accessor, createMemo } from "solid-js";
-import { useLastWorkspaceId } from "./state-hooks";
+import { useLastWorkspaceId } from "~/hooks/state-hooks";
 
 /**
  * A resource's row in the list pages already loaded, so that its page can show
