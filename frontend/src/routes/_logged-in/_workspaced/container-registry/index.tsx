@@ -28,7 +28,7 @@ const RepositoryCard = (props: { item: WithId<ContainerRepository> }) => {
 			label={`Open repository ${props.item.name}`}
 			link={linkOptions({ to: "/container-registry/$id", params: { id: props.item.id }, search: { tab: "" } })}
 		>
-			<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0 mb-2">
+			<h3 data-morph={morphTarget(props.item.id)} class="font-medium text-white truncate min-w-0 mb-2">
 				{props.item.name}
 			</h3>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-grey">
@@ -164,7 +164,7 @@ const ListContainerRepositories = () => {
 											>
 												<td role="cell" class="flex-2 min-w-0">
 													<span
-														data-morph={morphTarget("name", repo.id)}
+														data-morph={morphTarget(repo.id)}
 														class="truncate font-medium text-white"
 													>
 														{repo.name}

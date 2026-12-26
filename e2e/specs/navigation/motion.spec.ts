@@ -87,6 +87,9 @@ async function createDeployment(
 /** The page's heading for an item: the last breadcrumb. */
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
 
+const sidebarLink = (page: Page, name: string) =>
+	page.getByRole('navigation').getByRole('link', { name, exact: true });
+
 const deleteButton = (page: Page) => page.getByRole('button', { name: 'Delete', exact: true });
 
 test.describe('motion > dialogs [UI]', () => {
@@ -272,6 +275,129 @@ test.describe('motion > opening an item from its list [UI]', () => {
 				timeout: 15_000,
 			});
 			await expect(page.getByText(deployment.name)).toHaveCount(0);
+		});
+	});
+});
+
+test.describe('motion > between pages [UI]', () => {
+	/**
+	 * Does something that changes the page, and returns how its content came in: the
+	 * offsets it moved from, `none` for a fade, or what a view transition moved.
+	 */
+	async function motionOf(page: Page, navigate: () => Promise<void>): Promise<string[]> {
+		type Recorder = { motions: string[]; isRecording?: boolean };
+		await page.evaluate(() => {
+			const recorder = window as unknown as Recorder;
+			recorder.motions = [];
+			if (recorder.isRecording) return;
+			recorder.isRecording = true;
+
+			const animate = Element.prototype.animate;
+			Element.prototype.animate = function (keyframes, options) {
+				const [first] = keyframes as Keyframe[];
+				if (this.closest('[data-scroll-area]')) recorder.motions.push(`${first.translate}`);
+				return animate.call(this, keyframes, options);
+			};
+			const start = document.startViewTransition;
+			document.startViewTransition = function (...args) {
+				const transition = start.apply(this, args);
+				void transition.ready.then(() => {
+					for (const animation of document.getAnimations()) {
+						const target = (animation.effect as KeyframeEffect).pseudoElement;
+						if (target?.startsWith('::view-transition-group')) {
+							recorder.motions.push(target);
+						}
+					}
+				});
+				return transition;
+			};
+		});
+		await navigate();
+		const motions = () =>
+			page.evaluate(() => [...new Set((window as unknown as Recorder).motions)].sort());
+		await expect.poll(async () => (await motions()).length).toBeGreaterThan(0);
+		// Long enough for a second motion to show up, if one were to play on top.
+		await page.waitForTimeout(300);
+		// What a page still has to load fades in by itself afterwards.
+		const all = await motions();
+		const moves = all.filter((motion) => motion !== 'none');
+		return moves.length > 0 ? moves : all;
+	}
+
+	test('pages slide the way their items go in the sidebar, and back again', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await openDomainList(page);
+
+			const secrets = () => sidebarLink(page, 'Secrets').click();
+			expect(await motionOf(page, secrets)).toEqual(['0 14px']);
+			const runners = () => sidebarLink(page, 'Runners').click();
+			expect(await motionOf(page, runners)).toEqual(['0 -14px']);
+
+			await expectUrl(page, /\/runners$/);
+			const goBack = async () => void (await page.goBack());
+			expect(await motionOf(page, goBack)).toEqual(['0 14px']);
+			await expectUrl(page, /\/secrets$/);
+		});
+	});
+
+	test('a page inside another slides in from the side, and the profile fades', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await openDomainList(page);
+
+			const add = () => page.getByRole('link', { name: 'Add Domain', exact: true }).click();
+			expect(await motionOf(page, add)).toEqual(['20px 0']);
+			const domains = () => sidebarLink(page, 'Domains').click();
+			expect(await motionOf(page, domains)).toEqual(['-20px 0']);
+
+			await userMenuButton(page).click();
+			const profile = () => page.locator('a[href="/profile"]').click();
+			expect(await motionOf(page, profile)).toEqual(['none']);
+		});
+	});
+
+	test('workspace settings tabs bring in their content like other tabs', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await page.goto('/workspace', { waitUntil: 'domcontentloaded' });
+			const members = page.getByRole('link', { name: 'Members', exact: true });
+			const motions = await motionOf(page, () => members.click());
+
+			await expectUrl(page, /\/workspace\/members$/);
+			expect(motions).toContain('0 10px');
+			expect(motions).not.toContain('20px 0');
+		});
+	});
+
+	test("only an item's name moves between its list and its page, not its status", async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		const deployment = await createDeployment(api, user);
+		await withPage(browser, user, user.workspaceId, async (page) => {
+			await openDeploymentList(page);
+			const nameAndPage = [
+				'::view-transition-group(morph-name)',
+				'::view-transition-group(page)',
+			];
+			const open = () => deploymentRow(page, deployment.name).click();
+			expect(await motionOf(page, open)).toEqual(nameAndPage);
+			await expect(detailStatus(page, 'Runner offline')).toBeVisible();
+
+			const goBack = async () => void (await page.goBack());
+			expect(await motionOf(page, goBack)).toEqual(nameAndPage);
+			await expect(deploymentRow(page, deployment.name)).toBeVisible();
 		});
 	});
 });

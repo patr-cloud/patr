@@ -48,4 +48,12 @@ declare module "@tanstack/solid-router" {
 	interface Register {
 		router: ReturnType<typeof createAppRouter>;
 	}
+
+	interface StaticDataRouteOption {
+		/**
+		 * For tabs that are routes of their own, such as the workspace settings. Going
+		 * between two brings in the content one block after the other, like other tabs.
+		 */
+		isTab?: boolean;
+	}
 }

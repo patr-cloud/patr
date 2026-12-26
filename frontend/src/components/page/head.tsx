@@ -172,8 +172,7 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 															fallback={
 																<span
 																	data-morph={
-																		crumb().morphId &&
-																		morphTarget("name", crumb().morphId!)
+																		crumb().morphId && morphTarget(crumb().morphId!)
 																	}
 																	class={`inline-block ${wasLoading ? "animate-fade-in" : ""}`}
 																>

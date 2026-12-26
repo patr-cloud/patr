@@ -232,12 +232,7 @@ const DeploymentInfo = () => {
 									<div class="flex items-center justify-end gap-4">
 										<Show when={status()}>
 											{(current) => (
-												<StatusChip
-													morphId={params().id}
-													status={current()}
-													size="md"
-													resourceType="deployment"
-												/>
+												<StatusChip status={current()} size="md" resourceType="deployment" />
 											)}
 										</Show>
 										<Show when={deploymentData()?.shouldRun && deploymentPermissions().stop}>

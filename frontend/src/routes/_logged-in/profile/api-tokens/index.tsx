@@ -111,7 +111,7 @@ const ListApiTokens = () => {
 										>
 											<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
 												<span
-													data-morph={morphTarget("name", token.id)}
+													data-morph={morphTarget(token.id)}
 													class="truncate font-medium text-white"
 												>
 													{token.name}

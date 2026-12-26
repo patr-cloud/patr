@@ -112,7 +112,7 @@ const ListSecretsPage = () => {
 												link={linkOptions({ to: "/secrets/$id", params: { id: item.id } })}
 											>
 												<h3
-													data-morph={morphTarget("name", item.id)}
+													data-morph={morphTarget(item.id)}
 													class="font-medium text-white truncate min-w-0"
 												>
 													{item.name}
@@ -147,7 +147,7 @@ const ListSecretsPage = () => {
 											>
 												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
 													<span
-														data-morph={morphTarget("name", item.id)}
+														data-morph={morphTarget(item.id)}
 														class="truncate font-medium text-white"
 													>
 														{item.name}

@@ -620,6 +620,7 @@ const ManageWorkspace = () => {
 };
 
 export const Route = createFileRoute("/_logged-in/_workspaced/workspace/members")({
+	staticData: { isTab: true },
 	validateSearch: paginationSearch,
 	component: ManageWorkspace,
 });

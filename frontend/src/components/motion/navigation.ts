@@ -1,6 +1,7 @@
 import type { AnyRouter, ParsedLocation } from "@tanstack/solid-router";
 import { Accessor, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
+import { isWithin, SIDEBAR_ITEMS } from "~/components/sidebar/items";
 
 /**
  * How one page in the sidebar gives way to another. `directional` slides the
@@ -22,54 +23,45 @@ type PageMotion =
 	| "back"
 	/** A tab: its blocks follow each other in while the header stays put. */
 	| "cascade"
-	/** A list and one of its items: the item's name and status travel between the two. */
-	| "morph"
-	/** The logged out pages, which share a card. See `morphCard`. */
-	| "card";
+	/** A list and one of its items: the item's name travels between the two. */
+	| "morph";
 
-/** First path segments, in the order the sidebar shows them. */
-const SIDEBAR = ["", "runners", "container-registry", "deployments", "domains", "secrets", "workspace"];
-
-const AUTH_PAGES = ["login", "sign-up", "forgot-password", "reset-password", "accept-invite"];
-
-/** The workspace settings tabs, which are routes of their own. */
-const WORKSPACE_TABS = ["/workspace", "/workspace/members", "/workspace/service-accounts", "/workspace/roles"];
-
-/** A resource's page: the list it's in, then its ID. */
-const RESOURCE_PAGE =
-	/^(\/(?:deployments|runners|container-registry|domains|secrets|workspace\/roles|workspace\/service-accounts|profile\/api-tokens))\/([0-9a-f]{32})$/;
+/** Where a page is in the sidebar, or -1 if it isn't, like the profile. */
+const sidebarIndex = (path: string) => SIDEBAR_ITEMS.findIndex((item) => isWithin(item.href, path));
 
 const segments = (path: string) => path.split("/").slice(1);
 
-/** Which part of the app a page is in. These don't share a layout. */
-const areaOf = (path: string) => {
-	const [first] = segments(path);
-	if (AUTH_PAGES.includes(first)) return "auth";
-	return first === "profile" ? "profile" : "workspace";
-};
+/** What a resource's name is marked with, in its list and in the heading of its page. The two become one that moves. */
+export const morphTarget = (id: string) => `name-${id}`;
 
-/** The resource that opens or closes by going between these pages, if one of them is its list. */
+/**
+ * The resource that opens or closes by going between these pages, if one of them
+ * is its list. Its name has to be on screen, or there's nothing to move.
+ */
 const morphedId = (from: string, to: string) => {
-	const [, list, id] = RESOURCE_PAGE.exec(to) ?? RESOURCE_PAGE.exec(from) ?? [];
-	return list === from || list === to ? id : undefined;
+	const [list, page] = from.length < to.length ? [from, to] : [to, from];
+	const id = page.startsWith(`${list}/`) ? page.slice(list.length + 1) : "";
+	const isShown = /^[0-9a-f]{32}$/.test(id) && !!document.querySelector(`[data-morph="${morphTarget(id)}"]`);
+	return isShown ? id : undefined;
 };
 
 const REVERSED: Partial<Record<PageMotion, PageMotion>> = { up: "down", down: "up", forward: "back", back: "forward" };
 const reverse = (motion: PageMotion) => REVERSED[motion] ?? motion;
 
 const motionBetween = (from: string, to: string): PageMotion => {
-	if (areaOf(from) !== areaOf(to)) return "fade";
-	if (areaOf(to) === "auth") return "card";
-	if (morphedId(from, to)) return "morph";
-	if (WORKSPACE_TABS.includes(from) && WORKSPACE_TABS.includes(to)) return "cascade";
+	const fromIndex = sidebarIndex(from);
+	const toIndex = sidebarIndex(to);
+	const isSameSection = fromIndex === toIndex && segments(from)[0] === segments(to)[0];
 
-	const fromPath = segments(from);
-	const toPath = segments(to);
-	if (fromPath[0] !== toPath[0] && toPath.length === 1) {
-		if (LIST_MOTION === "rise") return "rise";
-		return SIDEBAR.indexOf(toPath[0]) > SIDEBAR.indexOf(fromPath[0]) ? "down" : "up";
+	if (isSameSection) {
+		if (morphedId(from, to)) return "morph";
+		return segments(to).length < segments(from).length ? "back" : "forward";
 	}
-	return fromPath[0] === toPath[0] && toPath.length < fromPath.length ? "back" : "forward";
+	if (fromIndex === -1 || toIndex === -1) return "fade";
+	// A link to something inside another section.
+	if (to !== SIDEBAR_ITEMS[toIndex].href) return "forward";
+	if (LIST_MOTION === "rise") return "rise";
+	return toIndex > fromIndex ? "down" : "up";
 };
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -104,15 +96,9 @@ const pickMotion = (from: ParsedLocation | undefined, to: ParsedLocation): PageM
 		: motionBetween(from.pathname, to.pathname);
 
 	if (motion === "morph" && prefersReducedMotion()) return "fade";
-	if (motion === "morph" && !canMorph) return RESOURCE_PAGE.test(to.pathname) ? "forward" : "back";
+	if (motion === "morph" && !canMorph) return to.pathname.length > from.pathname.length ? "forward" : "back";
 	return motion;
 };
-
-/**
- * The value of `data-morph` for a resource's name or status, in its list and in
- * the heading of its page. The two become one element that moves.
- */
-export const morphTarget = (part: "name" | "status", id: string) => `${part}-${id}`;
 
 const morphStyles = canMorph ? new CSSStyleSheet() : undefined;
 if (morphStyles) document.adoptedStyleSheets.push(morphStyles);
@@ -127,11 +113,7 @@ export const viewTransition = canMorph && {
 		if (!fromLocation || pickMotion(fromLocation, toLocation) !== "morph") return false as const;
 
 		const id = morphedId(fromLocation.pathname, toLocation.pathname);
-		morphStyles?.replaceSync(
-			(["name", "status"] as const)
-				.map((part) => `[data-morph="${morphTarget(part, id!)}"]{view-transition-name:morph-${part}}`)
-				.join("")
-		);
+		morphStyles?.replaceSync(`[data-morph="${morphTarget(id!)}"]{view-transition-name:morph-name}`);
 		return ["morph"];
 	},
 };
@@ -147,16 +129,21 @@ const CASCADE_MS = 1000;
 let cascadedAt = -Infinity;
 
 /** Works out the motion of every navigation, just before its page mounts. Call once per router. */
-export const trackNavigation = (router: AnyRouter) =>
+export const trackNavigation = (router: AnyRouter) => {
+	const isTab = ({ pathname }: ParsedLocation) =>
+		!!router.getMatchedRoutes(pathname)[0].at(-1)?.options.staticData?.isTab;
+
 	router.subscribe("onBeforeRouteMount", ({ fromLocation, toLocation }) => {
 		// Reloading a page, as logging in does, still leaves it the motion it came with.
 		if (fromLocation?.pathname === toLocation.pathname) return;
 
-		const motion = pickMotion(fromLocation, toLocation);
-		pending = { motion, since: performance.now(), card: motion === "card" ? measureCard() : undefined };
+		const isTabSwitch = fromLocation && isTab(fromLocation) && isTab(toLocation);
+		const motion = isTabSwitch ? "cascade" : pickMotion(fromLocation, toLocation);
+		pending = { motion, since: performance.now(), card: motion === "none" ? undefined : measureCard() };
 		fadesNext = false;
 		cascadedAt = -Infinity;
 	});
+};
 
 /** The web animations here outlive an element being taken out and put back, which restarts a CSS animation. */
 const enter = (element: Element, translate: string, duration: number, delay = 0) =>
@@ -226,7 +213,7 @@ const slide = (page: HTMLElement, translate: string, duration: number) => {
 	});
 };
 
-/** The card of a logged out page. */
+/** The card of a logged out page. Between two pages that have one, it resizes instead of the page moving. */
 const CARD = "[data-card]";
 
 /** How the card looked before a change: its height, and where in it each `data-morph` part was. */
@@ -302,7 +289,6 @@ const play = (motion: PageMotion, page: HTMLElement) => {
 		case "up":
 			return slide(page, "0 -14px", 220);
 		case "rise":
-		case "card":
 			return slide(page, "0 8px", 200);
 		case "forward":
 			return slide(page, "20px 0", 220);
@@ -335,14 +321,16 @@ export const createPageMotion = (container: Accessor<HTMLElement | undefined>) =
 			const { motion, since, card: before } = pending;
 			pending = undefined;
 			if (performance.now() - since >= PENDING_MS) return;
+			const cardIn = (page: HTMLElement) => (page.matches(CARD) ? page : page.querySelector<HTMLElement>(CARD));
+			const isCardChange = !!before && pages.some(cardIn);
 			for (const page of pages) {
 				// What both pages have in common holds still, such as the footer of the sign-in pages.
 				const isUnchanged = removed.some((node) => node !== page && node.isEqualNode(page));
 				if (isUnchanged) continue;
 
-				const card = page.matches(CARD) ? page : page.querySelector<HTMLElement>(CARD);
+				const card = cardIn(page);
 				if (card && before) playCard(card, before);
-				else play(motion, page);
+				else play(isCardChange ? "rise" : motion, page);
 			}
 		});
 		observer.observe(element, { childList: true });

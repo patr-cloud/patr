@@ -73,7 +73,7 @@ const RoleRow = (props: { role: WithId<Role>; canDelete: boolean; onDeleted: () 
 			{/* Inner flex ratios below must stay in sync with the parent Table's column_grids. */}
 			<td role="cell" class="w-full">
 				<div class="flex-3 flex items-center justify-start min-w-0">
-					<span data-morph={morphTarget("name", props.role.id)} class="truncate font-medium text-white">
+					<span data-morph={morphTarget(props.role.id)} class="truncate font-medium text-white">
 						{props.role.name}
 					</span>
 				</div>
@@ -210,6 +210,7 @@ const ManageRoles = () => {
 };
 
 export const Route = createFileRoute("/_logged-in/_workspaced/workspace/roles/")({
+	staticData: { isTab: true },
 	validateSearch: paginationSearch,
 	component: ManageRoles,
 });

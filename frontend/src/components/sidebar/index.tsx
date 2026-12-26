@@ -1,34 +1,14 @@
 import { Link, useLocation } from "@tanstack/solid-router";
-import {
-	FiHome,
-	FiBox,
-	FiCpu,
-	FiGlobe,
-	FiLock,
-	FiSettings,
-	FiChevronDown,
-	FiChevronRight,
-	FiPackage,
-} from "solid-icons/fi";
+import { FiChevronDown, FiChevronRight } from "solid-icons/fi";
 import { Component, createSignal, For, lazy, Show } from "solid-js";
 import { createIndicator } from "~/components/motion/indicator";
 import { useSidebar } from "~/components/sidebar/context";
+import { isWithin, SIDEBAR_ITEMS, type SidebarItemProps } from "~/components/sidebar/items";
 import { IS_CLOUD } from "~/utils/env";
 
 // Lazy + IS_CLOUD-gated so Vite tree-shakes the switcher chunk out of
 // self-hosted bundles entirely.
 const WorkspaceSwitcher = IS_CLOUD ? lazy(() => import("~/components/sidebar/workspace-switcher")) : null;
-
-interface SidebarItemProps {
-	label: string;
-	href?: string;
-	icon: Component;
-	children?: SidebarItemProps[];
-}
-
-/** Whether `pathname` is the item's own page or one below it, such as a deployment under Deployments. */
-const isWithin = (href: string | undefined, pathname: string) =>
-	!!href && (pathname === href || (href !== "/" && pathname.startsWith(`${href}/`)));
 
 const SidebarItem = (props: SidebarItemProps & { hasMarker: boolean }) => {
 	const location = useLocation();
@@ -98,44 +78,6 @@ const Sidebar: Component = () => {
 	const [navRef, setNavRef] = createSignal<HTMLElement>();
 	const marker = createIndicator(navRef);
 
-	const items: SidebarItemProps[] = [
-		{
-			label: "Home",
-			href: "/",
-			icon: FiHome,
-		},
-		{
-			label: "Runners",
-			href: "/runners",
-			icon: FiCpu,
-		},
-		{
-			label: "Container Registry",
-			icon: FiPackage,
-			href: "/container-registry",
-		},
-		{
-			label: "Deployments",
-			href: "/deployments",
-			icon: FiBox,
-		},
-		{
-			label: "Domains",
-			icon: FiGlobe,
-			href: "/domains",
-		},
-		{
-			label: "Secrets",
-			icon: FiLock,
-			href: "/secrets",
-		},
-		{
-			label: "Workspace Settings",
-			href: "/workspace",
-			icon: FiSettings,
-		},
-	];
-
 	return (
 		<aside
 			class={`fixed inset-y-0 left-0 z-40 w-64 md:static md:w-14 lg:w-64 md:h-full bg-secondary border-r border-white/5 flex flex-col transition-[translate] duration-200 ease-out-quint motion-reduce:transition-none md:translate-x-0 ${
@@ -152,7 +94,7 @@ const Sidebar: Component = () => {
 						/>
 					)}
 				</Show>
-				<For each={items}>{(item) => <SidebarItem {...item} hasMarker={!!marker()} />}</For>
+				<For each={SIDEBAR_ITEMS}>{(item) => <SidebarItem {...item} hasMarker={!!marker()} />}</For>
 			</nav>
 
 			{WorkspaceSwitcher && (

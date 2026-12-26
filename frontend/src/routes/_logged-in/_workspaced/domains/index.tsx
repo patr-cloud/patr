@@ -170,7 +170,7 @@ const DomainCard = (props: { item: WorkspaceDomain }) => {
 			link={linkOptions({ to: "/domains/$id", params: { id: props.item.id } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0">
+				<h3 data-morph={morphTarget(props.item.id)} class="font-medium text-white truncate min-w-0">
 					{props.item.name}
 				</h3>
 				<div class="flex items-center gap-2 shrink-0">
@@ -285,7 +285,7 @@ const ListDomainsPage = () => {
 											>
 												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
 													<span
-														data-morph={morphTarget("name", item.id)}
+														data-morph={morphTarget(item.id)}
 														class="truncate font-medium text-white"
 													>
 														{item.name}

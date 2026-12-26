@@ -110,7 +110,7 @@ const ListServiceAccounts = () => {
 										>
 											<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
 												<span
-													data-morph={morphTarget("name", serviceAccount.id)}
+													data-morph={morphTarget(serviceAccount.id)}
 													class="truncate font-medium text-white"
 												>
 													{serviceAccount.name}
@@ -141,6 +141,7 @@ const ListServiceAccounts = () => {
 };
 
 export const Route = createFileRoute("/_logged-in/_workspaced/workspace/service-accounts/")({
+	staticData: { isTab: true },
 	validateSearch: paginationSearch,
 	component: ListServiceAccounts,
 });

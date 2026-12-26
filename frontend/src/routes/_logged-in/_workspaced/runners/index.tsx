@@ -41,11 +41,10 @@ const RunnerCard = (props: { item: WithId<Runner> }) => {
 			})}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 data-morph={morphTarget("name", props.item.id)} class="font-medium text-white truncate min-w-0">
+				<h3 data-morph={morphTarget(props.item.id)} class="font-medium text-white truncate min-w-0">
 					{props.item.name}
 				</h3>
 				<StatusChip
-					morphId={props.item.id}
 					status={props.item.connected ? "connected" : props.item.lastSeen ? "unreachable" : "not set up"}
 				/>
 			</div>
@@ -186,7 +185,7 @@ const ListRunnersPage = () => {
 														class="flex-3 flex items-center justify-start min-w-0"
 													>
 														<span
-															data-morph={morphTarget("name", item.id)}
+															data-morph={morphTarget(item.id)}
 															class="truncate font-medium text-white"
 														>
 															{item.name}
@@ -197,7 +196,6 @@ const ListRunnersPage = () => {
 														class="flex-2 flex items-center justify-center min-w-0"
 													>
 														<StatusChip
-															morphId={item.id}
 															status={
 																item.connected
 																	? "connected"

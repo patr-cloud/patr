@@ -226,5 +226,6 @@ const General = () => {
 };
 
 export const Route = createFileRoute("/_logged-in/_workspaced/workspace/")({
+	staticData: { isTab: true },
 	component: General,
 });

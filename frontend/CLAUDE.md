@@ -45,7 +45,7 @@ Every value a user types into the deployment environment-variable editor runs th
 - Reuse existing primitives before making new ones: `Button`, `IconButton`, `Input`, `FieldError`, `Table<T>`, `ClickableRow`/`ClickableCard`, `Modal`/`DeleteModal`, `PageContainer`, `LoadingState`, `ErrorState`, `Toast`, `Tooltip`, `StatusChip`, etc.
 - Data: cookie auth (`credentials: "include"` — don't attach bearer tokens manually). `httpRequest<T>` (`utils/http-request.ts`) returns a discriminated `FetchResult<T>` and handles 401 refresh + SSR cookie forwarding. Queries use `createQuery` and `createInfiniteQuery` from **`~/hooks/create-query`**, not Solid Query's, + a key from `query-keys.ts`. Theirs suspends on every refetch after mounting with cached data, so `Suspense` takes the page out of the DOM and puts it back, which drops the focus and replays animations. Mutations use the wrappers in `hooks/actions.tsx`. List filters go in the query string as `search[<field>]=` with literal brackets, named after the field in the endpoint's request query in `models`. A wrong param name doesn't error, it just stops filtering.
 - **A form that edits something saved uses `createDraft`** (`hooks/draft.ts`), never an effect that copies the query's data into signals: queries return new objects on every refetch, so that wipes the edit when the tab regains focus. Its `key` says what the edit belongs to and must include the workspace, because switching workspaces doesn't navigate or warn.
-- **A new resource type** needs entries in `ResourceTypes` (`utils/types.ts`), in `resourceActionMap`, `workspaceScopedActions`, `resourceTypes` and `RESOURCE_LIST_ENDPOINTS` (`utils/func.ts`), in `extractItems` (`hooks/fetch/resources.tsx`), and in `RESOURCE_PAGE` (see Motion). The build only checks the two `Record`-keyed maps. If the type is missing from `resourceTypes`, `useUserPermissionsQuery` drops it, which hides its UI from everyone but the owner, with no error.
+- **A new resource type** needs entries in `ResourceTypes` (`utils/types.ts`), in `resourceActionMap`, `workspaceScopedActions`, `resourceTypes` and `RESOURCE_LIST_ENDPOINTS` (`utils/func.ts`), and in `extractItems` (`hooks/fetch/resources.tsx`). The build only checks the two `Record`-keyed maps. If the type is missing from `resourceTypes`, `useUserPermissionsQuery` drops it, which hides its UI from everyone but the owner, with no error.
 - **Hide an action from someone who can't use it** with `useIsAllowed` or `useGetPermissions`, passing the resource's ID; without one, `useIsAllowed` only asks whether they can do it to anything at all. The action names in `resourceActionMap` have to match `Permission` in `models`: a name that doesn't match hides the action from everyone but the owner, with no error. `e2e/specs/rbac/gating.spec.ts` checks each permission against what it unlocks.
 - **Keep old results while new ones load with `keepPreviousWithin`** (`hooks/query-keys.ts`), or `keepPreviousPagesWithin` for a picker's paged list, never TanStack's `keepPreviousData`: a workspace switch re-keys the query without leaving the page, so that would show the previous workspace's items.
 - **A managed URL is named by the URL it serves**, the way `GetResourcesInfo` names it: `@` is the bare domain, and a `/` path is left out. Build it with `managedUrlName` (`utils/func.ts`), never by joining `subDomain` and the domain inline. The managed URL list returns no `name`, so the resource picker (`useWorkspaceResourcesQuery`) takes it from `GetResourcesInfo`; a new list without a `name` needs the same.
@@ -100,11 +100,22 @@ Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/l
 - **Reduced motion** keeps fades and stops movement. The tokens and primitives handle it. Movement you write by hand needs `motion-reduce:transition-none`, and an endless animation the class `motion-loop`.
 - **`Presence`** takes one child element, `Collapse` any number. Their content is disposed as it starts to leave, keeps showing what it last rendered, and is `inert`. Spacing goes inside a `Collapse`: a parent's `gap` appears all at once.
 - **`MotionList`** items are an element with the `motion-collapse` class around one child, with their spacing inside it. Iterate over IDs and look the row up inside: an `<Index>`, or a `<For>` over rebuilt objects, animates the wrong row and loses the input's focus.
-- **Page changes** are picked in `components/motion/navigation.ts` from the old and new path: by sidebar order between list pages, a morph between a list and a resource, sideways when going deeper, a cascade for tabs (`tab` on `PageContainerBody`). The logged out pages share a card that resizes. Pages are matched by the lists at the top of that file, and one that's missing gets the wrong motion with no error.
-  - **A new sidebar page** goes in `SIDEBAR`, in the sidebar's order. A new workspace settings tab goes in `WORKSPACE_TABS`.
-  - **A new resource type** goes in `RESOURCE_PAGE`. For its name to travel, set `data-morph={morphTarget("name", id)}` in the list and `morphId` on the heading's breadcrumb; `morphId` on both `StatusChip`s does the same for a status.
-  - **Its page** shows the name from the list with `useCachedRow` while the details load. Buttons wait for the details, or a delete confirmation would have no name to check. Call `fadeNextPage()` before navigating away from something just deleted.
-  - **A new logged out page** goes in `AUTH_PAGES`, and marks its card `data-card`, and the parts it shares with the others with the same `data-morph` names. `morphCard` does the same for a change within a page.
+- **Page changes** are picked in `components/motion/navigation.ts` by comparing the page you leave with the one you go to. There's no list of pages to add a new one to.
+
+  | From → to | Motion |
+  |---|---|
+  | One sidebar item → another | up or down, by their order in `components/sidebar/items.ts` |
+  | A list ↔ one of its resources | the name moves between the two, and the rest fades |
+  | Deeper in the same section, or a link into another one | in from the right |
+  | Back out in the same section | in from the left |
+  | Between two pages with a `data-card` (the logged out ones) | the card resizes |
+  | Tabs that are routes of their own, marked `staticData: { isTab: true }` | cascade |
+  | Anything else, such as login → dashboard | fade |
+
+  - **For a resource's name to move,** set `data-morph={morphTarget(id)}` in the list and `morphId` on the heading's breadcrumb. Only the name moves; a status stays with its page. Without both it slides like any other page.
+  - **A resource's page** shows the name from the list with `useCachedRow` while the details load. Buttons wait for the details, or a delete confirmation would have no name to check. Call `fadeNextPage()` before navigating away from something just deleted.
+  - **Other tabs** pass `tab` to `PageContainerBody`, which cascades them in.
+  - **A new logged out page** marks its card `data-card`, and the parts it shares with the others with the same `data-morph` names. `morphCard` does the same for a change within a page.
 - **`solid-transition-group` is pinned to `0.3.0`** and only used inside `components/motion/`, because it supports Solid 1 only. The Solid 2 migration has to replace just those wrappers.
 
 ## Commands (from `frontend/`)

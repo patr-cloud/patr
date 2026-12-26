@@ -155,7 +155,6 @@ const RunnerDetail = () => {
 										<Show when={runner() ?? cachedRow()}>
 											{(current) => (
 												<StatusChip
-													morphId={params().id}
 													status={
 														current().connected
 															? "connected"
