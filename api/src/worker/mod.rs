@@ -255,7 +255,9 @@ pub async fn run(state: &AppState) {
 		.register({
 			let state = state.clone();
 			move |_| {
-				let backend = PostgresStorage::new(&state.database);
+				// Without this, a new job waits for the next heartbeat, which is up to
+				// 30 seconds away. That's too long for someone waiting on an OTP.
+				let backend = PostgresStorage::new(&state.database).with_pubsub();
 
 				WorkerBuilder::new(worker_name("background-worker"))
 					.backend(backend)
