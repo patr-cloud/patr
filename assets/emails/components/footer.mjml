@@ -15,7 +15,7 @@
       border-radius="0"
     >
       <mj-social-element
-        name="github-noshare"
+        name="custom"
         href="https://github.com/patr-cloud/patr"
         src='{{ "icon-github.png"|asset_url }}'
         alt="GitHub"
@@ -27,13 +27,13 @@
         alt="Discord"
       />
       <mj-social-element
-        name="linkedin-noshare"
+        name="custom"
         href="https://www.linkedin.com/showcase/patr/"
         src='{{ "icon-linkedin.png"|asset_url }}'
         alt="LinkedIn"
       />
       <mj-social-element
-        name="instagram"
+        name="custom"
         href="https://www.instagram.com/patr.cloud/"
         src='{{ "icon-instagram.png"|asset_url }}'
         alt="Instagram"

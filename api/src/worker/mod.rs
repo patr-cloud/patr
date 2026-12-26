@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use apalis::prelude::*;
 use apalis_cron::CronScheduler;
-use apalis_postgres::{Config, PostgresStorage, factory::PostgresStorageFactory};
+use apalis_postgres::{Config, PostgresStorage};
 use cron::Schedule;
 use futures::FutureExt;
 use serde::{Deserialize, Serialize};
@@ -100,9 +100,7 @@ pub async fn run(state: &AppState) {
 				.register({
 					let state = state.clone();
 					move |_| {
-						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create_with_config(cron_queue("verify-unverified-domains"))
-							.expect("Failed to create postgres storage for worker");
+						let backend = PostgresStorage::new(&state.database).with_config(cron_queue("verify-unverified-domains"));
 
 						WorkerBuilder::new(worker_name("verify-unverified-domains"))
 							.backend(
@@ -121,9 +119,7 @@ pub async fn run(state: &AppState) {
 				.register({
 					let state = state.clone();
 					move |_| {
-						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create_with_config(cron_queue("reverify-verified-domains"))
-							.expect("Failed to create postgres storage for worker");
+						let backend = PostgresStorage::new(&state.database).with_config(cron_queue("reverify-verified-domains"));
 
 						WorkerBuilder::new(worker_name("reverify-verified-domains"))
 							.backend(
@@ -142,9 +138,7 @@ pub async fn run(state: &AppState) {
 				.register({
 					let state = state.clone();
 					move |_| {
-						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create_with_config(cron_queue("verify-managed-url-active"))
-							.expect("Failed to create postgres storage for worker");
+						let backend = PostgresStorage::new(&state.database).with_config(cron_queue("verify-managed-url-active"));
 
 						WorkerBuilder::new(worker_name("verify-managed-url-active"))
 							.backend(
@@ -163,9 +157,7 @@ pub async fn run(state: &AppState) {
 				.register({
 					let state = state.clone();
 					move |_| {
-						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create_with_config(cron_queue("cleanup-unverified-domains"))
-							.expect("Failed to create postgres storage for worker");
+						let backend = PostgresStorage::new(&state.database).with_config(cron_queue("cleanup-unverified-domains"));
 
 						WorkerBuilder::new(worker_name("cleanup-unverified-domains"))
 							.backend(
@@ -184,9 +176,7 @@ pub async fn run(state: &AppState) {
 				.register({
 					let state = state.clone();
 					move |_| {
-						let backend = PostgresStorageFactory::new(state.database.clone())
-							.create_with_config(cron_queue("cleanup-inactive-managed-urls"))
-							.expect("Failed to create postgres storage for worker");
+						let backend = PostgresStorage::new(&state.database).with_config(cron_queue("cleanup-inactive-managed-urls"));
 
 						WorkerBuilder::new(worker_name("cleanup-inactive-managed-urls"))
 							.backend(
@@ -214,9 +204,8 @@ pub async fn run(state: &AppState) {
 			// workspace invites and OTPs exist in both flavors.
 			let state = state.clone();
 			move |_| {
-				let backend = PostgresStorageFactory::new(state.database.clone())
-					.create_with_config(cron_queue("cleanup-expired-invites"))
-					.expect("Failed to create postgres storage for worker");
+				let backend = PostgresStorage::new(&state.database)
+					.with_config(cron_queue("cleanup-expired-invites"));
 
 				WorkerBuilder::new(worker_name("cleanup-expired-invites"))
 					.backend(
@@ -235,9 +224,8 @@ pub async fn run(state: &AppState) {
 		.register({
 			let state = state.clone();
 			move |_| {
-				let backend = PostgresStorageFactory::new(state.database.clone())
-					.create_with_config(cron_queue("cleanup-expired-otps"))
-					.expect("Failed to create postgres storage for worker");
+				let backend = PostgresStorage::new(&state.database)
+					.with_config(cron_queue("cleanup-expired-otps"));
 
 				WorkerBuilder::new(worker_name("cleanup-expired-otps"))
 					.backend(
@@ -256,7 +244,9 @@ pub async fn run(state: &AppState) {
 			let state = state.clone();
 			move |_| {
 				// Without this, a new job waits for the next heartbeat, which is up to
-				// 30 seconds away. That's too long for someone waiting on an OTP.
+				// 30 seconds away. That's too long for someone waiting on an OTP. It holds
+				// a database connection for as long as the API runs, so the crons, which
+				// can wait, don't use it.
 				let backend = PostgresStorage::new(&state.database).with_pubsub();
 
 				WorkerBuilder::new(worker_name("background-worker"))
