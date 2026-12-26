@@ -53,29 +53,35 @@ const Checkbox = (rawProps: CheckboxProps) => {
 						props.onChange(!isChecked());
 					}
 				}}
-				class="sr-only"
+				class="peer sr-only"
 			/>
 			<span
 				class={`
 					${sizeClasses().box}
 					inline-flex items-center justify-center shrink-0
-					rounded-[3px] border transition-all duration-200
+					rounded-[3px] border interactive-flat
+					peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary
 					${isChecked() ? "bg-primary border-primary" : "bg-transparent border-grey hover:border-primary"}
 				`}
 			>
-				{isChecked() && (
-					<svg
-						class={`${sizeClasses().icon} text-secondary`}
-						viewBox="0 0 12 12"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M2 6l3 3 5-5" />
-					</svg>
-				)}
+				{/* Always there, so the tick can draw itself in and out. */}
+				<svg
+					class={`${sizeClasses().icon} text-secondary transition-opacity ${isChecked() ? "" : "opacity-0"}`}
+					viewBox="0 0 12 12"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<path
+						d="M2 6l3 3 5-5"
+						class="transition-[stroke-dashoffset] ease-out-quint motion-reduce:transition-none"
+						stroke-dasharray="12"
+						stroke-dashoffset={isChecked() ? 0 : 12}
+					/>
+				</svg>
 			</span>
 			{props.label && (
 				<span class={`text-sm ${isDisabled() ? "text-disabled" : "text-white"}`}>{props.label}</span>

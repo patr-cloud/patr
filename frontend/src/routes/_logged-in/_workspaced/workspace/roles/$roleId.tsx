@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/solid-router";
+import { roleKeys } from "~/hooks/query-keys";
+import { Role, WithId } from "~/bindings";
+import { useCachedRow } from "~/hooks/cached-row";
 import { Title } from "@solidjs/meta";
 import { createMemo, ErrorBoundary, Show } from "solid-js";
-import { LoadingSpinner, PageContainer, PageContainerBody } from "~/components";
+import { ErrorState, LoadingState, PageContainer, PageContainerBody } from "~/components";
 import { useRoleInfoQuery, useWorkspaceInfoQuery } from "~/hooks/fetch";
 import RoleHeader from "./-components/role-header";
 import UsersAssignedToRole from "./-components/users";
@@ -16,37 +19,41 @@ const RoleInfo = () => {
 
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
 	const roleInfoQuery = useRoleInfoQuery(() => params().roleId);
+	// Not read while it's pending, which would suspend the whole page. Placeholder
+	// data is the role shown before, which may be from another workspace.
+	const roleInfo = () =>
+		roleInfoQuery.isPending || roleInfoQuery.isPlaceholderData ? undefined : roleInfoQuery.data;
+	const cachedRow = useCachedRow<WithId<Role>>(
+		(wsId) => [...roleKeys.all(wsId), "list"],
+		"roles",
+		() => params().roleId
+	);
 
 	return (
 		<>
 			<Title>Role Details | Patr</Title>
 			<PageContainer>
-				<RoleHeader
-					roleName={roleInfoQuery.data?.name}
-					workspaceName={workspaceInfoQuery.data?.name}
-					activeTab={activeTab()}
-				/>
-				<PageContainerBody class="flex flex-col gap-6">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading role: {err.message}</p>
-								<button class="text-primary hover:underline text-sm" onClick={reset}>
-									Retry
-								</button>
-							</div>
-						)}
-					>
-						<Show
-							when={!roleInfoQuery.isPending}
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading role information...</span>
-								</div>
-							}
+				<Show
+					when={roleInfo() || !roleInfoQuery.isError}
+					fallback={
+						<ErrorState
+							message={`Error loading role: ${roleInfoQuery.error?.message}`}
+							onRetry={() => roleInfoQuery.refetch()}
+						/>
+					}
+				>
+					<RoleHeader
+						roleName={roleInfo()?.name ?? cachedRow()?.name}
+						workspaceName={workspaceInfoQuery.data?.name}
+						activeTab={activeTab()}
+					/>
+					<PageContainerBody tab={activeTab()} class="flex flex-col gap-6">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<ErrorState message={`Error loading role: ${err.message}`} onRetry={reset} />
+							)}
 						>
-							<Show when={roleInfoQuery.data}>
+							<Show when={roleInfo()} fallback={<LoadingState label="Loading role information..." />}>
 								<div class="flex flex-col gap-4">
 									<Show when={activeTab() === "permissions"}>
 										<EditPermissions />
@@ -57,9 +64,9 @@ const RoleInfo = () => {
 									</Show>
 								</div>
 							</Show>
-						</Show>
-					</ErrorBoundary>
-				</PageContainerBody>
+						</ErrorBoundary>
+					</PageContainerBody>
+				</Show>
 			</PageContainer>
 		</>
 	);

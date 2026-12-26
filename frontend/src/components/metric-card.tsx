@@ -1,5 +1,5 @@
 import { Show, For, createEffect, onCleanup } from "solid-js";
-import { Chart, registerables } from "chart.js";
+import { animator, Chart, registerables } from "chart.js";
 import { parseDate } from "~/utils/func";
 import type { MetricDataPoint } from "~/bindings";
 
@@ -91,13 +91,19 @@ const MetricCard = (props: {
 	};
 
 	createEffect(() => {
-		if (!hasData() || !canvasRef) return;
+		if (!hasData()) {
+			// Its canvas is gone. The next data gets a new canvas, and so a new chart.
+			chartInstance?.destroy();
+			chartInstance = undefined;
+			return;
+		}
 		const { labels, datasets } = buildChart();
 
 		if (chartInstance) {
 			chartInstance.data.labels = labels;
-			chartInstance.data.datasets = datasets;
-			chartInstance.update();
+			chartInstance.data.datasets.forEach((dataset, i) => (dataset.data = datasets[i].data));
+			// Data that lands while the chart is still drawing in joins that animation instead of cutting it off.
+			chartInstance.update(animator.running(chartInstance) ? undefined : "none");
 			return;
 		}
 
@@ -107,6 +113,10 @@ const MetricCard = (props: {
 			options: {
 				responsive: true,
 				maintainAspectRatio: false,
+				animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+					? false
+					: { duration: 300, easing: "easeOutQuint" },
+				transitions: { active: { animation: { duration: 100 } } },
 				interaction: {
 					mode: "index",
 					intersect: false,
@@ -114,6 +124,8 @@ const MetricCard = (props: {
 				plugins: {
 					legend: { display: false },
 					tooltip: {
+						animation: { duration: 100 },
+						animations: { opacity: { duration: 100 } },
 						backgroundColor: "#1a1233",
 						titleColor: "#ffffffac",
 						bodyColor: "#ffffff",
@@ -164,7 +176,7 @@ const MetricCard = (props: {
 	onCleanup(() => chartInstance?.destroy());
 
 	return (
-		<div class="group relative rounded-xs border border-border-color bg-secondary-light overflow-hidden transition-colors duration-200 hover:border-primary/30">
+		<div class="group relative rounded-xs border border-border-color bg-secondary-light overflow-hidden interactive-flat hover:border-primary/30">
 			{/* Header bar */}
 			<div class="flex items-center justify-between px-md py-sm border-b border-border-color">
 				<div class="flex items-center gap-xs">

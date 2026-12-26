@@ -5,7 +5,7 @@ import Input from "./input";
 import InputDropdown, { InputDropdownOption } from "./input-dropdown";
 import InputDropdownCheckbox from "./input-dropdown-checkbox";
 import ListResources from "./list-resources";
-import { scopeOptions } from "./token-permission-row";
+import { PERMISSION_GRID, scopeOptions } from "./token-permission-row";
 import { Scope, scopableResourceType } from "~/utils/scope";
 import type { PermissionInfo } from "./token-permission-editor";
 
@@ -58,7 +58,7 @@ const TokenPermissionAddRow = (props: TokenPermissionAddRowProps) => {
 	};
 
 	return (
-		<div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_auto] items-center gap-2 sm:gap-3 p-sm border border-border-color rounded-xs">
+		<div class={`${PERMISSION_GRID} p-sm border border-border-color rounded-xs`}>
 			<InputDropdownCheckbox
 				styleVariant="medium"
 				placeholder={
@@ -78,17 +78,19 @@ const TokenPermissionAddRow = (props: TokenPermissionAddRowProps) => {
 			/>
 			<Show
 				when={scopeType() === "resources" && resourceType()}
-				fallback={<Input styleVariant="medium" value="All resources" disabled />}
+				fallback={<Input class="animate-fade-in" styleVariant="medium" value="All resources" disabled />}
 			>
 				{(type) => (
-					<ListResources
-						styleVariant="medium"
-						workspaceId={props.workspaceId}
-						resourceType={type()}
-						selectedResources={new Set(resources())}
-						toggleResource={toggleResource}
-						placeholder={resources().length > 0 ? `${resources().length} selected` : undefined}
-					/>
+					<div class="min-w-0 animate-fade-in">
+						<ListResources
+							styleVariant="medium"
+							workspaceId={props.workspaceId}
+							resourceType={type()}
+							selectedResources={new Set(resources())}
+							toggleResource={toggleResource}
+							placeholder={resources().length > 0 ? `${resources().length} selected` : undefined}
+						/>
+					</div>
 				)}
 			</Show>
 			<Button type="button" variant={ButtonVariant.Contained} disabled={!canAdd()} onClick={add}>

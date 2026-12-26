@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createEffect, ErrorBoundary, For, Suspense, Show } from "solid-js";
 import {
@@ -6,12 +6,15 @@ import {
 	PageContainerBody,
 	PageContainerHead,
 	Table,
-	Button,
 	ButtonVariant,
+	ClickableCard,
+	ClickableRow,
 	EmptyState,
+	ErrorState,
 	Link,
+	LoadingState,
 	Pagination,
-	LoadingSpinner,
+	morphTarget,
 } from "~/components";
 import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
 import { useSecretsQuery } from "~/hooks/fetch";
@@ -73,22 +76,10 @@ const ListSecretsPage = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading secrets: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading secrets: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading secrets...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading secrets..." />}>
 							<Show
 								when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
 								fallback={
@@ -113,23 +104,19 @@ const ListSecretsPage = () => {
 									/>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div class="md:hidden flex flex-col gap-2" data-stale={secretsQuery.isPlaceholderData}>
 									<For each={secretsQuery.data?.secrets || []}>
 										{(item) => (
-											<article
-												role="button"
-												tabIndex={0}
-												aria-label={`Open secret ${item.name}`}
-												onClick={() => navigate({ to: `/secrets/${item.id}` })}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														navigate({ to: `/secrets/${item.id}` });
-													}
-												}}
-												class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+											<ClickableCard
+												label={`Open secret ${item.name}`}
+												link={linkOptions({ to: "/secrets/$id", params: { id: item.id } })}
 											>
-												<h3 class="font-medium text-white truncate min-w-0">{item.name}</h3>
+												<h3
+													data-morph={morphTarget("name", item.id)}
+													class="font-medium text-white truncate min-w-0"
+												>
+													{item.name}
+												</h3>
 												<dl class="mt-2 flex flex-col gap-1 text-xs text-grey">
 													<div class="flex justify-between gap-2">
 														<dt>Last updated</dt>
@@ -144,30 +131,27 @@ const ListSecretsPage = () => {
 														</dd>
 													</div>
 												</dl>
-											</article>
+											</ClickableCard>
 										)}
 									</For>
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={secretsQuery.isPlaceholderData}
 										column_grids={["flex-5", "flex-3", "flex-3"]}
 										rows={secretsQuery.data?.secrets || []}
 										headings={["Name", "Last updated", "Created"]}
 										renderRow={(item) => (
-											<tr
-												role="row"
-												tabIndex={0}
-												onClick={() => navigate({ to: `/secrets/${item.id}` })}
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault();
-														navigate({ to: `/secrets/${item.id}` });
-													}
-												}}
-												class="table-row cursor-pointer focus-visible:outline-primary"
+											<ClickableRow
+												link={linkOptions({ to: "/secrets/$id", params: { id: item.id } })}
 											>
 												<td role="cell" class="flex-5 flex items-center justify-start min-w-0">
-													<span class="truncate font-medium text-white">{item.name}</span>
+													<span
+														data-morph={morphTarget("name", item.id)}
+														class="truncate font-medium text-white"
+													>
+														{item.name}
+													</span>
 												</td>
 												<td role="cell" class="flex-3 flex items-center justify-start min-w-0">
 													<span class="truncate text-grey">
@@ -179,11 +163,11 @@ const ListSecretsPage = () => {
 														{formatRelativeTime(item.created)}
 													</span>
 												</td>
-											</tr>
+											</ClickableRow>
 										)}
 									/>
 								</div>
-								<Pagination state={pagination} loading={secretsQuery.isFetching} />
+								<Pagination state={pagination} loading={secretsQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>

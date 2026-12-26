@@ -68,3 +68,31 @@ export async function openDomainDetail(page: Page, id: string): Promise<void> {
 export function verifyButton(page: Page) {
 	return page.getByRole('button', { name: /^(Verify|Verifying\.\.\.)$/ });
 }
+
+// ---------- Managed URLs, on the domain's page ----------
+
+// A managed URL's row, by the URL it shows ("app.example.com/path").
+export function managedUrlRow(page: Page, url: string) {
+	return page
+		.getByRole('row')
+		.filter({ has: page.getByRole('link', { name: url, exact: true }) });
+}
+
+// The form that takes the row's place. The page has the create form too, with
+// inputs of the same names.
+export function editManagedUrlForm(page: Page) {
+	return page.locator('form', { hasText: 'Update Managed URL' });
+}
+
+export async function editManagedUrl(page: Page, url: string): Promise<void> {
+	await managedUrlRow(page, url)
+		.getByRole('button', { name: 'Edit managed URL', exact: true })
+		.click();
+}
+
+// Two steps: the trash icon asks first, then "Delete" in its place confirms.
+export async function deleteManagedUrl(page: Page, url: string): Promise<void> {
+	const row = managedUrlRow(page, url);
+	await row.getByRole('button', { name: 'Delete managed URL', exact: true }).click();
+	await row.getByRole('button', { name: 'Delete', exact: true }).click();
+}

@@ -1,10 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, ErrorBoundary, onMount, Show, Suspense } from "solid-js";
+import { createSignal, ErrorBoundary, onMount, Suspense } from "solid-js";
 import { CreateAccountRequest, SocialLoginInitiateResponse } from "~/bindings";
 import {
 	Alert,
 	Button,
+	Collapse,
+	FieldError,
 	Input,
 	InputType,
 	PasswordInput,
@@ -21,6 +23,7 @@ import { httpRequest } from "~/utils/http-request";
 import { readPendingInvite } from "~/utils/pending-invite";
 import { pendingSignUp, setPendingSignUp, SIGN_UP_CODE_COOLDOWN_MS } from "~/utils/pending-sign-up";
 import { validateEmail, validateNameField, validatePassword } from "~/utils/validation";
+import { setTypedEmail, typedEmail } from "../-components/typed-email";
 
 interface FieldErrors {
 	firstName: string;
@@ -42,12 +45,14 @@ const InviteOnlyNotice = () => {
 	const apiEnvironmentQuery = useApiEnvironmentQuery({ silent: true });
 
 	return (
-		<Show when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly"}>
-			<p class="mb-6 p-4 bg-secondary-light border border-border-color rounded-xs text-grey text-sm">
-				You need an invite to sign up. Use the email address your invite was sent to. No invite? Ask a workspace
-				admin to send you one.
-			</p>
-		</Show>
+		<Collapse when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly"}>
+			<div class="pb-6">
+				<p class="p-4 bg-secondary-light border border-border-color rounded-xs text-grey text-sm">
+					You need an invite to sign up. Use the email address your invite was sent to. No invite? Ask a
+					workspace admin to send you one.
+				</p>
+			</div>
+		</Collapse>
 	);
 };
 
@@ -80,7 +85,6 @@ const SignUp = () => {
 	const [firstName, setFirstName] = createSignal("");
 	const [lastName, setLastName] = createSignal("");
 
-	const [email, setEmail] = createSignal("");
 	const [password, setPassword] = createSignal("");
 	const [confirmPassword, setConfirmPassword] = createSignal("");
 
@@ -94,7 +98,7 @@ const SignUp = () => {
 
 	onMount(() => {
 		const invitedEmail = readPendingInvite()?.email;
-		if (invitedEmail && !email()) setEmail(invitedEmail);
+		if (invitedEmail && !typedEmail()) setTypedEmail(invitedEmail);
 	});
 
 	const [showPasswordStrength, setShowPasswordStrength] = createSignal(false);
@@ -118,7 +122,7 @@ const SignUp = () => {
 			newErrors.lastName = lastNameError;
 			valid = false;
 		}
-		const emailError = validateEmail(email());
+		const emailError = validateEmail(typedEmail());
 		if (emailError) {
 			newErrors.email = emailError;
 			valid = false;
@@ -154,7 +158,7 @@ const SignUp = () => {
 
 		// No password: it's only sent along with the code, from the next page.
 		const requestBody: CreateAccountRequest = {
-			email: email().trim(),
+			email: typedEmail().trim(),
 			firstName: firstName(),
 			lastName: lastName(),
 			cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
@@ -212,11 +216,14 @@ const SignUp = () => {
 						setTurnstileToken("");
 					});
 				}}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row">
-					<h1 class="font-bold text-2xl text-white">Sign Up</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Sign Up
+					</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Already a User?</div>
 						<Link class="text-primary font-thin text-sm hover:underline" to="/login">
@@ -251,11 +258,7 @@ const SignUp = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().firstName}>
-								<div class="mt-1">
-									<Alert message={errors().firstName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().firstName} for="first-name" />
 						</div>
 						<div class="flex-1">
 							<Input
@@ -272,45 +275,40 @@ const SignUp = () => {
 								}}
 								styleVariant="medium"
 							/>
-							<Show when={errors().lastName}>
-								<div class="mt-1">
-									<Alert message={errors().lastName} type="error" />
-								</div>
-							</Show>
+							<FieldError message={errors().lastName} for="last-name" />
 						</div>
 					</div>
 
-					<Input
-						type={InputType.Email}
-						placeholder="Email Address"
-						autocomplete="username"
-						required={true}
-						name="email"
-						id="email"
-						value={email}
-						onInput={(e) => {
-							setEmail(e.currentTarget.value);
-							clearError("email");
-						}}
-						class="mt-4"
-						styleVariant="medium"
-					/>
-					<Show when={errors().email}>
-						<div class="mt-1">
-							<Alert message={errors().email} type="error" />
-							<Show when={suggestLogin()}>
-								<p class="mt-1 text-gray-400 text-sm">
-									Already have an account?&nbsp;
-									<Link class="text-primary hover:underline" to="/login">
-										Log in
-									</Link>
-								</p>
-							</Show>
-						</div>
-					</Show>
+					<div data-morph="email">
+						<Input
+							type={InputType.Email}
+							placeholder="Email Address"
+							autocomplete="username"
+							required={true}
+							name="email"
+							id="email"
+							value={typedEmail}
+							onInput={(e) => {
+								setTypedEmail(e.currentTarget.value);
+								clearError("email");
+							}}
+							class="mt-4"
+							styleVariant="medium"
+						/>
+						<FieldError message={errors().email} for="email" />
+						<Collapse when={!!errors().email && suggestLogin()}>
+							<p class="pt-1 text-gray-400 text-sm">
+								Already have an account?&nbsp;
+								<Link class="text-primary hover:underline" to="/login">
+									Log in
+								</Link>
+							</p>
+						</Collapse>
+					</div>
 
 					<div
 						ref={setPasswordAnchor}
+						data-morph="password"
 						class="mt-4"
 						onFocusIn={() => setShowPasswordStrength(true)}
 						onFocusOut={(e) => {
@@ -334,31 +332,25 @@ const SignUp = () => {
 						/>
 					</div>
 					<PasswordStrength password={password} anchor={passwordAnchor} show={showPasswordStrength} />
-					<Show when={errors().password}>
-						<div class="mt-1">
-							<Alert message={errors().password} type="error" />
-						</div>
-					</Show>
+					<FieldError message={errors().password} for="password" />
 
-					<PasswordInput
-						placeholder="Confirm Password"
-						autocomplete="new-password"
-						required={true}
-						name="confirm-password"
-						id="confirm-password"
-						value={confirmPassword}
-						onInput={(e) => {
-							setConfirmPassword(e.currentTarget.value);
-							clearError("confirmPassword");
-						}}
-						class="mt-4"
-						styleVariant="medium"
-					/>
-					<Show when={errors().confirmPassword}>
-						<div class="mt-1">
-							<Alert message={errors().confirmPassword} type="error" />
-						</div>
-					</Show>
+					<div data-morph="confirm-password">
+						<PasswordInput
+							placeholder="Confirm Password"
+							autocomplete="new-password"
+							required={true}
+							name="confirm-password"
+							id="confirm-password"
+							value={confirmPassword}
+							onInput={(e) => {
+								setConfirmPassword(e.currentTarget.value);
+								clearError("confirmPassword");
+							}}
+							class="mt-4"
+							styleVariant="medium"
+						/>
+						<FieldError message={errors().confirmPassword} for="confirm-password" />
+					</div>
 
 					{/* Turnstile Widget */}
 					{IS_CLOUD && (
@@ -373,11 +365,11 @@ const SignUp = () => {
 						</div>
 					)}
 
-					<Show when={formError()}>
-						<div class="mt-6">
+					<Collapse when={!!formError()}>
+						<div role="alert" class="pt-6">
 							<Alert message={formError()} type="error" />
 						</div>
-					</Show>
+					</Collapse>
 
 					{/* Sign Up Button */}
 					<div class="pt-8 w-full flex flex-row items-center justify-between">
@@ -388,21 +380,23 @@ const SignUp = () => {
 						>
 							Have an OTP?
 						</Link>
-						<Button
-							variant={ButtonVariant.Contained}
-							class="py-4 text-base font-semibold px-8"
-							type="submit"
-							loading={isLoading}
-							loadingContent={() => <span>Signing up...</span>}
-							disabled={IS_CLOUD && !turnstileToken()}
-						>
-							Sign Up
-						</Button>
+						<div data-morph="submit">
+							<Button
+								variant={ButtonVariant.Contained}
+								class="py-4 text-base font-semibold px-8"
+								type="submit"
+								loading={isLoading}
+								loadingContent={() => <span>Signing up...</span>}
+								disabled={IS_CLOUD && !turnstileToken()}
+							>
+								Sign Up
+							</Button>
+						</div>
 					</div>
 
 					{/* GitHub SSO */}
 					{IS_CLOUD && (
-						<>
+						<div data-morph="github">
 							<div class="flex items-center gap-3 mb-4">
 								<div class="flex-1 h-px bg-secondary-medium" />
 								<span class="text-gray-500 text-xs">or</span>
@@ -410,7 +404,7 @@ const SignUp = () => {
 							</div>
 							<Button
 								variant={ButtonVariant.Plain}
-								class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
+								class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 								type="button"
 								loading={githubLoading}
 								loadingContent={() => <span>Redirecting to GitHub...</span>}
@@ -426,7 +420,7 @@ const SignUp = () => {
 								/>
 								Continue with GitHub
 							</Button>
-						</>
+						</div>
 					)}
 				</div>
 			</form>

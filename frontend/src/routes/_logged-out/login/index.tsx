@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import {
-	Alert,
 	Button,
+	Collapse,
+	FieldError,
 	Input,
 	InputType,
 	type InputEventT,
@@ -13,7 +14,7 @@ import {
 	type TurnstileHandle,
 } from "~/components";
 import { ButtonVariant } from "~/utils/color";
-import { createSignal, ErrorBoundary, onMount, Show, Suspense } from "solid-js";
+import { createSignal, ErrorBoundary, onMount, Show, Suspense, untrack } from "solid-js";
 import { SocialLoginInitiateResponse, LoginRequest, LoginResponse } from "~/bindings";
 import { httpRequest } from "~/utils/http-request";
 import { createAsyncAction } from "~/hooks";
@@ -22,6 +23,7 @@ import { useFinishLogin } from "~/hooks/use-finish-login";
 import { IS_CLOUD } from "~/utils/env";
 import { readPendingInvite } from "~/utils/pending-invite";
 import { EMAIL_PATTERN, validateEmail } from "~/utils/validation";
+import { setTypedEmail, typedEmail } from "../-components/typed-email";
 
 interface InputFields {
 	email: string;
@@ -47,7 +49,7 @@ const SignUpPrompt = (props: { hasInvite: boolean }) => {
 			when={apiEnvironmentQuery.data?.signUpMode === "inviteOnly" && !props.hasInvite}
 			fallback={<SignUpLink />}
 		>
-			<p class="w-full text-gray-400 font-light text-sm">
+			<p class="w-full text-gray-400 font-light text-sm animate-fade-in">
 				New here? Sign-up is by invite only. Open the link in your invite email to get started.
 			</p>
 		</Show>
@@ -63,7 +65,7 @@ const Login = () => {
 	const [turnstileToken, setTurnstileToken] = createSignal<string>("");
 	let turnstile: TurnstileHandle | undefined;
 	const [inputs, setInputs] = createSignal<InputFields>({
-		email: "",
+		email: untrack(typedEmail),
 		password: "",
 		mfaOtp: "",
 	});
@@ -78,7 +80,9 @@ const Login = () => {
 		const invite = readPendingInvite();
 		if (!invite) return;
 		setHasInvite(true);
-		setInputs((prev) => ({ ...prev, email: prev.email || (invite.email ?? "") }));
+		if (!invite.email || typedEmail()) return;
+		setTypedEmail(invite.email);
+		setInputs((prev) => ({ ...prev, email: typedEmail() }));
 	});
 
 	const handleInput = (e: InputEventT) => {
@@ -87,6 +91,7 @@ const Login = () => {
 		const { id, value } = e.currentTarget;
 
 		setInputs((prev) => ({ ...prev, [id]: value }));
+		if (id === "email") setTypedEmail(value);
 		setInputError((prev) => ({ ...prev, [id]: "" }));
 	};
 
@@ -197,11 +202,14 @@ const Login = () => {
 						toast("An unexpected error occurred. Please try again.", "error");
 					});
 				}}
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-3">
-					<h1 class="font-bold text-2xl text-white">Login</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Login
+					</h1>
 					{/* Logging in has to work without knowing the sign-up mode */}
 					<ErrorBoundary fallback={<SignUpLink />}>
 						<Suspense fallback={<SignUpLink />}>
@@ -213,52 +221,50 @@ const Login = () => {
 				{/* Form */}
 				<div>
 					{/** TODO: add min max values for input */}
-					<Input
-						required={true}
-						type={InputType.Text}
-						placeholder="Email"
-						autocomplete="email"
-						pattern={EMAIL_PATTERN}
-						title="Enter the email you signed up with."
-						id="email"
-						name="email"
-						class="mt-4"
-						styleVariant="medium"
-						value={inputs().email}
-						onInput={handleInput}
-					/>
-					<Show when={inputError().email}>
-						<div class="flex justify-start items-center mt-1">
-							<Alert message={inputError().email} type="error" />
-						</div>
-					</Show>
-
-					<PasswordInput
-						required={true}
-						placeholder="Password"
-						autocomplete="current-password"
-						id="password"
-						name="password"
-						class="mt-4"
-						styleVariant="medium"
-						value={inputs().password}
-						onInput={handleInput}
-					/>
-					<Show when={inputError().password}>
-						<div class="flex justify-start items-center mt-1">
-							<Alert message={inputError().password} type="error" />
-						</div>
-					</Show>
-
-					<Show when={showMfa()}>
-						<p class="mt-4 text-sm text-grey">Enter the 6-digit code from your authenticator app</p>
-						<OtpInput
-							outerClass="mt-4"
-							inputVariant="medium"
-							otpDigits={() => mfaOtp().split("")}
-							setOtpDigits={(digits) => setMfaOtp(digits.join(""))}
+					<div data-morph="email">
+						<Input
+							required={true}
+							type={InputType.Text}
+							placeholder="Email"
+							autocomplete="email"
+							pattern={EMAIL_PATTERN}
+							title="Enter the email you signed up with."
+							id="email"
+							name="email"
+							class="mt-4"
+							styleVariant="medium"
+							value={inputs().email}
+							onInput={handleInput}
 						/>
-					</Show>
+						<FieldError message={inputError().email} for="email" />
+					</div>
+
+					<div data-morph="password">
+						<PasswordInput
+							required={true}
+							placeholder="Password"
+							autocomplete="current-password"
+							id="password"
+							name="password"
+							class="mt-4"
+							styleVariant="medium"
+							value={inputs().password}
+							onInput={handleInput}
+						/>
+						<FieldError message={inputError().password} for="password" />
+					</div>
+
+					<Collapse when={showMfa()}>
+						<div data-morph="otp">
+							<p class="mt-4 text-sm text-grey">Enter the 6-digit code from your authenticator app</p>
+							<OtpInput
+								outerClass="mt-4"
+								inputVariant="medium"
+								otpDigits={() => mfaOtp().split("")}
+								setOtpDigits={(digits) => setMfaOtp(digits.join(""))}
+							/>
+						</div>
+					</Collapse>
 
 					{/* Turnstile Widget */}
 					{IS_CLOUD && (
@@ -278,22 +284,24 @@ const Login = () => {
 						<Link to="/forgot-password" class="text-primary text-xs hover:underline font-light">
 							Forgot password?
 						</Link>
-						<Button
-							variant={ButtonVariant.Contained}
-							class="py-4 text-base font-semibold px-8"
-							type="submit"
-							loading={isLoading}
-							loadingContent={() => <span>Logging in...</span>}
-							disabled={IS_CLOUD && !turnstileToken()}
-						>
-							Login
-						</Button>
+						<div data-morph="submit">
+							<Button
+								variant={ButtonVariant.Contained}
+								class="py-4 text-base font-semibold px-8"
+								type="submit"
+								loading={isLoading}
+								loadingContent={() => <span>Logging in...</span>}
+								disabled={IS_CLOUD && !turnstileToken()}
+							>
+								Login
+							</Button>
+						</div>
 					</div>
 				</div>
 
 				{/* GitHub SSO */}
 				{IS_CLOUD && (
-					<>
+					<div data-morph="github">
 						<div class="flex items-center gap-3 my-4">
 							<div class="flex-1 h-px bg-secondary-medium" />
 							<span class="text-gray-500 text-xs">or</span>
@@ -301,7 +309,7 @@ const Login = () => {
 						</div>
 						<Button
 							variant={ButtonVariant.Plain}
-							class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
+							class="w-full py-3 mb-2 gap-3 rounded-xs bg-black! text-white! text-sm font-medium border border-white/25 enabled:hover:bg-[#1f1f1f]! enabled:hover:cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 							type="button"
 							loading={githubLoading}
 							loadingContent={() => <span>Redirecting to GitHub...</span>}
@@ -317,7 +325,7 @@ const Login = () => {
 							/>
 							Continue with GitHub
 						</Button>
-					</>
+					</div>
 				)}
 			</form>
 

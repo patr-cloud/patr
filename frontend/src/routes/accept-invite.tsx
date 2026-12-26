@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, Match, onMount, Show, Switch } from "solid-js";
-import { Alert, Button, ButtonVariant } from "~/components";
+import { Alert, Button, ButtonVariant, Collapse, LoadingState, morphCard } from "~/components";
 import { useAuthState } from "~/hooks";
 import { useUserInfoQuery } from "~/hooks/fetch";
 import { useAcceptInvite } from "~/hooks/use-accept-invite";
@@ -41,6 +41,11 @@ const AcceptInvite = () => {
 	const [workspaceName, setWorkspaceName] = createSignal("");
 	const [joinFailed, setJoinFailed] = createSignal(false);
 
+	/** Shows another state, with the card resizing to fit it. */
+	const changeStatus = (next: Status) => {
+		if (next !== status()) morphCard(() => setStatus(next));
+	};
+
 	// The login page picks the invite up again once they're in with the right account.
 	const { logout: switchAccount, isLoggingOut } = useLogout(() => {
 		const { inviteId, email } = search();
@@ -53,7 +58,7 @@ const AcceptInvite = () => {
 		const inviteId = search().inviteId;
 		if (!inviteId) return;
 
-		setStatus("loading");
+		changeStatus("loading");
 		const body: PreviewWorkspaceInviteRequest = { inviteId };
 		const response = await httpRequest<PreviewWorkspaceInviteResponse>(
 			`${import.meta.env.VITE_BASE_URL}/api/user/workspace-invite/preview`,
@@ -62,9 +67,9 @@ const AcceptInvite = () => {
 
 		if (response.ok) {
 			setWorkspaceName(response.data.workspaceName);
-			setStatus("confirm");
+			changeStatus("confirm");
 		} else {
-			setStatus(statusForError(response.data.error));
+			changeStatus(statusForError(response.data.error));
 		}
 		// An error can also mean that the session is over, and logging in again
 		// should come back here.
@@ -78,7 +83,7 @@ const AcceptInvite = () => {
 		setJoinFailed(false);
 		const error = await acceptInvite({ id: inviteId, workspaceName: workspaceName() });
 		if (!error) {
-			setStatus("success");
+			changeStatus("success");
 			navigate({ to: "/", replace: true });
 			return;
 		}
@@ -86,7 +91,7 @@ const AcceptInvite = () => {
 		if (statusForError(error) === "error") {
 			setJoinFailed(true);
 		} else {
-			setStatus(statusForError(error));
+			changeStatus(statusForError(error));
 		}
 	};
 
@@ -114,38 +119,45 @@ const AcceptInvite = () => {
 	return (
 		<main class="min-h-screen w-full bg-secondary flex items-center justify-center p-4">
 			<Title>Accept Invite | Patr</Title>
-			<div class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 border border-secondary-medium text-center wrap-anywhere">
+			<div
+				data-card
+				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 border border-secondary-medium text-center wrap-anywhere"
+			>
 				<Switch>
 					<Match when={status() === "loading"}>
-						<p class="text-white">Loading your invite…</p>
+						<LoadingState label="Loading your invite…" />
 					</Match>
 					<Match when={status() === "confirm"}>
-						<h1 class="text-white text-2xl font-bold mb-4">
-							You've been invited to join {workspaceName()}
-						</h1>
-						<p class="text-grey mb-8">
-							Join <span class="text-white">{workspaceName()}</span> to access its resources with the
-							roles you've been assigned.
-						</p>
-						<div class="flex flex-col gap-3">
-							<Show when={joinFailed()}>
-								<Alert
-									message="Couldn't join the workspace. Please try again."
-									type="error"
-									class="justify-center"
-								/>
-							</Show>
-							<Button
-								variant={ButtonVariant.Contained}
-								loading={!!joiningId()}
-								loadingContent={() => <span>Joining…</span>}
-								onClick={() => void accept()}
-							>
-								Join {workspaceName()}
-							</Button>
-							<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
-								Maybe later
-							</Button>
+						<div>
+							<h1 class="text-white text-2xl font-bold mb-4">
+								You've been invited to join {workspaceName()}
+							</h1>
+							<p class="text-grey mb-8">
+								Join <span class="text-white">{workspaceName()}</span> to access its resources with the
+								roles you've been assigned.
+							</p>
+							<Collapse when={joinFailed()}>
+								<div role="alert" class="pb-3">
+									<Alert
+										message="Couldn't join the workspace. Please try again."
+										type="error"
+										class="justify-center"
+									/>
+								</div>
+							</Collapse>
+							<div class="flex flex-col gap-3">
+								<Button
+									variant={ButtonVariant.Contained}
+									loading={!!joiningId()}
+									loadingContent={() => <span>Joining…</span>}
+									onClick={() => void accept()}
+								>
+									Join {workspaceName()}
+								</Button>
+								<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
+									Maybe later
+								</Button>
+							</div>
 						</div>
 					</Match>
 					<Match when={status() === "success"}>
@@ -170,56 +182,76 @@ const AcceptInvite = () => {
 						</div>
 					</Match>
 					<Match when={status() === "mismatch"}>
-						<h1 class="text-white text-2xl font-bold mb-4">Wrong account</h1>
-						<p class="text-grey mb-8">
-							This invite is for a different email address.&nbsp;
-							<Show when={userInfoQuery.isSuccess && userInfoQuery.data.email}>
-								{(email) => (
-									<>
-										You're signed in as <span class="text-white">{email()}</span>.&nbsp;
-									</>
-								)}
-							</Show>
-							Log out, then log in or sign up with the address it was sent to.
-						</p>
-						<div class="flex flex-col gap-3">
+						<div>
+							<h1 class="text-white text-2xl font-bold mb-4">Wrong account</h1>
+							<p class="text-grey mb-8">
+								This invite is for a different email address.&nbsp;
+								<Show when={userInfoQuery.isSuccess && userInfoQuery.data.email}>
+									{(email) => (
+										<>
+											You're signed in as <span class="text-white">{email()}</span>.&nbsp;
+										</>
+									)}
+								</Show>
+								Log out, then log in or sign up with the address it was sent to.
+							</p>
+							<div class="flex flex-col gap-3">
+								<Button
+									variant={ButtonVariant.Contained}
+									loading={isLoggingOut()}
+									loadingContent={() => <span>Logging out…</span>}
+									onClick={() => void switchAccount()}
+								>
+									Log out &amp; switch account
+								</Button>
+								<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
+									Go to dashboard
+								</Button>
+							</div>
+						</div>
+					</Match>
+					<Match when={status() === "expired"}>
+						<div>
+							<h1 class="text-white text-2xl font-bold mb-4">Invite expired</h1>
+							<p class="text-grey mb-8">
+								This invite has expired. Ask whoever invited you to send it again.
+							</p>
 							<Button
 								variant={ButtonVariant.Contained}
-								loading={isLoggingOut()}
-								loadingContent={() => <span>Logging out…</span>}
-								onClick={() => void switchAccount()}
+								class="w-full"
+								onClick={() => navigate({ to: "/" })}
 							>
-								Log out &amp; switch account
-							</Button>
-							<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
 								Go to dashboard
 							</Button>
 						</div>
 					</Match>
-					<Match when={status() === "expired"}>
-						<h1 class="text-white text-2xl font-bold mb-4">Invite expired</h1>
-						<p class="text-grey mb-8">This invite has expired. Ask whoever invited you to send it again.</p>
-						<Button variant={ButtonVariant.Contained} class="w-full" onClick={() => navigate({ to: "/" })}>
-							Go to dashboard
-						</Button>
-					</Match>
 					<Match when={status() === "invalid"}>
-						<h1 class="text-white text-2xl font-bold mb-4">Invalid invite</h1>
-						<p class="text-grey mb-8">This invite no longer exists. It may have been used or withdrawn.</p>
-						<Button variant={ButtonVariant.Contained} class="w-full" onClick={() => navigate({ to: "/" })}>
-							Go to dashboard
-						</Button>
-					</Match>
-					<Match when={status() === "error"}>
-						<h1 class="text-white text-2xl font-bold mb-4">Couldn't load your invite</h1>
-						<p class="text-grey mb-8">Check your internet connection and try again.</p>
-						<div class="flex flex-col gap-3">
-							<Button variant={ButtonVariant.Contained} onClick={() => void loadPreview()}>
-								Try again
-							</Button>
-							<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
+						<div>
+							<h1 class="text-white text-2xl font-bold mb-4">Invalid invite</h1>
+							<p class="text-grey mb-8">
+								This invite no longer exists. It may have been used or withdrawn.
+							</p>
+							<Button
+								variant={ButtonVariant.Contained}
+								class="w-full"
+								onClick={() => navigate({ to: "/" })}
+							>
 								Go to dashboard
 							</Button>
+						</div>
+					</Match>
+					<Match when={status() === "error"}>
+						<div>
+							<h1 class="text-white text-2xl font-bold mb-4">Couldn't load your invite</h1>
+							<p class="text-grey mb-8">Check your internet connection and try again.</p>
+							<div class="flex flex-col gap-3">
+								<Button variant={ButtonVariant.Contained} onClick={() => void loadPreview()}>
+									Try again
+								</Button>
+								<Button variant={ButtonVariant.Outlined} onClick={() => navigate({ to: "/" })}>
+									Go to dashboard
+								</Button>
+							</div>
 						</div>
 					</Match>
 				</Switch>

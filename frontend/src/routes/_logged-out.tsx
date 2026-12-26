@@ -1,9 +1,16 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/solid-router";
-import { BgOnboard } from "~/components";
+import { createSignal } from "solid-js";
+import { BgOnboard, createPageMotion } from "~/components";
 
 const AuthLayout = () => {
+	const [main, setMain] = createSignal<HTMLElement>();
+	createPageMotion(main);
+
 	return (
-		<main class="min-h-screen w-full bg-secondary flex items-center justify-center p-4 relative overflow-hidden">
+		<main
+			ref={setMain}
+			class="min-h-screen w-full bg-secondary flex items-center justify-center p-4 relative overflow-hidden"
+		>
 			<BgOnboard />
 			<Outlet />
 		</main>

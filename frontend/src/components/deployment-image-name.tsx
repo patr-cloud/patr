@@ -16,7 +16,7 @@ const DeploymentImageName = (props: { item: WithId<Deployment> }) => {
 		if (isExternal()) {
 			return `${props.item.registry}/${(props.item as { imageName: string }).imageName}:${props.item.imageTag}`;
 		}
-		const repoName = repoInfoQuery.data?.repository.name ?? "...";
+		const repoName = repoInfoQuery.isSuccess ? repoInfoQuery.data.repository.name : "...";
 		return `${registryHost()}/${workspaceId()}/${repoName}:${props.item.imageTag}`;
 	};
 
@@ -24,10 +24,10 @@ const DeploymentImageName = (props: { item: WithId<Deployment> }) => {
 		<Tooltip content={fullImage()} class="min-w-0">
 			<span class="truncate font-log text-xs text-grey block">
 				<Show
-					when={isExternal() || !repoInfoQuery.isFetching}
+					when={isExternal() || !repoInfoQuery.isPending}
 					fallback={<span class="animate-pulse">{fullImage()}</span>}
 				>
-					{fullImage()}
+					<span class="animate-fade-in">{fullImage()}</span>
 				</Show>
 			</span>
 		</Tooltip>

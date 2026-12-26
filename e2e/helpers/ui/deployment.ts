@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { HYDRATION_TIMEOUT } from '@/helpers/config';
+import { pickFromDropdown } from '@/helpers/ui/dropdown';
 
 // Frontend reference:
 //   frontend/src/routes/_logged-in/_workspaced/deployments/index.tsx (list)
@@ -10,9 +11,7 @@ import { HYDRATION_TIMEOUT } from '@/helpers/config';
 //   .../deployments/-components/{info,metrics,logs,port,probe-input,config-mount}.tsx
 //   .../deployments/-components/{environment,env-list,env-input,env-convert-modal}.tsx
 //
-// Registry + runner pickers are InputDropdowns: an <input> (by placeholder) that
-// opens a Portal of option <div>s (by label text). Selecting = click input,
-// click option.
+// Registry + runner pickers are InputDropdowns, found by their placeholder.
 
 async function waitForVisible(page: Page, selector: string): Promise<void> {
 	await page.locator(selector).first().waitFor({ state: 'visible', timeout: HYDRATION_TIMEOUT });
@@ -61,19 +60,12 @@ export async function fillDeploymentName(page: Page, name: string): Promise<void
 	await page.locator('input[name="deployment-name"]').fill(name);
 }
 
-// Pick an option from an InputDropdown identified by its placeholder. Clicks the
-// input to open the Portal dropdown, then clicks the option by its visible label.
-async function selectDropdownOption(page: Page, placeholder: string, label: string): Promise<void> {
-	await page.locator(`input[placeholder="${placeholder}"]`).click();
-	await page.getByText(label, { exact: true }).last().click();
-}
-
 // Registry options: "Patr Registry" | "Docker Hub".
 export async function selectRegistry(
 	page: Page,
 	label: 'Patr Registry' | 'Docker Hub',
 ): Promise<void> {
-	await selectDropdownOption(page, 'Select Registry', label);
+	await pickFromDropdown(page, page.getByPlaceholder('Select Registry'), label);
 }
 
 // External (Docker Hub) image fields are plain text inputs.
@@ -86,7 +78,7 @@ export async function fillImageTag(page: Page, tag: string): Promise<void> {
 }
 
 export async function selectRunner(page: Page, runnerName: string): Promise<void> {
-	await selectDropdownOption(page, 'Select Runner', runnerName);
+	await pickFromDropdown(page, page.getByPlaceholder('Select Runner'), runnerName);
 }
 
 export async function submitCreateDeployment(page: Page): Promise<void> {
@@ -118,6 +110,21 @@ export async function fillFirstEnv(page: Page, key: string, value: string): Prom
 // Key inputs of every environment-variable row, including the blank draft row.
 export function envKeyInputs(page: Page) {
 	return page.locator('input[placeholder="Enter Env Name"]');
+}
+
+// The names in those rows, in order. The blank draft row's is "".
+export async function envKeys(page: Page): Promise<string[]> {
+	return envKeyInputs(page).evaluateAll((inputs) =>
+		inputs.map((input) => (input as HTMLInputElement).value),
+	);
+}
+
+export function envValueInput(page: Page, row = 0) {
+	return page.locator('input[placeholder="Enter Env Value"]').nth(row);
+}
+
+export async function removeEnv(page: Page, row = 0): Promise<void> {
+	await page.getByRole('button', { name: 'Remove variable', exact: true }).nth(row).click();
 }
 
 // The config-mount add row's path input (config-mount.tsx).
@@ -166,6 +173,7 @@ export function addToDeploymentButton(page: Page) {
 
 export async function submitEnvUpload(page: Page): Promise<void> {
 	await addToDeploymentButton(page).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 // ---------- Convert to a secret (env-list.tsx + env-convert-modal.tsx) ----------

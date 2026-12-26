@@ -10,6 +10,7 @@ import {
 	Button,
 	ButtonVariant,
 	CopyableField,
+	FieldError,
 	Input,
 	InputType,
 	Label,
@@ -152,7 +153,7 @@ const CreateServiceAccount = () => {
 					<Show
 						when={canCreate()}
 						fallback={
-							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm">
+							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm animate-fade-in">
 								You don't have permission to create service accounts in this workspace.
 							</div>
 						}
@@ -163,90 +164,94 @@ const CreateServiceAccount = () => {
 								<form noValidate class="flex flex-col gap-6 max-w-5xl" onSubmit={onSubmit}>
 									<div class="flex flex-col gap-2">
 										<Label for="service-account-name" label="Name" />
-										<Input
-											id="service-account-name"
-											name="service-account-name"
-											type={InputType.Text}
-											placeholder="e.g. github-actions"
-											value={name()}
-											onInput={(e) => {
-												setName(e.currentTarget.value);
-												setNameError("");
-											}}
-										/>
-										<Show when={nameError()}>
-											<Alert message={nameError()} type="error" />
-										</Show>
+										<div>
+											<Input
+												id="service-account-name"
+												name="service-account-name"
+												type={InputType.Text}
+												placeholder="e.g. github-actions"
+												value={name()}
+												onInput={(e) => {
+													setName(e.currentTarget.value);
+													setNameError("");
+												}}
+											/>
+											<FieldError message={nameError()} for="service-account-name" />
+										</div>
 									</div>
 
 									<div class="flex flex-col gap-2">
 										<Label for="service-account-description" label="Description" />
-										<Input
-											id="service-account-description"
-											name="service-account-description"
-											type={InputType.Text}
-											placeholder="What uses this service account (optional)"
-											maxLength={500}
-											value={description()}
-											onInput={(e) => {
-												setDescription(e.currentTarget.value);
-												setDescriptionError(
-													validateRoleDescription(e.currentTarget.value) ?? ""
-												);
-											}}
-										/>
-										<Show when={descriptionError()}>
-											<Alert message={descriptionError()} type="error" />
-										</Show>
+										<div>
+											<Input
+												id="service-account-description"
+												name="service-account-description"
+												type={InputType.Text}
+												placeholder="What uses this service account (optional)"
+												maxLength={500}
+												value={description()}
+												onInput={(e) => {
+													setDescription(e.currentTarget.value);
+													setDescriptionError(
+														validateRoleDescription(e.currentTarget.value) ?? ""
+													);
+												}}
+											/>
+											<FieldError
+												message={descriptionError()}
+												for="service-account-description"
+											/>
+										</div>
 									</div>
 
-									<div class="flex flex-col gap-2">
-										<Label label="Access" />
-										<Show
-											when={canViewRoles()}
-											fallback={
-												<p class="text-grey text-sm">
-													You need permission to view roles to give a service account access.
-													Ask a workspace admin for a role that includes View Roles.
+									<div>
+										<div class="flex flex-col gap-2">
+											<Label label="Access" />
+											<Show
+												when={canViewRoles()}
+												fallback={
+													<p class="text-grey text-sm">
+														You need permission to view roles to give a service account
+														access. Ask a workspace admin for a role that includes View
+														Roles.
+													</p>
+												}
+											>
+												<p class="text-grey text-xs">
+													Each row grants one role, either across the whole workspace or on
+													the resources you pick. The token can do what these roles allow, and
+													nothing more.
 												</p>
-											}
-										>
-											<p class="text-grey text-xs">
-												Each row grants one role, either across the whole workspace or on the
-												resources you pick. The token can do what these roles allow, and nothing
-												more.
-											</p>
-											<BindingRows
-												workspaceId={workspaceId()!}
-												bindings={bindings()}
-												onChange={(next) => {
-													setBindings(next);
-													setAccessError("");
-												}}
-												subjectOptions={rolePicker.options()}
-												subjectLabel={rolePicker.label}
-												onLoadMoreSubjects={rolePicker.onLoadMore}
-												isLoadingMoreSubjects={rolePicker.isLoadingMore}
-												onSearchSubjects={rolePicker.onSearch}
-												subjectPlaceholder="Select a role"
-												scopeRoleId={(roleId) => roleId}
-												addLabel="Add role"
-												emptyText="No roles yet — add one above."
-												footer={() => (
-													<a
-														href="/workspace/roles/new"
-														target="_blank"
-														rel="noopener noreferrer"
-														class="text-primary text-xs hover:underline self-start"
-													>
-														or create a new role &rarr;
-													</a>
-												)}
-											/>
-										</Show>
-										<Show when={accessError()}>
-											<Alert message={accessError()} type="error" />
-										</Show>
+												<BindingRows
+													workspaceId={workspaceId()!}
+													bindings={bindings()}
+													onChange={(next) => {
+														setBindings(next);
+														setAccessError("");
+													}}
+													subjectOptions={rolePicker.options()}
+													subjectLabel={rolePicker.label}
+													onLoadMoreSubjects={rolePicker.onLoadMore}
+													isLoadingMoreSubjects={rolePicker.isLoadingMore}
+													onSearchSubjects={rolePicker.onSearch}
+													subjectPlaceholder="Select a role"
+													scopeRoleId={(roleId) => roleId}
+													addLabel="Add role"
+													emptyText="No roles yet — add one above."
+													footer={() => (
+														<a
+															href="/workspace/roles/new"
+															target="_blank"
+															rel="noopener noreferrer"
+															class="text-primary text-xs hover:underline self-start"
+														>
+															or create a new role &rarr;
+														</a>
+													)}
+												/>
+											</Show>
+										</div>
+										<FieldError message={accessError()} />
 									</div>
 
 									<div class="flex items-center gap-2">
@@ -272,7 +277,7 @@ const CreateServiceAccount = () => {
 							}
 						>
 							{(account) => (
-								<div class="flex flex-col gap-6 w-full max-w-5xl">
+								<div class="flex flex-col gap-6 w-full max-w-5xl animate-rise-in">
 									<Alert type="warning" message="Copy this token now. It won't be shown again." />
 									<p class="text-grey text-sm">
 										<span class="text-white">{account().name}</span>&nbsp;is created. Its token can

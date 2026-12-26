@@ -1,10 +1,10 @@
-import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { GetResourcesInfoRequest } from "~/bindings/GetResourcesInfoRequest";
 import { GetResourcesInfoResponse } from "~/bindings/GetResourcesInfoResponse";
 import { ResourceInfo } from "~/bindings/ResourceInfo";
 
 import { useAuthState } from "~/hooks";
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, resourceKeys } from "~/hooks/query-keys";
 import { getResourceEndpoint } from "~/utils/func";

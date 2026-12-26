@@ -1,7 +1,18 @@
-import { useNavigate, useSearch } from "@tanstack/solid-router";
+import { linkOptions, useNavigate, useSearch } from "@tanstack/solid-router";
 import { createEffect, ErrorBoundary, For, Show } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
-import { CopyableField, CopyableFieldVariant, EmptyState, Pagination, StatusChip, Table } from "~/components";
+import {
+	ClickableCard,
+	ClickableRow,
+	CopyableField,
+	CopyableFieldVariant,
+	EmptyState,
+	ErrorState,
+	LoadingState,
+	Pagination,
+	StatusChip,
+	Table,
+} from "~/components";
 import { createPaginationState } from "~/hooks";
 import { useRunnerDeploymentsQuery } from "~/hooks/fetch";
 import DeploymentImageName from "~/components/deployment-image-name";
@@ -11,22 +22,10 @@ interface RunnerDeploymentsProps {
 }
 
 const DeploymentCard = (props: { item: WithId<Deployment> }) => {
-	const navigate = useNavigate();
-	const goToDetail = () => navigate({ to: `/deployments/${props.item.id}` });
-
 	return (
-		<article
-			role="button"
-			tabIndex={0}
-			aria-label={`Open deployment ${props.item.name}`}
-			onClick={goToDetail}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
-					goToDetail();
-				}
-			}}
-			class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+		<ClickableCard
+			label={`Open deployment ${props.item.name}`}
+			link={linkOptions({ to: "/deployments/$id", params: { id: props.item.id }, search: { tab: "metrics" } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
 				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
@@ -38,7 +37,7 @@ const DeploymentCard = (props: { item: WithId<Deployment> }) => {
 					<DeploymentImageName item={props.item} />
 				</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0" onClick={(e) => e.stopPropagation()}>
+				<dd class="min-w-0">
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -47,7 +46,7 @@ const DeploymentCard = (props: { item: WithId<Deployment> }) => {
 					/>
 				</dd>
 			</dl>
-		</article>
+		</ClickableCard>
 	);
 };
 
@@ -75,54 +74,57 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 	return (
 		<ErrorBoundary
 			fallback={(err, reset) => (
-				<div>
-					<p>Error loading deployments: {err.message}</p>
-					<button onClick={reset}>Retry</button>
-				</div>
+				<ErrorState message={`Error loading deployments: ${err.message}`} onRetry={reset} />
 			)}
 		>
-			<Show
-				when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
-				fallback={<EmptyState title="No deployments on this runner" />}
-			>
-				<div class="md:hidden flex flex-col gap-2">
-					<For each={deploymentsQuery.data?.deployments || []}>
-						{(item) => <DeploymentCard item={item} />}
-					</For>
-				</div>
-				<div class="hidden md:block">
-					<Table
-						column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
-						rows={deploymentsQuery.data?.deployments || []}
-						headings={["ID", "Name", "Status", "Image"]}
-						renderRow={(item) => (
-							<tr
-								onClick={() => navigate({ to: `/deployments/${item.id}` })}
-								class="table-row cursor-pointer"
-							>
-								<td class="flex-3 flex items-center justify-center min-w-0">
-									<CopyableField
-										variant={CopyableFieldVariant.Text}
-										value={item.id}
-										class="truncate"
-										innerClass="text-white"
-										buttonPosition="start"
-									/>
-								</td>
-								<td class="flex-3 flex items-center justify-center min-w-0">
-									<span class="truncate">{item.name}</span>
-								</td>
-								<td class="flex-2 flex items-center justify-center min-w-0">
-									<StatusChip status={item.status} resourceType="deployment" />
-								</td>
-								<td class="flex-4 flex items-center justify-start min-w-0">
-									<DeploymentImageName item={item} />
-								</td>
-							</tr>
-						)}
-					/>
-				</div>
-				<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+			<Show when={!deploymentsQuery.isPending} fallback={<LoadingState label="Loading deployments..." />}>
+				<Show
+					when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
+					fallback={<EmptyState title="No deployments on this runner" />}
+				>
+					<div class="md:hidden flex flex-col gap-2" data-stale={deploymentsQuery.isPlaceholderData}>
+						<For each={deploymentsQuery.data?.deployments || []}>
+							{(item) => <DeploymentCard item={item} />}
+						</For>
+					</div>
+					<div class="hidden md:block">
+						<Table
+							stale={deploymentsQuery.isPlaceholderData}
+							column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
+							rows={deploymentsQuery.data?.deployments || []}
+							headings={["ID", "Name", "Status", "Image"]}
+							renderRow={(item) => (
+								<ClickableRow
+									link={linkOptions({
+										to: "/deployments/$id",
+										params: { id: item.id },
+										search: { tab: "metrics" },
+									})}
+								>
+									<td class="flex-3 flex items-center justify-center min-w-0">
+										<CopyableField
+											variant={CopyableFieldVariant.Text}
+											value={item.id}
+											class="truncate"
+											innerClass="text-white"
+											buttonPosition="start"
+										/>
+									</td>
+									<td class="flex-3 flex items-center justify-center min-w-0">
+										<span class="truncate">{item.name}</span>
+									</td>
+									<td class="flex-2 flex items-center justify-center min-w-0">
+										<StatusChip status={item.status} resourceType="deployment" />
+									</td>
+									<td class="flex-4 flex items-center justify-start min-w-0">
+										<DeploymentImageName item={item} />
+									</td>
+								</ClickableRow>
+							)}
+						/>
+					</div>
+					<Pagination state={pagination} loading={deploymentsQuery.isPlaceholderData} />
+				</Show>
 			</Show>
 		</ErrorBoundary>
 	);

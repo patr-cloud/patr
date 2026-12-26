@@ -1,25 +1,31 @@
-import { createInfiniteQuery, createQueries, createQuery } from "@tanstack/solid-query";
+import { createQueries } from "@tanstack/solid-query";
 import { Accessor, createMemo, createSignal } from "solid-js";
 import { Role, WithId } from "~/bindings";
 import { GetRoleInfoResponse } from "~/bindings/GetRoleInfoResponse";
 import { ListAllRolesResponse } from "~/bindings/ListAllRolesResponse";
 import { ListRoleBindingsResponse } from "~/bindings/ListRoleBindingsResponse";
 
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, keepPreviousWithin, roleKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRolesQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ roles: WithId<Role>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = roleKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: roleKeys.list(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch roles" },
 			queryFn: async () => {
@@ -158,8 +164,9 @@ export const useRolePicker = (boundRoleIds: Accessor<string[]>, workspaceId?: Ac
 	const [search, setSearch] = createSignal("");
 	const rolesQuery = useRolesInfiniteQuery(search, workspaceId);
 
+	// Not read while it's pending, which would suspend the whole page.
 	const options = createMemo(() =>
-		(rolesQuery.data?.pages ?? []).flatMap((page) =>
+		(rolesQuery.isPending ? [] : (rolesQuery.data?.pages ?? [])).flatMap((page) =>
 			page.roles.map((role) => ({ label: role.name, value: role.id }))
 		)
 	);
@@ -184,9 +191,11 @@ export const useRolePicker = (boundRoleIds: Accessor<string[]>, workspaceId?: Ac
 		};
 	});
 
-	/** A role's name, or its id until the name loads. */
+	/** A role's name, or a stand-in until the name loads. */
 	const label = (roleId: string) =>
-		seenNames().get(roleId) ?? unseenRoles.find((query) => query.data?.id === roleId)?.data?.name ?? roleId;
+		seenNames().get(roleId) ??
+		unseenRoles.find((query) => query.data?.id === roleId)?.data?.name ??
+		(rolesQuery.isPending ? "…" : roleId);
 
 	return {
 		options,

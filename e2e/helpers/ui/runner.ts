@@ -104,10 +104,10 @@ export function runnersBreadcrumb(page: Page) {
 	return page.getByRole('heading', { name: 'Runners', exact: true }).getByRole('link');
 }
 
-// The UnsavedChangesGuard modal while the token is on screen. Buttons are
-// "Stay" and "Leave".
+// The UnsavedChangesGuard modal while the token is on screen. Answer it with
+// `answerLeaveModal`.
 export function leaveWithoutTokenModal(page: Page) {
-	return page.getByText("Leave without the runner's token?", { exact: true });
+	return page.getByRole('dialog', { name: "Leave without the runner's token?" });
 }
 
 // ---------- Detail (/runners/{id}) ----------
@@ -146,17 +146,17 @@ export function regenerateTokenButton(page: Page) {
 	return page.getByRole('button', { name: 'Regenerate Token', exact: true });
 }
 
-function regenerateForm(page: Page) {
-	return page.locator('form').filter({ hasText: /Regenerate Runner Token/i });
+function regenerateDialog(page: Page) {
+	return page.getByRole('dialog', { name: 'Regenerate Runner Token' });
 }
 
 export function regenerateSubmit(page: Page) {
-	return regenerateForm(page).getByRole('button', { name: /^REGENERATE$/ });
+	return regenerateDialog(page).getByRole('button', { name: /^REGENERATE$/ });
 }
 
 export async function regenerateToken(page: Page, runnerName: string): Promise<void> {
 	await regenerateTokenButton(page).click();
-	await regenerateForm(page).locator('input[type="text"]').fill(runnerName);
+	await regenerateDialog(page).getByRole('textbox').fill(runnerName);
 	await expect(regenerateSubmit(page)).toBeEnabled({ timeout: 5_000 });
 	await regenerateSubmit(page).click();
 }
@@ -174,7 +174,7 @@ export function newRunnerTokenHeading(page: Page) {
 }
 
 export function newRunnerTokenDialog(page: Page) {
-	return newRunnerTokenHeading(page).locator('xpath=..');
+	return page.getByRole('dialog', { name: 'New Runner Token' });
 }
 
 // The reconnect command in the dialog carries the new token.
@@ -190,9 +190,9 @@ export function newRunnerTokenCommand(
 	);
 }
 
-// ModalContainer's close (X) button is the first button in the dialog.
 export async function closeNewRunnerTokenDialog(page: Page): Promise<void> {
-	await newRunnerTokenDialog(page).getByRole('button').first().click();
+	await newRunnerTokenDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(newRunnerTokenDialog(page)).toHaveCount(0);
 }
 
 export function deploymentsTab(page: Page) {

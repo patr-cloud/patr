@@ -19,10 +19,12 @@ import {
 	saveMemberRoles,
 	cancelMemberRolesEdit,
 	clickRemoveMember,
+	selectPerson,
 	expectToast,
 	personRow,
 } from '@/helpers/ui/member';
-import { refocusTab } from '@/helpers/ui/workspace';
+import { pickFromDropdown } from '@/helpers/ui/dropdown';
+import { answerLeaveModal, refocusTab } from '@/helpers/ui/workspace';
 
 // Member role-assignment at the API layer (set roles, empty→remove, nonexistent
 // roleId, cross-workspace role) lives in the Rust API suite
@@ -117,6 +119,33 @@ test.describe('member > roles [UI]', () => {
 		expect(rows.length).toBe(1);
 	});
 
+	test("a half-edited role doesn't follow you to the next person", async ({ browser, api }) => {
+		await using owner = await createUserWithWorkspace(api);
+		await using first = await createUserAccount(api);
+		await using second = await createUserAccount(api);
+		const roles = await listRolesAPI(api, owner, owner.workspaceId);
+		const r1 = roles.find((r) => /Workspace: Viewer/i.test(r.name))!;
+		const r2 = roles.find((r) => /Deployment: Viewer/i.test(r.name))!;
+		await addMemberToWorkspace(api, owner, owner.workspaceId, first, [r1.id]);
+		await addMemberToWorkspace(api, owner, owner.workspaceId, second, [r1.id]);
+		await withUI(browser, owner, async (page) => {
+			const addRow = page.getByPlaceholder('Select a role').first();
+			const done = page.getByRole('button', { name: 'Done', exact: true });
+
+			// Neither counts as an unsaved change yet: a role picked in the add row
+			// but not added, and a role's row left open.
+			await selectPerson(page, first.email);
+			await pickFromDropdown(page, addRow, r2.name);
+			await page.getByRole('button', { name: 'Edit', exact: true }).click();
+			await expect(done).toBeVisible();
+
+			await selectPerson(page, second.email);
+			await expect(page.getByRole('button', { name: `Remove ${r1.name}` })).toBeVisible();
+			await expect(done).toHaveCount(0);
+			await expect(addRow).toHaveValue('');
+		});
+	});
+
 	test('links the "create a new role" hint to /workspace/roles/new', async ({ browser, api }) => {
 		await using owner = await createUserWithWorkspace(api);
 		await using invitee = await createUserAccount(api);
@@ -181,7 +210,7 @@ test.describe('member > unsaved access edits [UI]', () => {
 				.click();
 			// By its heading: the editor has an "Unsaved changes" label of its own.
 			await expect(page.getByRole('heading', { name: 'Unsaved changes' })).toBeVisible();
-			await page.getByRole('button', { name: /^Leave$/ }).click();
+			await answerLeaveModal(page, 'Leave');
 
 			await expect(personRow(page, second.people[0].email)).toBeVisible();
 			await expect(page.getByText(/^Unsaved changes$/)).toBeHidden();
@@ -233,13 +262,7 @@ test.describe('member > unsaved access edits [UI]', () => {
 			await page.getByRole('button', { name: /^Edit$/ }).click();
 			const editor = page.getByPlaceholder('Select a role').last();
 			await expect(editor).toHaveValue(held.name);
-			await editor.click();
-			await editor.fill(extra.name);
-			await page
-				.locator('div.cursor-pointer')
-				.filter({ hasText: new RegExp(`^${extra.name}$`) })
-				.first()
-				.click();
+			await pickFromDropdown(page, editor, extra.name);
 			await refocusTab(page, /\/rbac\/user\?/);
 			await expect(editor).toHaveValue(extra.name);
 

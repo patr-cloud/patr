@@ -26,6 +26,7 @@ const PageContainer = (rawProps: ParentProps<PageContainerProps>) => {
 
 	return (
 		<div
+			data-page
 			class={`${heightClass()} ${get(props.class) || ""} bg-secondary p-xs md:p-sm md:pl-0 md:ml-sm flex flex-col`}
 		>
 			{props.children}

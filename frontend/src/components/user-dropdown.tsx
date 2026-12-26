@@ -1,21 +1,21 @@
 import { Link } from "@tanstack/solid-router";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import { FiKey, FiSettings, FiLogOut } from "solid-icons/fi";
-import { useClickOutside } from "~/hooks";
+import { useDismiss } from "~/hooks";
 import { useLogout } from "~/hooks/use-logout";
 import CopyableField from "./copyable-field";
 import { LoadingSpinner } from "./loading-spinner";
 import { CopyableFieldVariant } from "~/utils/color";
 import Initials from "./initials";
 import { useUserInfoQuery } from "~/hooks/fetch";
+import IconSwap from "./motion/icon-swap";
+import Presence from "./motion/presence";
 
 const UserDropdown = () => {
 	const [isOpen, setIsOpen] = createSignal(false);
 	const [dropdownRef, setDropdownRef] = createSignal<HTMLDivElement>();
 
-	useClickOutside(dropdownRef, () => {
-		setIsOpen(false);
-	});
+	useDismiss(dropdownRef, isOpen, () => setIsOpen(false));
 
 	const userInfoQuery = useUserInfoQuery();
 
@@ -29,10 +29,14 @@ const UserDropdown = () => {
 	return (
 		<div class="relative" ref={setDropdownRef}>
 			<button
+				type="button"
+				aria-expanded={isOpen()}
 				onClick={() => {
 					setIsOpen(!isOpen());
 				}}
-				class="flex items-center gap-2 px-2 md:px-4 py-2 rounded-xs bg-secondary-light hover:bg-secondary-medium transition-colors duration-200 border border-white/10 cursor-pointer"
+				class={`interactive flex items-center gap-2 px-2 md:px-4 py-2 rounded-xs hover:bg-secondary-medium border border-white/10 cursor-pointer ${
+					isOpen() ? "bg-secondary-medium" : "bg-secondary-light"
+				}`}
 			>
 				<Initials firstName={userInfoQuery.data?.firstName} lastName={userInfoQuery.data?.lastName} size="sm" />
 				<span class="hidden sm:inline text-sm font-medium text-white truncate max-w-32">
@@ -40,8 +44,8 @@ const UserDropdown = () => {
 				</span>
 			</button>
 
-			<Show when={isOpen()}>
-				<div class="absolute right-0 mt-2 w-[calc(100vw-1rem)] max-w-80 sm:w-80 bg-secondary-medium border border-white/10 rounded-lg shadow-xl overflow-hidden z-50">
+			<Presence when={isOpen()} kind="pop">
+				<div class="absolute right-0 origin-top-right mt-2 w-[calc(100vw-1rem)] max-w-80 sm:w-80 bg-secondary-medium border border-white/10 rounded-lg shadow-xl overflow-hidden z-50">
 					<div class="p-4 border-b border-white/10">
 						<div class="flex items-center gap-3 mb-3">
 							<Initials
@@ -71,7 +75,7 @@ const UserDropdown = () => {
 					<div class="p-2">
 						<Link
 							to="/profile/api-tokens"
-							class="flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-white/5 transition-colors text-gray-300 hover:text-white"
+							class="interactive-flat flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-white/5 text-gray-300 hover:text-white"
 							onClick={() => setIsOpen(false)}
 						>
 							<FiKey size={16} />
@@ -79,7 +83,7 @@ const UserDropdown = () => {
 						</Link>
 						<Link
 							to={"/profile" as string}
-							class="flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-white/5 transition-colors text-gray-300 hover:text-white"
+							class="interactive-flat flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-white/5 text-gray-300 hover:text-white"
 							onClick={() => setIsOpen(false)}
 						>
 							<FiSettings size={16} />
@@ -91,16 +95,18 @@ const UserDropdown = () => {
 						<button
 							onClick={() => logout()}
 							disabled={isLoggingOut()}
-							class="w-full flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-red-500/10 transition-colors text-gray-300 hover:text-red-400"
+							class="interactive-flat w-full flex items-center gap-3 px-3 py-2 rounded-xs hover:bg-red-500/10 text-gray-300 hover:text-red-400 cursor-pointer disabled:cursor-default"
 						>
-							<Show when={isLoggingOut()} fallback={<FiLogOut size={16} />}>
-								<LoadingSpinner size={16} />
-							</Show>
+							<IconSwap
+								active={isLoggingOut()}
+								on={<LoadingSpinner size={16} />}
+								off={<FiLogOut size={16} />}
+							/>
 							<span class="text-sm">{isLoggingOut() ? "Logging out..." : "Logout"}</span>
 						</button>
 					</div>
 				</div>
-			</Show>
+			</Presence>
 		</div>
 	);
 };

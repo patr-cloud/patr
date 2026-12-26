@@ -1,15 +1,16 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
 import { Title } from "@solidjs/meta";
 import { useQueryClient } from "@tanstack/solid-query";
 import { createSignal, ErrorBoundary, Match, Show, Switch } from "solid-js";
-import { DeleteRunnerResponse, RegenerateRunnerTokenResponse } from "~/bindings";
+import { DeleteRunnerResponse, RegenerateRunnerTokenResponse, Runner, WithId } from "~/bindings";
 import {
 	Button,
 	ButtonVariant,
 	CopyableField,
 	DeleteModal,
+	ErrorState,
 	HeadTab,
-	LoadingSpinner,
 	Modal,
 	ModalContainer,
 	NoPermissionsPage,
@@ -18,6 +19,7 @@ import {
 	PageContainerHead,
 	StatusChip,
 	useToast,
+	fadeNextPage,
 } from "~/components";
 import { createAuthenticatedAction, paginationSearch, type PaginationSearch } from "~/hooks";
 import useIsAllowed, { useGetPermissions } from "~/hooks/is-allowed";
@@ -46,12 +48,18 @@ const RunnerDetail = () => {
 	const [isRegenerateModalOpen, setIsRegenerateModalOpen] = createSignal(false);
 	const [newToken, setNewToken] = createSignal("");
 
-	const isAllowedResource = useIsAllowed("runner", "view", params().id);
+	const isAllowedResource = useIsAllowed("runner", "view", () => params().id);
 	const runnerPermissions = useGetPermissions("runner", () => params().id);
 
 	const runnerQuery = useRunnerInfoQuery(() => params().id);
 
-	const runner = () => runnerQuery.data?.runner;
+	// Not read while it's pending, which would suspend the whole page.
+	const runner = () => (runnerQuery.isPending ? undefined : runnerQuery.data?.runner);
+	const cachedRow = useCachedRow<WithId<Runner>>(
+		(wsId) => [...runnerKeys.all(wsId), "list"],
+		"runners",
+		() => params().id
+	);
 	const reconnectCommand = () => `patr runner setup reconnect ${params().id} -w ${workspaceId()}`;
 
 	const { execute: deleteRunner, isLoading: isDeletingRunner } = createAuthenticatedAction(
@@ -72,6 +80,7 @@ const RunnerDetail = () => {
 
 			queryClient.invalidateQueries({ queryKey: runnerKeys.all(wsId) });
 			toast("Runner deleted successfully", "success");
+			fadeNextPage();
 			navigate({ to: "/runners" });
 		}
 	);
@@ -113,19 +122,16 @@ const RunnerDetail = () => {
 				<PageContainer>
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div>
-								<p>Error loading runner info: {err.message}</p>
-								<button onClick={reset}>Retry</button>
-							</div>
+							<ErrorState message={`Error loading runner info: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<Show
-							when={!runnerQuery.isPending}
+							when={runner() || !runnerQuery.isError}
 							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading runner...</span>
-								</div>
+								<ErrorState
+									message={`Error loading runner info: ${runnerQuery.error?.message}`}
+									onRetry={() => runnerQuery.refetch()}
+								/>
 							}
 						>
 							<PageContainerHead
@@ -135,24 +141,28 @@ const RunnerDetail = () => {
 										url: "/runners",
 									},
 									{
-										label: runner()?.name ?? "Loading...",
+										label: runner()?.name ?? cachedRow()?.name,
+										morphId: params().id,
 									},
 								]}
 								subText="View deployments, system metrics, and logs for this runner."
 								class="justify-between items-center"
 								actions={() => (
 									<div class="flex items-center gap-sm">
-										<Show when={runner()}>
-											<StatusChip
-												status={
-													runner()!.connected
-														? "connected"
-														: runner()!.lastSeen
-															? "unreachable"
-															: "not set up"
-												}
-												size="md"
-											/>
+										<Show when={runner() ?? cachedRow()}>
+											{(current) => (
+												<StatusChip
+													morphId={params().id}
+													status={
+														current().connected
+															? "connected"
+															: current().lastSeen
+																? "unreachable"
+																: "not set up"
+													}
+													size="md"
+												/>
+											)}
 										</Show>
 										<Show when={runner() && runnerPermissions().regenerateToken}>
 											<RegenerateModal
@@ -177,11 +187,11 @@ const RunnerDetail = () => {
 												)}
 											/>
 										</Show>
-										<Show when={runnerPermissions().delete && runnerQuery.data?.runner.name}>
+										<Show when={runnerPermissions().delete && runner()?.name}>
 											<DeleteModal
 												isLoading={isDeletingRunner()}
 												title="Do You Really Want to Delete This Runner?"
-												resourceName={runnerQuery.data!.runner.name}
+												resourceName={runner()?.name ?? ""}
 												isOpen={isDeleteModalOpen}
 												setIsOpen={setIsDeleteModalOpen}
 												onClickDelete={(e) => {
@@ -251,7 +261,7 @@ const RunnerDetail = () => {
 								)}
 							/>
 
-							<PageContainerBody class="flex flex-col justify-between gap-8">
+							<PageContainerBody tab={tab()} class="flex flex-col justify-between gap-8">
 								<Switch fallback={<div class="text-grey text-sm py-8 text-center">No such tab</div>}>
 									<Match when={tab() === "deployments"}>
 										<RunnerDeployments runnerId={params().id} />

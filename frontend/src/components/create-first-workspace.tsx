@@ -1,6 +1,5 @@
-import { Show } from "solid-js";
-import Alert from "~/components/alert";
 import Button from "~/components/button";
+import FieldError from "~/components/field-error";
 import Input, { InputType } from "~/components/input";
 import { useToast } from "~/components/toast";
 import { useCreateWorkspace } from "~/hooks/use-create-workspace";
@@ -46,11 +45,7 @@ const CreateFirstWorkspace = (props: CreateFirstWorkspaceProps) => {
 						}}
 						styleVariant="medium"
 					/>
-					<Show when={nameError()}>
-						<div class="mt-1">
-							<Alert message={nameError()} type="error" />
-						</div>
-					</Show>
+					<FieldError message={nameError()} for="workspace-name" />
 				</div>
 
 				<div class="flex items-center justify-end">

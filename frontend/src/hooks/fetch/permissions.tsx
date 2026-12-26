@@ -1,8 +1,8 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { ListAllPermissionsResponse } from "~/bindings/ListAllPermissionsResponse";
 
 import { useAuthState } from "~/hooks";
+import { createQuery } from "~/hooks/create-query";
 import { permissionKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 

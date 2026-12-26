@@ -1,4 +1,3 @@
-import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import {
 	Deployment,
@@ -9,8 +8,10 @@ import {
 	WithId,
 } from "~/bindings";
 
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
+import { keepPreviousPagesWithin, keepPreviousWithin, runnerKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRunnersQuery = () => {
@@ -127,14 +128,18 @@ export const useRunnerInfoQuery = (id: Accessor<string>) => {
 export const useRunnersListQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ runners: WithId<Runner>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = runnerKeys.pagedList(wsId ?? "", p, c);
 		return {
-			queryKey: runnerKeys.pagedList(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
@@ -168,6 +173,7 @@ export const useRunnerDeploymentsQuery = (
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
 	return createQuery<{ deployments: WithId<Deployment>[]; totalCount: number }>(() => {
 		const auth = authState();
@@ -175,8 +181,11 @@ export const useRunnerDeploymentsQuery = (
 		const rid = runnerId();
 		const p = page();
 		const c = count();
+		const queryKey = runnerKeys.deployments(wsId ?? "", rid, p, c);
 		return {
-			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!rid,
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {

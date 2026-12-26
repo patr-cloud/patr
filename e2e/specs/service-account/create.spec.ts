@@ -36,6 +36,7 @@ import {
 	serviceAccountRow,
 	createServiceAccountLink,
 } from '@/helpers/ui/service-account';
+import { answerLeaveModal } from '@/helpers/ui/workspace';
 
 // The dashboard creates the service account, then shows its token once on the
 // same page. Name and binding rules at the API layer live in the Rust API
@@ -208,7 +209,7 @@ test.describe('service account > create [UI]', () => {
 
 			await serviceAccountsBreadcrumb(page).click();
 			await expect(leaveWithoutTokenModal(page)).toBeVisible({ timeout: 5_000 });
-			await page.getByRole('button', { name: /^Stay$/ }).click();
+			await answerLeaveModal(page, 'Stay');
 			await expect(copyableValue(page, account.token)).toBeVisible();
 			await expectUrl(page, /\/workspace\/service-accounts\/new$/, { timeout: 3_000 });
 

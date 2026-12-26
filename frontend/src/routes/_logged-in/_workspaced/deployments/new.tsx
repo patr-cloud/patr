@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { debounce } from "@solid-primitives/scheduled";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import {
 	PageContainer,
 	PageContainerBody,
@@ -82,7 +82,10 @@ const CreateDeploymentPage = () => {
 		}
 	});
 
-	const isPatrRegistry = () => registry() === PATR_REGISTRY;
+	const isPatrRegistry = createMemo(() => registry() === PATR_REGISTRY);
+
+	// Not on the first image fields, which are there from the start.
+	const imageFieldFade = createMemo(on(isPatrRegistry, () => "animate-fade-in", { defer: true }));
 
 	// Debounce tag filter updates to avoid hammering the API on every keystroke
 	const debouncedSetTagFilter = debounce((value: string) => setTagFilter(value), 300);
@@ -211,7 +214,7 @@ const CreateDeploymentPage = () => {
 										when={isPatrRegistry()}
 										fallback={
 											<Input
-												class="flex-6"
+												class={`flex-6 ${imageFieldFade() ?? ""}`}
 												placeholder="Image Name"
 												type={InputType.Text}
 												value={imageName()}
@@ -220,7 +223,7 @@ const CreateDeploymentPage = () => {
 										}
 									>
 										<Input
-											class="flex-6"
+											class={`flex-6 ${imageFieldFade() ?? ""}`}
 											placeholder="Select Repository"
 											suggestions={repoSuggestions()}
 											onLoadMore={
@@ -247,7 +250,7 @@ const CreateDeploymentPage = () => {
 										when={isPatrRegistry()}
 										fallback={
 											<Input
-												class="flex-2"
+												class={`flex-2 ${imageFieldFade() ?? ""}`}
 												placeholder="Image Tag"
 												type={InputType.Text}
 												value={imageTag()}
@@ -256,7 +259,7 @@ const CreateDeploymentPage = () => {
 										}
 									>
 										<Input
-											class="flex-2"
+											class={`flex-2 ${imageFieldFade() ?? ""}`}
 											placeholder="Image Tag"
 											value={imageTag()}
 											suggestions={tagSuggestions()}
@@ -365,7 +368,7 @@ const CreateDeploymentPage = () => {
 							</div>
 
 							<Show when={isPatrRegistry()}>
-								<div class="flex gap-8 items-center w-full">
+								<div class="flex gap-8 items-center w-full animate-fade-in">
 									<Label
 										parentClass="flex-2"
 										label="Deploy on Push"

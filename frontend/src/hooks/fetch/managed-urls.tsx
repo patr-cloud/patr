@@ -1,9 +1,10 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
-import { ListManagedURLResponse } from "~/bindings";
+import { ListManagedURLResponse, ManagedUrl, WithId } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { managedUrlKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, managedUrlKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useManagedUrlsQuery = (
@@ -13,15 +14,19 @@ export const useManagedUrlsQuery = (
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ urls: WithId<ManagedUrl>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const dId = domainId();
 		const p = page();
 		const c = count();
+		const queryKey = managedUrlKeys.page(wsId ?? "", dId, p, c);
 		return {
-			queryKey: managedUrlKeys.page(wsId ?? "", dId, p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!dId,
 			meta: { errorMessage: "Failed to fetch managed URLs" },
 			queryFn: async () => {

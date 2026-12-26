@@ -56,6 +56,17 @@ import PasswordStrength from "~/components/password-strength";
 import Sidebar from "~/components/sidebar";
 import TopBar from "~/components/top-bar";
 import UnsavedChangesGuard from "~/components/unsaved-changes-guard";
+import Presence from "~/components/motion/presence";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
+import { createIndicator } from "~/components/motion/indicator";
+import IconSwap from "~/components/motion/icon-swap";
+import { createPageMotion, fadeNextPage, morphCard, morphTarget } from "~/components/motion/navigation";
+import IconButton from "~/components/icon-button";
+import FieldError from "~/components/field-error";
+import LoadingState from "~/components/loading-state";
+import ErrorState from "~/components/error-state";
+import { ClickableCard, ClickableRow } from "~/components/clickable";
 export {
 	Alert,
 	PageContainer,
@@ -117,4 +128,19 @@ export {
 	Sidebar,
 	TopBar,
 	UnsavedChangesGuard,
+	Presence,
+	Collapse,
+	MotionList,
+	createIndicator,
+	createPageMotion,
+	fadeNextPage,
+	morphCard,
+	morphTarget,
+	IconSwap,
+	IconButton,
+	FieldError,
+	LoadingState,
+	ErrorState,
+	ClickableCard,
+	ClickableRow,
 };

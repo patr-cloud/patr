@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { HYDRATION_TIMEOUT } from '@/helpers/config';
+import { pickFromDropdown } from '@/helpers/ui/dropdown';
 
 // Frontend reference:
 //   frontend/src/routes/_logged-in/_workspaced/workspace/service-accounts/index.tsx (list)
@@ -63,23 +64,10 @@ export function descriptionInput(page: Page) {
 /**
  * Adds a role through the access editor's add row: pick it in the row's role
  * dropdown (the first "Select a role" on the page), then press "Add role".
- * Scope is left at the default, the entire workspace. The options are
- * portalled to the body, so they're looked up on the page rather than under
- * the trigger.
+ * Scope is left at the default, the entire workspace.
  */
 export async function selectBindingRole(page: Page, roleName: string): Promise<void> {
-	const trigger = page.getByPlaceholder('Select a role').first();
-	await trigger.click();
-	// The role picker loads a page at a time, so the option may not be loaded
-	// yet. Typing searches the server for it.
-	await trigger.fill(roleName);
-	const escaped = roleName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const option = page
-		.locator('div.cursor-pointer')
-		.filter({ hasText: new RegExp(`^${escaped}$`) })
-		.first();
-	await option.scrollIntoViewIfNeeded({ timeout: 10_000 });
-	await option.click();
+	await pickFromDropdown(page, page.getByPlaceholder('Select a role').first(), roleName);
 	await page.getByRole('button', { name: /^Add role$/ }).click();
 }
 
@@ -143,7 +131,7 @@ export function serviceAccountsBreadcrumb(page: Page) {
 }
 
 export function leaveWithoutTokenModal(page: Page) {
-	return page.getByText('Leave without the token?', { exact: true });
+	return page.getByRole('dialog', { name: 'Leave without the token?' });
 }
 
 // ---------- Detail (/workspace/service-accounts/{id}) ----------
@@ -170,14 +158,14 @@ export function accessRow(page: Page, label: string) {
 	return page.locator('li').filter({ has: page.getByText(label, { exact: true }) });
 }
 
-function regenerateForm(page: Page) {
-	return page.locator('form').filter({ hasText: /Regenerate Service Account Token/ });
+function regenerateDialog(page: Page) {
+	return page.getByRole('dialog', { name: 'Regenerate Service Account Token' });
 }
 
 export async function regenerateToken(page: Page, name: string): Promise<void> {
 	await regenerateTokenButton(page).click();
-	await regenerateForm(page).locator('input[type="text"]').fill(name);
-	const submit = regenerateForm(page).getByRole('button', { name: /^REGENERATE$/ });
+	await regenerateDialog(page).getByRole('textbox').fill(name);
+	const submit = regenerateDialog(page).getByRole('button', { name: /^REGENERATE$/ });
 	await expect(submit).toBeEnabled({ timeout: 5_000 });
 	await submit.click();
 }
@@ -187,7 +175,7 @@ export function newTokenHeading(page: Page) {
 }
 
 export function newTokenDialog(page: Page) {
-	return newTokenHeading(page).locator('xpath=..');
+	return page.getByRole('dialog', { name: 'New Service Account Token' });
 }
 
 export async function readNewToken(page: Page): Promise<string> {
@@ -198,25 +186,25 @@ export async function readNewToken(page: Page): Promise<string> {
 	return token.trim();
 }
 
-// ModalContainer's close (X) button is the first button in the dialog.
 export async function closeNewTokenDialog(page: Page): Promise<void> {
-	await newTokenDialog(page).getByRole('button').first().click();
+	await newTokenDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(newTokenDialog(page)).toHaveCount(0);
 }
 
-function deleteForm(page: Page) {
-	return page.locator('form').filter({ hasText: /Delete This Service Account/ });
+function deleteDialog(page: Page) {
+	return page.getByRole('dialog', { name: /Delete This Service Account/ });
 }
 
 export function deleteWarning(page: Page) {
-	return deleteForm(page).getByText(
+	return deleteDialog(page).getByText(
 		/Its token stops working immediately and its role bindings are removed\. This can't be undone\./,
 	);
 }
 
 // Types the name into the open delete modal and confirms.
 export async function confirmDeleteServiceAccount(page: Page, name: string): Promise<void> {
-	await deleteForm(page).locator('input[type="text"]').fill(name);
-	const submit = deleteForm(page).getByRole('button', { name: /^(Delete|Deleting\.\.\.)$/ });
+	await deleteDialog(page).getByRole('textbox').fill(name);
+	const submit = deleteDialog(page).getByRole('button', { name: /^(Delete|Deleting\.\.\.)$/ });
 	await expect(submit).toBeEnabled({ timeout: 5_000 });
 	await submit.click();
 }

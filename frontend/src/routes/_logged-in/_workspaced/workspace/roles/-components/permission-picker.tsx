@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, JSX, on, Show, Suspense, untrack } from "solid-js";
-import { Checkbox } from "~/components";
+import { Checkbox, LoadingState } from "~/components";
 import { usePermissionsQuery } from "~/hooks/fetch";
 import { parseCamelCase, parsePermissionName, workspaceLevelResourceTypes } from "~/utils/func";
 
@@ -8,7 +8,7 @@ import { parseCamelCase, parsePermissionName, workspaceLevelResourceTypes } from
  * present so that hovering changes only its colour and nothing shifts.
  */
 const CHECKBOX_CARD_CLASS =
-	"w-full min-w-0 px-3 py-2 rounded-xs bg-secondary border border-transparent hover:border-grey";
+	"interactive-flat w-full min-w-0 px-3 py-2 rounded-xs bg-secondary border border-transparent hover:border-grey";
 
 interface PermissionPickerProps {
 	/** Additional classes for the container */
@@ -65,8 +65,8 @@ const Pill = (props: {
 		disabled={props.disabled}
 		aria-pressed={props.selected}
 		onClick={() => props.onClick()}
-		class={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xs text-sm
-			transition-colors cursor-pointer border disabled:cursor-not-allowed disabled:opacity-50
+		class={`interactive w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xs text-sm
+			cursor-pointer border disabled:cursor-not-allowed disabled:opacity-50
 			min-h-8.75 bg-secondary ${
 				props.selected ? "border-primary text-white" : "border-transparent text-grey hover:border-grey"
 			}`}
@@ -232,7 +232,7 @@ const PermissionPicker = (props: PermissionPickerProps) => {
 	const isWorkspaceLevelSelected = createMemo(() => workspaceLevelResourceTypes.has(selectedResourceType()));
 
 	return (
-		<Suspense fallback={<div class="text-gray-400 text-sm">Loading permissions...</div>}>
+		<Suspense fallback={<LoadingState label="Loading permissions..." />}>
 			<div class={`flex flex-col md:flex-row gap-4 ${props.class || ""}`}>
 				<Column heading="Resource Type">
 					<For each={resourceTypeCards()}>
@@ -275,26 +275,33 @@ const PermissionPicker = (props: PermissionPickerProps) => {
 				</Column>
 
 				<Column heading="Actions">
-					<Show when={selectedResourceType()} fallback={<ColumnHint>Select a resource type</ColumnHint>}>
-						<Show
-							when={!isWorkspaceLevelSelected()}
-							fallback={<ColumnHint>This permission has no actions</ColumnHint>}
-						>
-							<For each={actions()}>
-								{(action) => (
-									<Checkbox
-										size="sm"
-										class={CHECKBOX_CARD_CLASS}
-										label={parseCamelCase(action)}
-										checked={() => isActionGranted(selectedResourceType(), action)}
-										disabled={props.disabled}
-										onChange={() =>
-											togglePermission(permissionIdFor(selectedResourceType(), action))
-										}
-									/>
-								)}
-							</For>
-						</Show>
+					{/* Keyed, so that types sharing an action name still fade the whole list in. */}
+					<Show
+						when={selectedResourceType()}
+						keyed
+						fallback={<ColumnHint>Select a resource type</ColumnHint>}
+					>
+						<div class="flex flex-col gap-2 animate-fade-in">
+							<Show
+								when={!isWorkspaceLevelSelected()}
+								fallback={<ColumnHint>This permission has no actions</ColumnHint>}
+							>
+								<For each={actions()}>
+									{(action) => (
+										<Checkbox
+											size="sm"
+											class={CHECKBOX_CARD_CLASS}
+											label={parseCamelCase(action)}
+											checked={() => isActionGranted(selectedResourceType(), action)}
+											disabled={props.disabled}
+											onChange={() =>
+												togglePermission(permissionIdFor(selectedResourceType(), action))
+											}
+										/>
+									)}
+								</For>
+							</Show>
+						</div>
 					</Show>
 				</Column>
 			</div>

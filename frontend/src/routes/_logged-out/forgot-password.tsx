@@ -1,22 +1,31 @@
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { createSignal, Show } from "solid-js";
-import { Alert, Button, Input, InputType, useToast, Turnstile, type TurnstileHandle } from "~/components";
+import {
+	Button,
+	FieldError,
+	Input,
+	InputType,
+	useToast,
+	Turnstile,
+	type TurnstileHandle,
+	morphCard,
+} from "~/components";
 import { ButtonVariant } from "~/utils/color";
 import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { createAsyncAction } from "~/hooks";
+import { setTypedEmail, typedEmail } from "./-components/typed-email";
 
 const ForgotPassword = () => {
 	const toast = useToast();
-	const [email, setEmail] = createSignal("");
 	const [emailError, setEmailError] = createSignal("");
 	const [submitted, setSubmitted] = createSignal(false);
 	const [turnstileToken, setTurnstileToken] = createSignal<string>("");
 	let turnstile: TurnstileHandle | undefined;
 
 	const { execute: handleSubmit, isLoading } = createAsyncAction(async () => {
-		if (!email().trim()) {
+		if (!typedEmail().trim()) {
 			setEmailError("Email is required.");
 			return;
 		}
@@ -29,7 +38,7 @@ const ForgotPassword = () => {
 		const resp = await httpRequest("/api/auth/forgot-password", {
 			method: "POST",
 			body: JSON.stringify({
-				email: email(),
+				email: typedEmail(),
 				cfTurnstileToken: IS_CLOUD ? turnstileToken() : "self-hosted",
 			}),
 		});
@@ -37,7 +46,7 @@ const ForgotPassword = () => {
 		turnstile?.reset();
 
 		if (resp.ok) {
-			setSubmitted(true);
+			morphCard(() => setSubmitted(true));
 		} else {
 			toast("Failed to send reset link. Please try again.", "error");
 		}
@@ -48,6 +57,7 @@ const ForgotPassword = () => {
 			<Title>Reset Password | Patr</Title>
 			<form
 				noValidate
+				data-card
 				class="bg-secondary p-6 sm:p-12 rounded-sm shadow-2xl w-full max-w-128 relative z-10 border border-secondary-medium"
 				onSubmit={async (e) => {
 					e.preventDefault();
@@ -58,7 +68,9 @@ const ForgotPassword = () => {
 			>
 				{/* Header */}
 				<div class="mb-10 items-center justify-between flex flex-row flex-wrap gap-y-2">
-					<h1 class="font-bold text-2xl text-white">Reset Password</h1>
+					<h1 data-morph="title" class="font-bold text-2xl text-white">
+						Reset Password
+					</h1>
 					<div class="flex flex-row items-baseline">
 						<div class="text-gray-400 font-extralight text-sm mr-2">Remember it?</div>
 						<Link class="text-primary font-thin text-sm hover:underline" to="/login">
@@ -91,7 +103,7 @@ const ForgotPassword = () => {
 								<h2 class="text-xl font-semibold text-white mb-2">Check Your Email</h2>
 								<p class="text-grey text-sm">
 									We've sent password reset instructions to the recovery email for&nbsp;
-									<span class="text-white font-medium">{email()}</span>
+									<span class="text-white font-medium">{typedEmail()}</span>
 								</p>
 							</div>
 							<div class="mt-8 pt-6 border-t border-border-color">
@@ -100,8 +112,8 @@ const ForgotPassword = () => {
 								</p>
 								<button
 									type="button"
-									onClick={() => setSubmitted(false)}
-									class="text-primary font-medium hover:underline text-sm"
+									onClick={() => morphCard(() => setSubmitted(false))}
+									class="interactive text-primary font-medium hover:underline text-sm"
 								>
 									Try again
 								</button>
@@ -111,25 +123,23 @@ const ForgotPassword = () => {
 				>
 					{/* Form */}
 					<div>
-						<Input
-							type={InputType.Text}
-							placeholder="Email"
-							autocomplete="email"
-							required={true}
-							name="email"
-							id="email"
-							value={email}
-							onInput={(e: Event) => {
-								setEmail((e.currentTarget as HTMLInputElement).value);
-								setEmailError("");
-							}}
-							styleVariant="medium"
-						/>
-						<Show when={emailError()}>
-							<div class="mt-1">
-								<Alert message={emailError()} type="error" />
-							</div>
-						</Show>
+						<div data-morph="email">
+							<Input
+								type={InputType.Text}
+								placeholder="Email"
+								autocomplete="email"
+								required={true}
+								name="email"
+								id="email"
+								value={typedEmail}
+								onInput={(e: Event) => {
+									setTypedEmail((e.currentTarget as HTMLInputElement).value);
+									setEmailError("");
+								}}
+								styleVariant="medium"
+							/>
+							<FieldError message={emailError()} for="email" />
+						</div>
 
 						{/* Turnstile Widget */}
 						{IS_CLOUD && (
@@ -146,16 +156,18 @@ const ForgotPassword = () => {
 
 						{/* Submit Button */}
 						<div class="pt-8 w-full flex flex-row items-center justify-end">
-							<Button
-								variant={ButtonVariant.Contained}
-								class="py-4 text-base font-semibold px-8"
-								type="submit"
-								loading={isLoading}
-								loadingContent={() => <span>Sending...</span>}
-								disabled={IS_CLOUD && !turnstileToken()}
-							>
-								Send Reset Link
-							</Button>
+							<div data-morph="submit">
+								<Button
+									variant={ButtonVariant.Contained}
+									class="py-4 text-base font-semibold px-8"
+									type="submit"
+									loading={isLoading}
+									loadingContent={() => <span>Sending...</span>}
+									disabled={IS_CLOUD && !turnstileToken()}
+								>
+									Send Reset Link
+								</Button>
+							</div>
 						</div>
 					</div>
 				</Show>

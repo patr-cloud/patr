@@ -1,11 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
+import { useCachedRow } from "~/hooks/cached-row";
 import { Title } from "@solidjs/meta";
-import { createEffect, createSignal, ErrorBoundary, Show } from "solid-js";
+import { createEffect, createSignal, ErrorBoundary, Show, Suspense } from "solid-js";
 import {
 	CreateManagedURLRequest,
 	CreateManagedURLResponse,
 	DeleteDomainInWorkspaceResponse,
 	VerifyDomainInWorkspaceResponse,
+	WorkspaceDomain,
+	WithId,
 } from "~/bindings";
 import {
 	Button,
@@ -13,15 +16,17 @@ import {
 	CopyableField,
 	CopyableFieldVariant,
 	DeleteModal,
+	ErrorState,
 	Input,
 	InputDropdown,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	Pagination,
 	Table,
 	useToast,
+	fadeNextPage,
 } from "~/components";
 import {
 	createAuthenticatedAction,
@@ -82,6 +87,13 @@ const DomainInfo = () => {
 	const domainInfoQuery = useDomainInfoQuery(() => params().id);
 	const domainPermissions = useGetPermissions("domain", () => params().id);
 	const canAddManagedUrl = useIsAllowed("managedURL", "add");
+	// Not read while it's pending, which would suspend the whole page.
+	const domainInfo = () => (domainInfoQuery.isPending ? undefined : domainInfoQuery.data);
+	const cachedRow = useCachedRow<WithId<WorkspaceDomain>>(
+		(wsId) => [...domainKeys.all(wsId), "list"],
+		"domains",
+		() => params().id
+	);
 	const managedUrlsQuery = useManagedUrlsQuery(
 		() => params().id,
 		() => search().page?.toString(),
@@ -91,7 +103,7 @@ const DomainInfo = () => {
 	// Resolve the page's deployment targets to names, in one lookup.
 	const deploymentsInfoQuery = useResourcesInfoQuery(() => [
 		...new Set(
-			(managedUrlsQuery.data?.urls ?? []).flatMap((url) =>
+			((managedUrlsQuery.isPending ? undefined : managedUrlsQuery.data)?.urls ?? []).flatMap((url) =>
 				url.type === "proxyDeployment" ? [url.deploymentId] : []
 			)
 		),
@@ -122,82 +134,85 @@ const DomainInfo = () => {
 		}
 	};
 
-	const refetchManagedUrls = () => {
+	const refetchManagedUrls = async () => {
 		const wsId = workspaceId();
 		if (wsId) {
-			queryClient.invalidateQueries({ queryKey: managedUrlKeys.list(wsId, params().id) });
+			return queryClient.invalidateQueries({ queryKey: managedUrlKeys.list(wsId, params().id) });
 		}
 	};
 
-	const { onSubmit: onSubmitCreateManagedUrl, isLoading: isCreatingManagedUrl } = createFormAction(
-		async ({ workspaceId }) => {
-			const domainId = params().id;
+	const {
+		onSubmit: onSubmitCreateManagedUrl,
+		isLoading: isCreatingManagedUrl,
+		isDone: isManagedUrlCreated,
+	} = createFormAction(async ({ workspaceId }) => {
+		const domainId = params().id;
 
-			if (!domainId) {
-				toast("Domain ID is missing", "error");
-				return;
-			}
-
-			const urlTypeVal = urlType();
-			const targetVal = target();
-			if (!urlTypeVal || !subDomain() || !targetVal) {
-				toast("Please fill in all required fields", "error");
-				return;
-			}
-
-			const base = {
-				domainId,
-				subDomain: subDomain(),
-				path: path(),
-			};
-
-			let requestBody: CreateManagedURLRequest;
-			switch (urlTypeVal) {
-				case "proxyDeployment":
-					requestBody = {
-						...base,
-						type: "proxyDeployment",
-						deploymentId: targetVal,
-						port: deploymentPort() || 80,
-					};
-					break;
-				case "proxyUrl":
-					requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
-					break;
-				case "redirect":
-					requestBody = {
-						...base,
-						type: "redirect",
-						url: targetVal,
-						permanentRedirect: false,
-						httpOnly: false,
-					};
-					break;
-			}
-
-			const response = await httpRequest<CreateManagedURLResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
-				{
-					method: "POST",
-					body: JSON.stringify(requestBody),
-				}
-			);
-
-			if (!response.ok) {
-				console.error("Failed to create managed URL:", response.data.error);
-				toast("Failed to create managed URL", "error");
-				return;
-			}
-
-			toast("Managed URL created successfully", "success");
-			setSubDomain("");
-			setPath("");
-			setUrlType(null);
-			setTarget(null);
-			setDeploymentPort(null);
-			refetchManagedUrls();
+		if (!domainId) {
+			toast("Domain ID is missing", "error");
+			return;
 		}
-	);
+
+		const urlTypeVal = urlType();
+		const targetVal = target();
+		if (!urlTypeVal || !subDomain() || !targetVal) {
+			toast("Please fill in all required fields", "error");
+			return;
+		}
+
+		const base = {
+			domainId,
+			subDomain: subDomain(),
+			path: path(),
+		};
+
+		let requestBody: CreateManagedURLRequest;
+		switch (urlTypeVal) {
+			case "proxyDeployment":
+				requestBody = {
+					...base,
+					type: "proxyDeployment",
+					deploymentId: targetVal,
+					port: deploymentPort() || 80,
+				};
+				break;
+			case "proxyUrl":
+				requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
+				break;
+			case "redirect":
+				requestBody = {
+					...base,
+					type: "redirect",
+					url: targetVal,
+					permanentRedirect: false,
+					httpOnly: false,
+				};
+				break;
+		}
+
+		const response = await httpRequest<CreateManagedURLResponse>(
+			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
+			{
+				method: "POST",
+				body: JSON.stringify(requestBody),
+			}
+		);
+
+		if (!response.ok) {
+			console.error("Failed to create managed URL:", response.data.error);
+			toast("Failed to create managed URL", "error");
+			return;
+		}
+
+		toast("Managed URL created successfully", "success");
+		setSubDomain("");
+		setPath("");
+		setUrlType(null);
+		setTarget(null);
+		setDeploymentPort(null);
+		refetchManagedUrls();
+		return true;
+	});
 
 	const { execute: onVerifyClick, isLoading: verifyLoading } = createAuthenticatedAction(async ({ workspaceId }) => {
 		const domainId = params().id;
@@ -252,6 +267,7 @@ const DomainInfo = () => {
 			}
 
 			toast("Domain deleted successfully", "success");
+			fadeNextPage();
 			navigate({ to: "/domains" });
 		}
 	);
@@ -279,21 +295,16 @@ const DomainInfo = () => {
 			<PageContainer>
 				<ErrorBoundary
 					fallback={(err, reset) => (
-						<div class="flex flex-col items-center justify-center gap-4 py-16">
-							<p class="text-error text-sm">Error loading domain details: {err.message}</p>
-							<button class="text-primary hover:underline text-sm" onClick={reset}>
-								Retry
-							</button>
-						</div>
+						<ErrorState message={`Error loading domain details: ${err.message}`} onRetry={reset} />
 					)}
 				>
 					<Show
-						when={!domainInfoQuery.isPending}
+						when={domainInfo() || !domainInfoQuery.isError}
 						fallback={
-							<div class="flex items-center justify-center gap-2 py-16 text-grey">
-								<LoadingSpinner size={20} />
-								<span class="text-sm">Loading domain...</span>
-							</div>
+							<ErrorState
+								message={`Error loading domain details: ${domainInfoQuery.error?.message}`}
+								onRetry={() => domainInfoQuery.refetch()}
+							/>
 						}
 					>
 						<PageContainerHead
@@ -303,171 +314,186 @@ const DomainInfo = () => {
 									url: "/domains",
 								},
 								{
-									label: domainInfoQuery.data?.name || "Loading...",
+									label: domainInfo()?.name ?? cachedRow()?.name,
+									morphId: params().id,
 								},
 							]}
 							subText="Configure custom domains to route traffic to your deployments."
 							actions={() => (
-								<div class="flex items-center justify-center gap-2">
-									<Show when={domainPermissions().delete}>
-										<DeleteModal
-											isLoading={deleteLoading()}
-											title="Delete Domain"
-											onClickDelete={(e) => {
-												e.preventDefault();
-												onClickDelete();
-											}}
-											resourceName={domainInfoQuery.data?.name || ""}
-										/>
-									</Show>
-									<Show when={domainPermissions().verify && !domainInfoQuery.data?.isVerified}>
-										<Button
-											type="button"
-											onClick={(e) => {
-												e.preventDefault();
-												onVerifyClick();
-											}}
-											variant={ButtonVariant.Contained}
-											loading={verifyLoading()}
-											loadingContent={() => <>Verifying...</>}
-										>
-											Verify
-										</Button>
-									</Show>
-								</div>
+								<Show when={domainInfo()}>
+									<div class="flex items-center justify-center gap-2">
+										<Show when={domainPermissions().delete}>
+											<DeleteModal
+												isLoading={deleteLoading()}
+												title="Delete Domain"
+												onClickDelete={(e) => {
+													e.preventDefault();
+													onClickDelete();
+												}}
+												resourceName={domainInfo()?.name ?? ""}
+											/>
+										</Show>
+										<Show when={domainPermissions().verify && !domainInfo()?.isVerified}>
+											<Button
+												type="button"
+												onClick={(e) => {
+													e.preventDefault();
+													onVerifyClick();
+												}}
+												variant={ButtonVariant.Contained}
+												loading={verifyLoading()}
+												loadingContent={() => <>Verifying...</>}
+											>
+												Verify
+											</Button>
+										</Show>
+									</div>
+								</Show>
 							)}
 						/>
 						<PageContainerBody>
-							<Show when={canAddManagedUrl()}>
-								<form
-									class="mb-2 p-lg bg-secondary-light rounded-xs"
-									onSubmit={onSubmitCreateManagedUrl}
-								>
-									<h1 class="text-lg mb-3">Create New Managed URL</h1>
-									<div class="flex flex-col items-start justify-center gap-2 w-full">
-										<div class="flex items-center justify-center gap-3 w-full">
-											<Input
-												onInput={(e) => setSubDomain(e.currentTarget.value)}
-												value={subDomain()}
-												styleVariant="medium"
-												class="flex-2"
-												placeholder="Sub-domain"
-											/>
-											<span class="h-full">.</span>
-											<Input
-												disabled={true}
-												value={domainInfoQuery.data?.name}
-												class="flex-2"
-												placeholder="Domain"
-											/>
-											<span>/</span>
-											<Input
-												styleVariant="medium"
-												onInput={(e) => setPath(e.currentTarget.value)}
-												value={path()}
-												class="flex-2"
-												placeholder="Path"
-											/>
+							<Show when={domainInfo()} fallback={<LoadingState label="Loading domain..." />}>
+								<Show when={canAddManagedUrl()}>
+									<form
+										class="mb-2 p-lg bg-secondary-light rounded-xs"
+										onSubmit={onSubmitCreateManagedUrl}
+									>
+										<h1 class="text-lg mb-3">Create New Managed URL</h1>
+										<div class="flex flex-col items-start justify-center gap-2 w-full">
+											<div class="flex items-center justify-center gap-3 w-full">
+												<Input
+													onInput={(e) => setSubDomain(e.currentTarget.value)}
+													value={subDomain()}
+													styleVariant="medium"
+													class="flex-2"
+													placeholder="Sub-domain"
+												/>
+												<span class="h-full">.</span>
+												<Input
+													disabled={true}
+													value={domainInfo()?.name}
+													class="flex-2"
+													placeholder="Domain"
+												/>
+												<span>/</span>
+												<Input
+													styleVariant="medium"
+													onInput={(e) => setPath(e.currentTarget.value)}
+													value={path()}
+													class="flex-2"
+													placeholder="Path"
+												/>
+											</div>
+											<p class="mx-2">Will point to</p>
+											<div class="flex items-center justify-center gap-2 w-full">
+												<InputDropdown
+													onSelect={(value) => setUrlType(value as urlTypeT)}
+													value={urlType() || undefined}
+													options={[
+														{
+															label: "Deployments",
+															value: "proxyDeployment",
+														},
+													]}
+													class="flex-2 m-0"
+													styleVariant="medium"
+													placeholder="Type"
+												/>
+												<div class="flex-10">{urlInput()}</div>
+											</div>
+
+											<div class="w-full flex justify-end mt-4">
+												<Button
+													loading={isCreatingManagedUrl}
+													loadingContent={() => <>Creating...</>}
+													done={isManagedUrlCreated()}
+													variant={ButtonVariant.Contained}
+												>
+													Create
+												</Button>
+											</div>
 										</div>
-										<p class="mx-2">Will point to</p>
-										<div class="flex items-center justify-center gap-2 w-full">
-											<InputDropdown
-												onSelect={(value) => setUrlType(value as urlTypeT)}
-												value={urlType() || undefined}
-												options={[
+
+										<div class="mt-4 bg-secondary-dark p-4 rounded border border-white/5">
+											<h4 class="text-white text-sm font-semibold mb-2">
+												Managed URL Instructions
+											</h4>
+
+											<p class="text-gray-400 text-sm space-y-1">
+												To configure this Managed URL, please update your DNS settings to point
+												to our servers. If you have already updated your DNS settings, please
+												allow some time for the changes to propagate.
+											</p>
+
+											<Table
+												column_grids={["flex-2", "flex-5", "flex-5"]}
+												headings={["Type", "Name", "Value"]}
+												class="mt-2"
+												rows={[
 													{
-														label: "Deployments",
-														value: "proxyDeployment",
+														type: "CNAME",
+														name: managedUrlName(
+															subDomain() || "(subdomain)",
+															domainInfo()?.name || "your-domain.com"
+														),
+														target: ingressHost(),
 													},
 												]}
-												class="flex-2 m-0"
-												styleVariant="medium"
-												placeholder="Type"
+												renderRow={(record) => (
+													<tr class="table-row text-sm">
+														<td class="flex-2 pl-3 flex items-center justify-center">
+															<CopyableField
+																value={record.type}
+																variant={CopyableFieldVariant.Text}
+															/>
+														</td>
+														<td class="flex-5 flex items-center justify-center min-w-0">
+															<CopyableField
+																value={record.name}
+																variant={CopyableFieldVariant.Text}
+																innerClass="max-w-full"
+															/>
+														</td>
+														<td class="flex-5 pl-20 flex items-center justify-center min-w-0">
+															<CopyableField
+																value={record.target}
+																variant={CopyableFieldVariant.Text}
+																innerClass="max-w-full"
+															/>
+														</td>
+													</tr>
+												)}
 											/>
-											<div class="flex-10">{urlInput()}</div>
 										</div>
+									</form>
+								</Show>
 
-										<div class="w-full flex justify-end mt-4">
-											<Button
-												loading={isCreatingManagedUrl}
-												loadingContent={() => <>Creating...</>}
-												variant={ButtonVariant.Contained}
-											>
-												Create
-											</Button>
-										</div>
-									</div>
-
-									<div class="mt-4 bg-secondary-dark p-4 rounded border border-white/5">
-										<h4 class="text-white text-sm font-semibold mb-2">Managed URL Instructions</h4>
-
-										<p class="text-gray-400 text-sm space-y-1">
-											To configure this Managed URL, please update your DNS settings to point to
-											our servers. If you have already updated your DNS settings, please allow
-											some time for the changes to propagate.
-										</p>
-
+								<Suspense fallback={<LoadingState label="Loading managed URLs..." />}>
+									<div class="flex flex-col gap-2 items-start w-5/5 mt-4">
 										<Table
-											column_grids={["flex-2", "flex-5", "flex-5"]}
-											headings={["Type", "Name", "Value"]}
-											class="mt-2"
-											rows={[
-												{
-													type: "CNAME",
-													name: managedUrlName(
-														subDomain() || "(subdomain)",
-														domainInfoQuery.data?.name || "your-domain.com"
-													),
-													target: ingressHost(),
-												},
-											]}
-											renderRow={(record) => (
-												<tr class="table-row text-sm">
-													<td class="flex-2 pl-3 flex items-center justify-center">
-														<CopyableField
-															value={record.type}
-															variant={CopyableFieldVariant.Text}
-														/>
-													</td>
-													<td class="flex-5 flex items-center justify-center min-w-0">
-														<CopyableField
-															value={record.name}
-															variant={CopyableFieldVariant.Text}
-															innerClass="max-w-full"
-														/>
-													</td>
-													<td class="flex-5 pl-20 flex items-center justify-center min-w-0">
-														<CopyableField
-															value={record.target}
-															variant={CopyableFieldVariant.Text}
-															innerClass="max-w-full"
-														/>
-													</td>
-												</tr>
-											)}
+											stale={managedUrlsQuery.isPlaceholderData}
+											column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
+											rows={managedUrlsQuery.data?.urls || []}
+											headings={["URL", "Type", "Served by Patr", "Actions"]}
+											renderRow={(item) =>
+												domainInfo() && (
+													<ManageUrlRow
+														domainInfo={domainInfo()!}
+														managedUrl={item}
+														onUpdate={refetchManagedUrls}
+														deploymentName={deploymentName}
+													/>
+												)
+											}
+										/>
+										<Pagination
+											class="w-full"
+											state={pagination}
+											loading={managedUrlsQuery.isPlaceholderData}
 										/>
 									</div>
-								</form>
+								</Suspense>
 							</Show>
-
-							<div class="flex flex-col gap-2 items-start w-5/5 mt-4">
-								<Table
-									column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
-									rows={managedUrlsQuery.data?.urls || []}
-									headings={["URL", "Type", "Served by Patr", "Actions"]}
-									renderRow={(item) =>
-										domainInfoQuery.data && (
-											<ManageUrlRow
-												domainInfo={domainInfoQuery.data}
-												managedUrl={item}
-												onUpdate={refetchManagedUrls}
-												deploymentName={deploymentName}
-											/>
-										)
-									}
-								/>
-								<Pagination class="w-full" state={pagination} loading={managedUrlsQuery.isFetching} />
-							</div>
 						</PageContainerBody>
 					</Show>
 				</ErrorBoundary>

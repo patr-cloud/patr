@@ -1,12 +1,21 @@
 import { useParams } from "@tanstack/solid-router";
 import { useQueryClient } from "@tanstack/solid-query";
-import { createMemo, createSignal, For, Show, Suspense } from "solid-js";
-import { AccessRow, BindingRows, Button, ButtonVariant, UnsavedChangesGuard, useToast } from "~/components";
+import { createMemo, For, Show, Suspense } from "solid-js";
+import {
+	AccessRow,
+	BindingRows,
+	Button,
+	ButtonVariant,
+	LoadingState,
+	Presence,
+	UnsavedChangesGuard,
+	useToast,
+} from "~/components";
 import { createBindingsDraft, type Binding } from "~/components/binding-rows";
 import { RoleBindingGrant } from "~/bindings/RoleBindingGrant";
 import { UpdateUserRolesInWorkspaceRequest } from "~/bindings/UpdateUserRolesInWorkspaceRequest";
 import { useMembersQuery, useRoleBindingsQuery } from "~/hooks/fetch";
-import { useGetPermissions, useIsAllowed } from "~/hooks";
+import { createAsyncAction, useGetPermissions, useIsAllowed } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { groupScopes, Scope, scopeResources } from "~/utils/scope";
 import { memberKeys, roleKeys } from "~/hooks/query-keys";
@@ -99,7 +108,6 @@ const UsersAssignedToRole = () => {
 
 	// Edited in place and saved with one button; follows refetches while clean.
 	const users = createBindingsDraft(savedBindings, () => `${workspaceId() ?? ""}:${params().roleId}`);
-	const [isSaving, setIsSaving] = createSignal(false);
 
 	/**
 	 * Writes one member's full grant list. There is no add/remove-single-role
@@ -115,11 +123,15 @@ const UsersAssignedToRole = () => {
 		return response.ok;
 	};
 
-	const save = async () => {
+	const {
+		execute: save,
+		isLoading: isSaving,
+		isDone: isSaved,
+	} = createAsyncAction(async () => {
 		const wsId = workspaceId();
 		if (!wsId) {
 			toast("Workspace ID is missing", "error");
-			return;
+			return false;
 		}
 
 		const roleId = params().roleId;
@@ -148,12 +160,10 @@ const UsersAssignedToRole = () => {
 
 		if (writes.length === 0) {
 			users.markSaved();
-			return;
+			return true;
 		}
 
-		setIsSaving(true);
 		const results = await Promise.all(writes.map((w) => writeMemberGrants(wsId, w.userId, w.grants)));
-		setIsSaving(false);
 
 		const failed = results.filter((ok) => !ok).length;
 		if (failed > 0) {
@@ -166,7 +176,8 @@ const UsersAssignedToRole = () => {
 
 		queryClient.invalidateQueries({ queryKey: memberKeys.all(wsId) });
 		queryClient.invalidateQueries({ queryKey: roleKeys.bindings(wsId, roleId) });
-	};
+		return failed === 0;
+	});
 
 	return (
 		<div class="flex flex-col gap-4">
@@ -179,9 +190,7 @@ const UsersAssignedToRole = () => {
 				</div>
 			</div>
 
-			<Suspense
-				fallback={<div class="flex items-center justify-center py-8 text-grey text-sm">Loading users...</div>}
-			>
+			<Suspense fallback={<LoadingState label="Loading users..." />}>
 				<BindingRows
 					workspaceId={workspaceId()!}
 					bindings={users.draft()}
@@ -199,15 +208,18 @@ const UsersAssignedToRole = () => {
 
 			<Show when={canModifyRoles()}>
 				<div class="flex items-center justify-end gap-3">
-					<Show when={users.isDirty()}>
-						<span class="text-grey text-sm">Unsaved changes</span>
-						<Button variant={ButtonVariant.Outlined} onClick={users.discard}>
-							Discard
-						</Button>
-					</Show>
+					<Presence when={users.isDirty()}>
+						<div class="flex items-center gap-3">
+							<span class="text-grey text-sm">Unsaved changes</span>
+							<Button variant={ButtonVariant.Outlined} onClick={users.discard}>
+								Discard
+							</Button>
+						</div>
+					</Presence>
 					<Button
 						variant={ButtonVariant.Contained}
 						loading={isSaving()}
+						done={isSaved()}
 						disabled={!users.isDirty()}
 						onClick={() => save().catch(() => {})}
 					>

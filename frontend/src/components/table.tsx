@@ -1,4 +1,4 @@
-import { For, JSX, mergeProps } from "solid-js";
+import { For, JSX, mergeProps, untrack } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
 
@@ -14,6 +14,8 @@ interface TableProps<TItem> {
 	heading_align?: "left" | "center";
 	/** Table Rows */
 	rows: MaybeAccessor<TItem[]>;
+	/** Whether the rows are about to be replaced by the ones loading. Dims them. */
+	stale?: boolean;
 	/** Table Row Render Function */
 	renderRow?: (item: TItem, index: number) => JSX.Element;
 }
@@ -52,7 +54,7 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 		rawProps
 	);
 	return (
-		<div class="w-full overflow-x-auto">
+		<div class="w-full overflow-x-auto" data-stale={!!props.stale}>
 			<table role="table" class={`rounded-xs w-full min-w-150 text-white ${get(props.class)}`}>
 				<thead class="flex items-center justify-center py-sm bg-secondary-medium w-full rounded-t-xs">
 					<tr role="row" class="flex items-center justify-center px-md md:px-xl w-full">
@@ -81,7 +83,8 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 						</tr>
 					)}
 					<For each={get(props.rows)}>
-						{(row, index) => <>{props.renderRow ? props.renderRow(row, index()) : null}</>}
+						{/* Tracking the index would rebuild every row below one that's added or removed. */}
+						{(row, index) => <>{props.renderRow ? props.renderRow(row, untrack(index)) : null}</>}
 					</For>
 				</tbody>
 			</table>

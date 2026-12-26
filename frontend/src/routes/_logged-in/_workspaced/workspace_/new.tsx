@@ -1,10 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { Show } from "solid-js";
 import {
-	Alert,
 	Button,
 	ButtonVariant,
+	FieldError,
 	Input,
 	Label,
 	PageContainer,
@@ -67,11 +66,7 @@ const CreateWorkspace = () => {
 									placeholder="Enter Workspace Name"
 									type="text"
 								/>
-								<Show when={nameError()}>
-									<div class="mt-1">
-										<Alert message={nameError()} type="error" />
-									</div>
-								</Show>
+								<FieldError message={nameError()} for="workspace-name" />
 							</div>
 						</div>
 

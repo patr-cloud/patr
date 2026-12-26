@@ -1,4 +1,5 @@
 import type { ResourceTypeName } from "~/bindings";
+import { morphTarget } from "~/components/motion/navigation";
 import StatusDot from "~/components/status-dot";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -13,6 +14,11 @@ interface StatusChipProps {
 	resourceType?: ResourceTypeName;
 	/** Size variant - "sm" for tables/inline, "md" for headers/detail pages. Defaults to "sm" */
 	size?: "sm" | "md";
+	/**
+	 * The ID of the resource it's the status of. Set it in the resource's list and
+	 * in the heading of its page, and the chip travels between the two.
+	 */
+	morphId?: string;
 	/** Additional classes for the chip */
 	class?: MaybeAccessor<string | undefined>;
 }
@@ -97,7 +103,8 @@ const StatusChip = (props: StatusChipProps) => {
 
 	return (
 		<span
-			class={`inline-flex items-center gap-1.5 font-medium rounded-xs border tracking-wide ${sizeClasses()} ${config().bg} ${config().border} ${config().text} ${get(props.class) ?? ""}`}
+			data-morph={props.morphId && morphTarget("status", props.morphId)}
+			class={`motion-loop inline-flex items-center gap-1.5 font-medium rounded-xs border tracking-wide transition-colors duration-200 ${sizeClasses()} ${config().bg} ${config().border} ${config().text} ${get(props.class) ?? ""}`}
 			style={chipAnimation()}
 		>
 			<StatusDot status={props.status} size={size()} />

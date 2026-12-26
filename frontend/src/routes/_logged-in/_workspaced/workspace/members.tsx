@@ -1,15 +1,19 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createEffect, createMemo, createSignal, For, Show, Suspense } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import {
 	Button,
 	ButtonVariant,
 	BindingRows,
 	Checkbox,
+	Collapse,
+	IconButton,
 	Link,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
+	Presence,
 	UnsavedChangesGuard,
 	useToast,
 	Initials,
@@ -25,6 +29,7 @@ import {
 	paginationSearch,
 } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
+import { Color } from "~/utils/color";
 import { UpdateUserRolesInWorkspaceRequest } from "~/bindings/UpdateUserRolesInWorkspaceRequest";
 import { RemoveUserFromWorkspaceResponse } from "~/bindings/RemoveUserFromWorkspaceResponse";
 import { UpdateWorkspaceInviteRolesRequest } from "~/bindings/UpdateWorkspaceInviteRolesRequest";
@@ -75,6 +80,9 @@ const ManageWorkspace = () => {
 		() => search().count?.toString()
 	);
 	const invitesQuery = useInvitesQuery();
+	// Not read while they're pending, which would suspend the whole page.
+	const listedMembers = () => (membersQuery.isPending ? undefined : membersQuery.data?.members);
+	const invites = () => (invitesQuery.isPending ? undefined : invitesQuery.data);
 	const canModifyMembers = useIsAllowed("modifyRoles", "edit");
 
 	// An expired invite is still listed for a while so it can be resent, but its
@@ -106,7 +114,7 @@ const ManageWorkspace = () => {
 	const pinnedRows = createMemo<PersonRow[]>(() => {
 		if (!isFirstPage()) return [];
 
-		return (invitesQuery.data ?? []).map((invite): PersonRow => ({
+		return (invites() ?? []).map((invite): PersonRow => ({
 			key: `invite:${invite.id}`,
 			kind: "invite",
 			id: invite.id,
@@ -121,12 +129,12 @@ const ManageWorkspace = () => {
 	});
 
 	/** How many rows sit outside the paginated set, for the range label. */
-	const pinnedCount = createMemo(() => (isFirstPage() ? (invitesQuery.data?.length ?? 0) : 0));
+	const pinnedCount = createMemo(() => (isFirstPage() ? (invites()?.length ?? 0) : 0));
 
 	// Owner, then anyone still pending, then the rest — the list reads top-down
 	// from "runs this workspace" to "hasn't accepted yet" to "already here".
 	const people = createMemo<PersonRow[]>(() => {
-		const listed = membersQuery.data?.members ?? [];
+		const listed = listedMembers() ?? [];
 		return [
 			...listed.filter((member) => member.isOwner).map(toMemberRow),
 			...pinnedRows(),
@@ -188,7 +196,7 @@ const ManageWorkspace = () => {
 	const sentInviteCount = createMemo(() => {
 		const row = selected();
 		if (row?.kind !== "member") return 0;
-		return (invitesQuery.data ?? []).filter((invite) => invite.invitedBy === row.id).length;
+		return (invites() ?? []).filter((invite) => invite.invitedBy === row.id).length;
 	});
 	const [cancelInvites, setCancelInvites] = createSignal(false);
 
@@ -216,7 +224,11 @@ const ManageWorkspace = () => {
 		setDeleteRequestedFor();
 	};
 
-	const { execute: saveBindings, isLoading: isSaving } = createAuthenticatedAction(async ({ workspaceId }) => {
+	const {
+		execute: saveBindings,
+		isLoading: isSaving,
+		isDone: isSaved,
+	} = createAuthenticatedAction(async ({ workspaceId }) => {
 		const row = selected();
 		if (!row) return;
 		const grants = bindingsToGrants(access.draft(), workspaceId);
@@ -248,6 +260,7 @@ const ManageWorkspace = () => {
 		}
 
 		access.markSaved();
+		return true;
 	});
 
 	const { execute: removePerson, isLoading: isRemoving } = createAuthenticatedAction(async ({ workspaceId }) => {
@@ -344,12 +357,9 @@ const ManageWorkspace = () => {
 							  scrolls on its own too — a long member list would otherwise be
 							  clipped now that the page doesn't scroll. */}
 							<div class="flex-1 w-full min-h-0 bg-secondary-light rounded-xs overflow-y-auto">
-								<Suspense
-									fallback={
-										<div class="flex items-center justify-center py-16 text-grey">
-											<span class="text-sm">Loading members...</span>
-										</div>
-									}
+								<Show
+									when={!membersQuery.isLoading && !invitesQuery.isLoading}
+									fallback={<LoadingState label="Loading members..." />}
 								>
 									<Show
 										when={people().length > 0}
@@ -359,7 +369,7 @@ const ManageWorkspace = () => {
 											</div>
 										}
 									>
-										<ul class="flex flex-col gap-2 p-2">
+										<ul class="flex flex-col gap-2 p-2" data-stale={membersQuery.isPlaceholderData}>
 											<For each={people()}>
 												{(row) => {
 													const isSelected = () => selectedKey() === row.key;
@@ -374,7 +384,7 @@ const ManageWorkspace = () => {
 																	selectRow(row.key);
 																}
 															}}
-															class={`relative flex items-center gap-3 px-lg py-4 cursor-pointer rounded-xs border border-border-color border-l-2 transition-colors hover:bg-secondary-medium ${
+															class={`interactive-flat relative flex items-center gap-3 px-lg py-4 cursor-pointer rounded-xs border border-border-color border-l-2 hover:bg-secondary-medium ${
 																isSelected()
 																	? "border-l-primary bg-secondary-medium"
 																	: "border-l-border-color"
@@ -417,7 +427,7 @@ const ManageWorkspace = () => {
 											</For>
 										</ul>
 									</Show>
-								</Suspense>
+								</Show>
 							</div>
 
 							{/* Wide side: a binding row carries four controls, so it takes
@@ -433,68 +443,73 @@ const ManageWorkspace = () => {
 									}
 								>
 									{(row) => (
-										<div class="p-lg flex flex-col gap-5">
-											<div class="flex flex-wrap items-start justify-between gap-3">
-												<Initials
-													size="lg"
-													styleVariant="medium"
-													firstName={row().firstName}
-													lastName={row().lastName}
-												/>
-												<Show when={!pendingDelete() && canEditAccess()}>
-													<div class="flex items-center gap-2">
-														<Show when={row().kind === "invite"}>
-															<Show when={!row().expired}>
+										// Keyed, so nothing half-edited carries over to the next person.
+										<Show when={personKey()} keyed>
+											<div class="p-lg flex flex-col gap-5 animate-fade-in">
+												<div class="flex flex-wrap items-start justify-between gap-3">
+													<Initials
+														size="lg"
+														styleVariant="medium"
+														firstName={row().firstName}
+														lastName={row().lastName}
+													/>
+													<Presence when={!pendingDelete() && canEditAccess()}>
+														<div class="flex items-center gap-2">
+															<Show when={row().kind === "invite"}>
+																<Show when={!row().expired}>
+																	<Button
+																		variant={ButtonVariant.Outlined}
+																		class="flex items-center gap-2 animate-fade-in"
+																		onClick={() =>
+																			copyInviteLink(row().id, row().title)
+																		}
+																	>
+																		<FiCopy size={14} />
+																		Copy link
+																	</Button>
+																</Show>
 																<Button
 																	variant={ButtonVariant.Outlined}
 																	class="flex items-center gap-2"
-																	onClick={() =>
-																		copyInviteLink(row().id, row().title)
-																	}
+																	onClick={() => resendInvite(row().id)}
 																>
-																	<FiCopy size={14} />
-																	Copy link
+																	<FiMail size={14} />
+																	Resend
 																</Button>
 															</Show>
-															<Button
-																variant={ButtonVariant.Outlined}
-																class="flex items-center gap-2"
-																onClick={() => resendInvite(row().id)}
+															<IconButton
+																label={
+																	row().kind === "invite"
+																		? "Revoke invite"
+																		: "Remove member"
+																}
+																color={Color.Error}
+																onClick={requestDelete}
+																class="border border-border-color p-2!"
 															>
-																<FiMail size={14} />
-																Resend
-															</Button>
-														</Show>
-														<button
-															aria-label={
-																row().kind === "invite"
-																	? "Revoke invite"
-																	: "Remove member"
-															}
-															onClick={requestDelete}
-															class="text-error border border-border-color hover:bg-white/10 p-2 rounded-xs transition-colors cursor-pointer"
-														>
-															<FiTrash size={16} />
-														</button>
-													</div>
-												</Show>
-											</div>
-
-											<div class="flex flex-col gap-1">
-												<span class="text-white text-xl font-medium">{row().title}</span>
-												<span class={`text-sm ${row().expired ? "text-warning" : "text-grey"}`}>
-													{row().subtitle}
-												</span>
-											</div>
-
-											<div class="flex flex-col gap-3">
-												<div class="flex items-center justify-between">
-													<h3 class="text-white text-sm font-medium">Access</h3>
-													<span class="text-grey text-xs">{access.draft().length}</span>
+																<FiTrash size={16} />
+															</IconButton>
+														</div>
+													</Presence>
 												</div>
-												{/* Keyed, so a half-filled row doesn't carry over to the next person. */}
-												<Show when={personKey()} keyed>
-													{(_personKey) => (
+
+												<div class="flex flex-col gap-1">
+													<span class="text-white text-xl font-medium">{row().title}</span>
+													<span
+														class={`text-sm ${row().expired ? "text-warning" : "text-grey"}`}
+													>
+														{row().subtitle}
+													</span>
+												</div>
+
+												<div>
+													<div class="flex flex-col gap-3">
+														<div class="flex items-center justify-between">
+															<h3 class="text-white text-sm font-medium">Access</h3>
+															<span class="text-grey text-xs">
+																{access.draft().length}
+															</span>
+														</div>
 														<BindingRows
 															workspaceId={workspaceId()!}
 															bindings={access.draft()}
@@ -520,73 +535,84 @@ const ManageWorkspace = () => {
 																</a>
 															)}
 														/>
-													)}
-												</Show>
-												<Show when={canEditAccess()}>
-													<div class="flex items-center justify-end gap-3">
-														<Show when={access.isDirty()}>
-															<span class="text-grey text-sm">Unsaved changes</span>
-															<Button
-																variant={ButtonVariant.Outlined}
-																onClick={access.discard}
-															>
-																Discard
-															</Button>
+														<Show when={canEditAccess()}>
+															<div class="flex items-center justify-end gap-3">
+																<Presence when={access.isDirty()}>
+																	<div class="flex items-center gap-3">
+																		<span class="text-grey text-sm">
+																			Unsaved changes
+																		</span>
+																		<Button
+																			variant={ButtonVariant.Outlined}
+																			onClick={access.discard}
+																		>
+																			Discard
+																		</Button>
+																	</div>
+																</Presence>
+																<Button
+																	variant={ButtonVariant.Contained}
+																	onClick={() => saveBindings().catch(() => {})}
+																	loading={isSaving()}
+																	done={isSaved()}
+																	disabled={!access.isDirty()}
+																>
+																	Save Changes
+																</Button>
+															</div>
 														</Show>
-														<Button
-															variant={ButtonVariant.Contained}
-															onClick={() => saveBindings().catch(() => {})}
-															loading={isSaving()}
-															disabled={!access.isDirty()}
-														>
-															Save Changes
-														</Button>
 													</div>
-												</Show>
-											</div>
 
-											<Show when={pendingDelete()}>
-												<div class="flex flex-col gap-3 p-3 border border-error/40 rounded-xs">
-													<p class="text-white text-sm">
-														{row().kind === "invite"
-															? `Revoke the invite for ${row().title}?`
-															: `Remove ${row().title} from this workspace?`}
-													</p>
-													<Show when={sentInviteCount() > 0}>
-														<Checkbox
-															checked={cancelInvites}
-															onChange={setCancelInvites}
-															label={
-																sentInviteCount() === 1
-																	? "Also cancel the 1 invite they sent"
-																	: `Also cancel the ${sentInviteCount()} invites they sent`
-															}
-														/>
-													</Show>
-													<div class="flex gap-2 justify-end">
-														<Button
-															variant={ButtonVariant.Outlined}
-															onClick={() => setDeleteRequestedFor()}
-														>
-															Cancel
-														</Button>
-														<Button
-															variant={ButtonVariant.Contained}
-															loading={isRemoving()}
-															onClick={() => removePerson().catch(() => {})}
-														>
-															{row().kind === "invite" ? "Revoke" : "Remove"}
-														</Button>
-													</div>
+													<Collapse when={pendingDelete()}>
+														<div class="pt-5">
+															<div class="flex flex-col gap-3 p-3 border border-error/40 rounded-xs">
+																<p class="text-white text-sm">
+																	{row().kind === "invite"
+																		? `Revoke the invite for ${row().title}?`
+																		: `Remove ${row().title} from this workspace?`}
+																</p>
+																<Show when={sentInviteCount() > 0}>
+																	<Checkbox
+																		checked={cancelInvites}
+																		onChange={setCancelInvites}
+																		label={
+																			sentInviteCount() === 1
+																				? "Also cancel the 1 invite they sent"
+																				: `Also cancel the ${sentInviteCount()} invites they sent`
+																		}
+																	/>
+																</Show>
+																<div class="flex gap-2 justify-end">
+																	<Button
+																		variant={ButtonVariant.Outlined}
+																		onClick={() => setDeleteRequestedFor()}
+																	>
+																		Cancel
+																	</Button>
+																	<Button
+																		variant={ButtonVariant.Contained}
+																		loading={isRemoving()}
+																		onClick={() => removePerson().catch(() => {})}
+																	>
+																		{row().kind === "invite" ? "Revoke" : "Remove"}
+																	</Button>
+																</div>
+															</div>
+														</div>
+													</Collapse>
 												</div>
-											</Show>
-										</div>
+											</div>
+										</Show>
 									)}
 								</Show>
 							</div>
 						</div>
 					</div>
-					<Pagination state={pagination} loading={membersQuery.isFetching} pinnedCount={pinnedCount()} />
+					<Pagination
+						state={pagination}
+						loading={membersQuery.isPlaceholderData}
+						pinnedCount={pinnedCount()}
+					/>
 				</PageContainerBody>
 			</PageContainer>
 		</>

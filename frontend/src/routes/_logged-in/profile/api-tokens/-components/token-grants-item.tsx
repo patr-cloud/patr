@@ -1,5 +1,5 @@
-import { Show } from "solid-js";
-import { Checkbox, Radio, TokenPermissionEditor } from "~/components";
+import { Show, Suspense } from "solid-js";
+import { Checkbox, Collapse, LoadingState, Presence, Radio, TokenPermissionEditor } from "~/components";
 import type { PermissionGrant } from "~/components/token-permission-editor";
 import { WithId, Workspace } from "~/bindings";
 
@@ -26,50 +26,54 @@ const TokenGrantsItem = (props: TokenGrantsItemProps) => {
 	const permissionCount = () => new Set(props.grants.map((grant) => grant.permissionId)).size;
 
 	return (
-		<div class="w-full flex flex-col items-start gap-3 border border-border-color rounded-xs p-4">
+		<div class="w-full border border-border-color rounded-xs p-4">
 			<div class="flex items-center justify-between gap-2 w-full">
 				<Checkbox
 					checked={props.enabled}
 					onChange={() => props.onToggle(props.workspace.id, !props.enabled)}
 					label={props.workspace.name}
 				/>
-				<Show when={props.enabled}>
+				<Presence when={props.enabled}>
 					<span class="text-grey text-sm shrink-0">
 						{props.superAdmin
 							? "Super admin"
 							: `${permissionCount()} permission${permissionCount() === 1 ? "" : "s"}`}
 					</span>
-				</Show>
+				</Presence>
 			</div>
 
-			<Show when={props.enabled}>
-				<div class="flex flex-col gap-4 w-full">
-					<Show when={props.isSuperAdmin}>
-						<div class="flex flex-row items-center gap-6">
-							<Radio
-								name={`grant-mode-${props.workspace.id}`}
-								checked={props.superAdmin}
-								onChange={() => props.onSuperAdminChange(props.workspace.id, true)}
-								label="Super Admin"
-							/>
-							<Radio
-								name={`grant-mode-${props.workspace.id}`}
-								checked={!props.superAdmin}
-								onChange={() => props.onSuperAdminChange(props.workspace.id, false)}
-								label="Specific Permissions"
-							/>
-						</div>
-					</Show>
-
-					<Show when={!props.superAdmin}>
-						<TokenPermissionEditor
-							workspaceId={props.workspace.id}
-							grants={props.grants}
-							onChange={(next) => props.onGrantsChange(props.workspace.id, next)}
+			<Collapse when={props.enabled}>
+				<Show when={props.isSuperAdmin}>
+					<div class="flex flex-row items-center gap-6 pt-3">
+						<Radio
+							name={`grant-mode-${props.workspace.id}`}
+							checked={props.superAdmin}
+							onChange={() => props.onSuperAdminChange(props.workspace.id, true)}
+							label="Super Admin"
 						/>
-					</Show>
-				</div>
-			</Show>
+						<Radio
+							name={`grant-mode-${props.workspace.id}`}
+							checked={!props.superAdmin}
+							onChange={() => props.onSuperAdminChange(props.workspace.id, false)}
+							label="Specific Permissions"
+						/>
+					</div>
+				</Show>
+
+				<Collapse when={!props.superAdmin}>
+					<div class="pt-4">
+						{/* Own boundary, or the wait for the workspace's permissions
+						  would blank everything around it. */}
+						<Suspense fallback={<LoadingState label="Loading permissions..." size="inline" />}>
+							<TokenPermissionEditor
+								workspaceId={props.workspace.id}
+								grants={props.grants}
+								onChange={(next) => props.onGrantsChange(props.workspace.id, next)}
+							/>
+						</Suspense>
+					</div>
+				</Collapse>
+			</Collapse>
 		</div>
 	);
 };

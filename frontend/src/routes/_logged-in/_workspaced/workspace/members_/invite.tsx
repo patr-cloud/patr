@@ -39,6 +39,8 @@ const InviteMember = () => {
 	const canModifyMembers = useIsAllowed("modifyRoles", "edit");
 
 	const workspaceInfoQuery = useWorkspaceInfoQuery();
+	// Not read while it's pending, which would suspend the whole page.
+	const workspaceName = () => (workspaceInfoQuery.isPending ? undefined : workspaceInfoQuery.data?.name);
 
 	const [email, setEmail] = createSignal("");
 	const [bindings, setBindings] = createSignal<Binding[]>([]);
@@ -123,13 +125,13 @@ const InviteMember = () => {
 						{ label: "Members", url: "/workspace/members" },
 						{ label: "Invite" },
 					]}
-					subText={`Invite someone to ${workspaceInfoQuery.data?.name ?? "this workspace"} and choose what they can reach.`}
+					subText={`Invite someone to ${workspaceName() ?? "this workspace"} and choose what they can reach.`}
 				/>
 				<PageContainerBody>
 					<Show
 						when={canModifyMembers()}
 						fallback={
-							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm">
+							<div class="p-6 bg-secondary-light text-error rounded-xs text-sm animate-fade-in">
 								You don't have permission to invite people to this workspace.
 							</div>
 						}

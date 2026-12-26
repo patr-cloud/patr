@@ -1,15 +1,19 @@
-import { useNavigate } from "@tanstack/solid-router";
+import { linkOptions, useNavigate } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
 import { FiChevronRight, FiTrash2 } from "solid-icons/fi";
 import {
+	ClickableRow,
+	Collapse,
 	CopyableField,
 	CopyableFieldVariant,
 	ExpandableRow,
+	IconButton,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	Table,
 	useToast,
 } from "~/components";
+import { Color } from "~/utils/color";
 import { formatRelativeTime, formatSize, get } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
 import { useIsAllowed } from "~/hooks";
@@ -27,7 +31,7 @@ interface VersionsProps {
 	/** The base image path, e.g. `registry.patr.cloud/<workspace>/<repo>`. */
 	imagePath: string;
 	manifests: MaybeAccessor<ListContainerRepositoryManifestsResponse>;
-	refetch?: () => void;
+	refetch?: () => void | Promise<void>;
 }
 
 /**
@@ -48,7 +52,7 @@ const Versions = (props: VersionsProps) => {
 			<Show
 				when={all().length > 0}
 				fallback={
-					<div class="w-full text-center py-16">
+					<div class="w-full text-center py-16 animate-rise-in">
 						<p class="text-white text-lg">No images yet</p>
 						<p class="text-gray-400 text-sm mt-2">
 							<Link href={`/container-registry/${props.repoId}?tab=`} external={false} class="inline">
@@ -79,34 +83,38 @@ const Versions = (props: VersionsProps) => {
 						<button
 							type="button"
 							onClick={() => setShowUntagged((value) => !value)}
-							class="flex items-center gap-2 text-sm text-gray-300 hover:text-white w-fit"
+							class="interactive flex items-center gap-2 text-sm text-gray-300 cursor-pointer hover:text-white w-fit"
 						>
 							<FiChevronRight
 								size={16}
-								class={`transition-transform ${showUntagged() ? "rotate-90" : ""}`}
+								class={`transition-[rotate] ease-out-quint motion-reduce:transition-none ${showUntagged() ? "rotate-90" : ""}`}
 							/>
 							Untagged ({untagged().length})
 						</button>
-						<p class="text-xs text-gray-500 pl-6">
-							Images with no version label pointing at them — usually older builds a tag has since moved
-							away from.
-						</p>
-						<Show when={showUntagged()}>
-							<Table
-								column_grids={COLUMN_GRIDS}
-								headings={HEADINGS}
-								rows={untagged()}
-								renderRow={(manifest) => (
-									<VersionRow
-										manifest={manifest}
-										repoId={props.repoId}
-										imagePath={props.imagePath}
-										canDelete={canDelete()}
-										refetch={props.refetch}
+						<div>
+							<p class="text-xs text-gray-500 pl-6">
+								Images with no version label pointing at them — usually older builds a tag has since
+								moved away from.
+							</p>
+							<Collapse when={showUntagged()}>
+								<div class="pt-2">
+									<Table
+										column_grids={COLUMN_GRIDS}
+										headings={HEADINGS}
+										rows={untagged()}
+										renderRow={(manifest) => (
+											<VersionRow
+												manifest={manifest}
+												repoId={props.repoId}
+												imagePath={props.imagePath}
+												canDelete={canDelete()}
+												refetch={props.refetch}
+											/>
+										)}
 									/>
-								)}
-							/>
-						</Show>
+								</div>
+							</Collapse>
+						</div>
 					</div>
 				</Show>
 			</Show>
@@ -122,17 +130,17 @@ const VersionRow = (props: {
 	repoId: string;
 	imagePath: string;
 	canDelete: boolean;
-	refetch?: () => void;
+	refetch?: () => void | Promise<void>;
 }) => {
-	const navigate = useNavigate();
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 	const toast = useToast();
+	const [isDeleting, setIsDeleting] = createSignal(false);
 
 	// Prefer a tag in the URL when the image has one; fall back to the digest for
 	// untagged manifests.
-	const goToDetail = () =>
-		navigate({
+	const detailLink = () =>
+		linkOptions({
 			to: "/container-registry/$id/manifest/$digest",
 			params: { id: props.repoId, digest: props.manifest.tags[0] ?? props.manifest.digest },
 		});
@@ -144,43 +152,36 @@ const VersionRow = (props: {
 			toast("User not logged in", "error");
 			return;
 		}
+		setIsDeleting(true);
 		const response = await httpRequest(
 			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${props.repoId}/manifest/${props.manifest.digest}`,
 			{ method: "DELETE" }
 		);
 		if (!response.ok) {
 			toast("Failed to delete image", "error");
+			setIsDeleting(false);
 			return;
 		}
 		toast("Image deleted successfully", "success");
-		props.refetch?.();
+		await props.refetch?.();
+		setIsDeleting(false);
 	};
 
 	return (
 		<Show
 			when={props.manifest.kind === "index"}
 			fallback={
-				<tr
-					role="row"
-					tabIndex={0}
-					class="table-row cursor-pointer focus-visible:outline-primary"
-					onClick={goToDetail}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" || e.key === " ") {
-							e.preventDefault();
-							goToDetail();
-						}
-					}}
-				>
+				<ClickableRow link={detailLink()} inert={isDeleting()}>
 					<RowCells manifest={props.manifest} canDelete={props.canDelete} onDelete={handleDelete} />
-				</tr>
+				</ClickableRow>
 			}
 		>
 			<ExpandableRow
+				inert={isDeleting}
 				summary={(open) => (
 					<RowCells
 						manifest={props.manifest}
-						open={open}
+						open={open()}
 						showChevron
 						canDelete={props.canDelete}
 						onDelete={handleDelete}
@@ -209,7 +210,9 @@ const RowCells = (props: {
 						<Show when={props.showChevron}>
 							<FiChevronRight
 								size={16}
-								class={`text-gray-400 transition-transform ${props.open ? "rotate-90" : ""}`}
+								class={`text-gray-400 transition-[rotate] ease-out-quint motion-reduce:transition-none ${
+									props.open ? "rotate-90" : ""
+								}`}
 							/>
 						</Show>
 					</span>
@@ -257,45 +260,39 @@ const RowCells = (props: {
 
 /** The inline two-step delete confirmation used on each version row. */
 const DeleteButton = (props: { onDelete: () => void }) => {
-	const [confirming, setConfirming] = createSignal(false);
+	// Undefined until it's first asked, so the icon only fades in when it comes back.
+	const [confirming, setConfirming] = createSignal<boolean>();
 
 	return (
 		<Show
 			when={confirming()}
 			fallback={
-				<button
-					type="button"
-					onClick={(e) => {
-						e.stopPropagation();
-						setConfirming(true);
-					}}
-					class="text-error transition-colors hover:text-error-light"
-					title="Delete image"
+				<IconButton
+					label="Delete image"
+					color={Color.Error}
+					onClick={() => setConfirming(true)}
+					class={confirming() === false ? "animate-fade-in" : ""}
 				>
 					<FiTrash2 size={16} />
-				</button>
+				</IconButton>
 			}
 		>
-			<div class="flex flex-row items-center gap-2">
+			<div class="flex flex-row items-center gap-2 animate-fade-in">
 				<button
 					type="button"
-					onClick={(e) => {
-						e.stopPropagation();
+					onClick={() => {
 						props.onDelete();
 						setConfirming(false);
 					}}
-					class="text-error transition-colors text-xs font-bold"
+					class="interactive text-error cursor-pointer hover:opacity-75 text-xs font-bold"
 					title="Confirm delete"
 				>
 					CONFIRM
 				</button>
 				<button
 					type="button"
-					onClick={(e) => {
-						e.stopPropagation();
-						setConfirming(false);
-					}}
-					class="text-gray-400 transition-colors text-xs"
+					onClick={() => setConfirming(false)}
+					class="interactive text-gray-400 cursor-pointer hover:text-white text-xs"
 					title="Cancel delete"
 				>
 					Cancel
@@ -318,15 +315,7 @@ const IndexPanel = (props: { repoId: string; manifest: ContainerRepositoryManife
 			<p class="text-sm text-gray-400">
 				This version is multi-arch — it bundles one image per platform. Pick a platform to see its details.
 			</p>
-			<Show
-				when={detailsQuery.isSuccess}
-				fallback={
-					<div class="flex items-center gap-2 text-grey text-sm">
-						<LoadingSpinner size={16} />
-						Loading platforms…
-					</div>
-				}
-			>
+			<Show when={detailsQuery.isSuccess} fallback={<LoadingState size="inline" label="Loading platforms…" />}>
 				<div class="flex flex-col gap-2">
 					<For each={detailsQuery.data?.referencedManifests ?? []}>
 						{(child) => (
@@ -338,7 +327,7 @@ const IndexPanel = (props: { repoId: string; manifest: ContainerRepositoryManife
 										params: { id: props.repoId, digest: child.digest },
 									})
 								}
-								class="flex items-center justify-between gap-4 rounded-xs bg-secondary-light hover:bg-secondary-medium px-md py-2 text-left focus-visible:outline-primary"
+								class="interactive-flat flex items-center justify-between gap-4 rounded-xs bg-secondary-light cursor-pointer hover:bg-secondary-medium px-md py-2 text-left"
 							>
 								<span class="font-mono text-gray-300 w-36 shrink-0">
 									{child.platforms[0] ? formatPlatform(child.platforms[0]) : "unknown"}

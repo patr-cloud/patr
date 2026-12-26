@@ -1,5 +1,6 @@
-import { createSignal, Show, untrack } from "solid-js";
+import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { FiX } from "solid-icons/fi";
+import IconButton from "./icon-button";
 import InputDropdown, { InputDropdownOption } from "./input-dropdown";
 import ScopePicker from "./scope-picker";
 import type { Binding } from "./binding-rows";
@@ -43,45 +44,49 @@ const BindingRow = (props: BindingRowProps) => {
 			? "All resources"
 			: props.binding.scope.resources.map(props.resourceName).join(", ") || "None";
 
+	// Going back to read-only fades in, but a row that was never edited is just there.
+	const wasEdited = createMemo<boolean>((edited) => edited || props.editing, false);
+
 	return (
-		<li
-			class={`${BINDING_GRID} ${props.editing ? "items-start" : "items-center"} py-xs min-h-12 border-b border-border-color last:border-0`}
-		>
-			<Show
-				when={props.editing}
-				fallback={
-					<>
-						<span class="text-white text-sm truncate">{label()}</span>
-						<span class="text-grey text-sm truncate">
-							{props.binding.scope.scopeType === "workspace" ? "Entire workspace" : "Specific resources"}
-						</span>
-						<span class="text-grey text-sm truncate" title={resourcesText()}>
-							{resourcesText()}
-						</span>
-						<Show when={!props.readOnly} fallback={<span />}>
-							<div class="flex items-center justify-end gap-3">
-								<button
-									type="button"
-									onClick={() => props.onEdit()}
-									class="text-grey hover:text-white text-sm transition-colors cursor-pointer"
-								>
-									Edit
-								</button>
-								<button
-									type="button"
-									aria-label={`Remove ${label()}`}
-									onClick={() => props.onRemove()}
-									class="text-grey hover:text-error transition-colors cursor-pointer"
-								>
-									<FiX size={14} />
-								</button>
+		<li class="group motion-collapse">
+			<div>
+				<div class="border-b border-border-color group-last:border-0">
+					<Show
+						when={props.editing}
+						fallback={
+							<div
+								class={`${BINDING_GRID} items-center py-xs min-h-12 ${wasEdited() ? "animate-fade-in" : ""}`}
+							>
+								<span class="text-white text-sm truncate">{label()}</span>
+								<span class="text-grey text-sm truncate">
+									{props.binding.scope.scopeType === "workspace"
+										? "Entire workspace"
+										: "Specific resources"}
+								</span>
+								<span class="text-grey text-sm truncate" title={resourcesText()}>
+									{resourcesText()}
+								</span>
+								<Show when={!props.readOnly} fallback={<span />}>
+									<div class="flex items-center justify-end gap-3">
+										<button
+											type="button"
+											onClick={() => props.onEdit()}
+											class="interactive text-grey hover:text-white text-sm cursor-pointer"
+										>
+											Edit
+										</button>
+										<IconButton label={`Remove ${label()}`} onClick={() => props.onRemove()}>
+											<FiX size={14} />
+										</IconButton>
+									</div>
+								</Show>
 							</div>
-						</Show>
-					</>
-				}
-			>
-				<RowEditor {...props} />
-			</Show>
+						}
+					>
+						<RowEditor {...props} />
+					</Show>
+				</div>
+			</div>
 		</li>
 	);
 };
@@ -113,7 +118,7 @@ const RowEditor = (props: BindingRowProps) => {
 	};
 
 	return (
-		<>
+		<div class={`${BINDING_GRID} items-start py-xs min-h-12 animate-fade-in`}>
 			<InputDropdown
 				styleVariant="medium"
 				placeholder={props.subjectPlaceholder}
@@ -139,20 +144,15 @@ const RowEditor = (props: BindingRowProps) => {
 					type="button"
 					onClick={done}
 					disabled={isEmptyResourceScope()}
-					class="text-primary text-sm transition-colors cursor-pointer disabled:text-disabled disabled:cursor-not-allowed"
+					class="interactive text-primary text-sm not-disabled:cursor-pointer not-disabled:hover:opacity-75 disabled:text-disabled disabled:cursor-not-allowed"
 				>
 					Done
 				</button>
-				<button
-					type="button"
-					aria-label="Cancel editing"
-					onClick={() => props.onCancel()}
-					class="text-grey hover:text-white transition-colors cursor-pointer"
-				>
+				<IconButton label="Cancel editing" onClick={() => props.onCancel()}>
 					<FiX size={14} />
-				</button>
+				</IconButton>
 			</div>
-		</>
+		</div>
 	);
 };
 

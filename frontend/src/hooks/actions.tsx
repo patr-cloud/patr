@@ -3,15 +3,25 @@ import { useToast } from "~/components/toast";
 import { useAuthState } from "./state-hooks";
 import { useLastWorkspaceId } from "./state-hooks";
 
+/** How long a button shows its tick after the action has worked. */
+const DONE_MS = 900;
+
 function createAsyncAction<TArgs extends unknown[], TReturn>(fn: (...args: TArgs) => Promise<TReturn>) {
 	const [isLoading, setIsLoading] = createSignal(false);
+	/** True for a moment after the action resolves to `true`, for `Button`'s tick. */
+	const [isDone, setIsDone] = createSignal(false);
 	const [error, setError] = createSignal<unknown>(null);
 
 	const execute = async (...args: TArgs): Promise<TReturn> => {
 		setIsLoading(true);
 		setError(null);
 		try {
-			return await fn(...args);
+			const result = await fn(...args);
+			if (result === true) {
+				setIsDone(true);
+				setTimeout(() => setIsDone(false), DONE_MS);
+			}
+			return result;
 		} catch (e) {
 			setError(e);
 			throw e;
@@ -20,8 +30,11 @@ function createAsyncAction<TArgs extends unknown[], TReturn>(fn: (...args: TArgs
 		}
 	};
 
-	return { execute, isLoading, error };
+	return { execute, isLoading, isDone, error };
 }
+
+/** What an action's handler may return: `true` says it worked, which gives its button a tick. */
+type ActionResult = boolean | void;
 
 interface AuthenticatedActionContext {
 	accessToken: string;
@@ -32,42 +45,45 @@ interface LoggedInActionContext {
 	accessToken: string;
 }
 
-const createLoggedInAction = (handler: (ctx: LoggedInActionContext) => Promise<void>) => {
+const createLoggedInAction = (handler: (ctx: LoggedInActionContext) => Promise<ActionResult>) => {
 	const [authState] = useAuthState();
 	const toast = useToast();
 
-	const { execute, isLoading, error } = createAsyncAction(async () => {
+	const { execute, isLoading, isDone, error } = createAsyncAction(async () => {
 		const auth = authState();
 		if (!auth || auth.type !== "LoggedIn") {
 			toast("You must be logged in", "error");
 			throw new Error("User is not logged in");
 		}
-		await handler({ accessToken: auth.accessToken });
+		return await handler({ accessToken: auth.accessToken });
 	});
 
-	return { execute, isLoading, error };
+	return { execute, isLoading, isDone, error };
 };
 
-const createAuthenticatedAction = (handler: (ctx: AuthenticatedActionContext) => Promise<void>) => {
+const createAuthenticatedAction = (handler: (ctx: AuthenticatedActionContext) => Promise<ActionResult>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 	const toast = useToast();
 
-	const { execute, isLoading, error } = createAsyncAction(async () => {
+	const { execute, isLoading, isDone, error } = createAsyncAction(async () => {
 		const auth = authState();
 		const currentWorkspaceId = workspaceId();
 		if (!auth || auth.type !== "LoggedIn" || !currentWorkspaceId) {
 			toast("You must be logged in with a workspace selected", "error");
 			throw new Error("User is not logged in or no workspace selected");
 		}
-		await handler({ accessToken: auth.accessToken, workspaceId: currentWorkspaceId });
+		return await handler({ accessToken: auth.accessToken, workspaceId: currentWorkspaceId });
 	});
 
-	return { execute, isLoading, error };
+	return { execute, isLoading, isDone, error };
 };
 
-const createFormAction = (handler: (ctx: AuthenticatedActionContext) => Promise<void>, validate?: () => boolean) => {
-	const { execute, isLoading, error } = createAuthenticatedAction(handler);
+const createFormAction = (
+	handler: (ctx: AuthenticatedActionContext) => Promise<ActionResult>,
+	validate?: () => boolean
+) => {
+	const { execute, isLoading, isDone, error } = createAuthenticatedAction(handler);
 
 	const onSubmit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = async (e) => {
 		e.preventDefault();
@@ -75,7 +91,7 @@ const createFormAction = (handler: (ctx: AuthenticatedActionContext) => Promise<
 		await execute().catch(() => {});
 	};
 
-	return { onSubmit, isLoading, error };
+	return { onSubmit, isLoading, isDone, error };
 };
 
 export { createAsyncAction, createAuthenticatedAction, createFormAction, createLoggedInAction };

@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import { useNavigate } from "@tanstack/solid-router";
-import { Alert, Button, ButtonVariant, Input, PageContainer, PageContainerBody, useToast } from "~/components";
+import { Button, ButtonVariant, FieldError, Input, PageContainer, PageContainerBody, useToast } from "~/components";
 import { createAuthenticatedAction } from "~/hooks";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { CreateNewRoleRequest } from "~/bindings/CreateNewRoleRequest";
@@ -74,34 +74,36 @@ const CreateRoles = () => {
 
 						<div class="flex flex-col gap-2">
 							<label class="text-white text-sm">Role Name</label>
-							<Input
-								type="text"
-								placeholder="Enter Name"
-								value={roleName()}
-								onInput={(e) => {
-									setRoleName(e.currentTarget.value);
-									setRoleNameError(undefined);
-								}}
-							/>
-							<Show when={roleNameError()}>
-								<Alert message={roleNameError()!} type="error" />
-							</Show>
+							<div>
+								<Input
+									id="role-name"
+									type="text"
+									placeholder="Enter Name"
+									value={roleName()}
+									onInput={(e) => {
+										setRoleName(e.currentTarget.value);
+										setRoleNameError(undefined);
+									}}
+								/>
+								<FieldError message={roleNameError()} for="role-name" />
+							</div>
 						</div>
 
 						<div class="flex flex-col gap-2">
 							<label class="text-white text-sm">Description</label>
-							<Input
-								type="text"
-								placeholder="Enter Description (optional)"
-								value={roleDescription()}
-								onInput={(e) => {
-									setRoleDescription(e.currentTarget.value);
-									setRoleDescriptionError(undefined);
-								}}
-							/>
-							<Show when={roleDescriptionError()}>
-								<Alert message={roleDescriptionError()!} type="error" />
-							</Show>
+							<div>
+								<Input
+									id="role-description"
+									type="text"
+									placeholder="Enter Description (optional)"
+									value={roleDescription()}
+									onInput={(e) => {
+										setRoleDescription(e.currentTarget.value);
+										setRoleDescriptionError(undefined);
+									}}
+								/>
+								<FieldError message={roleDescriptionError()} for="role-description" />
+							</div>
 						</div>
 
 						<div class="flex flex-col gap-2">
@@ -134,9 +136,10 @@ const CreateRoles = () => {
 									toast("An unexpected error occurred while creating the role", "error");
 								})
 							}
-							disabled={isSubmitting()}
+							loading={isSubmitting()}
+							loadingContent={() => <span>Creating...</span>}
 						>
-							{isSubmitting() ? "Creating..." : "Create Role"}
+							Create Role
 						</Button>
 					</div>
 				</PageContainerBody>

@@ -2,6 +2,7 @@ import { createEffect, createSignal, Show } from "solid-js";
 import { FiChevronRight, FiExternalLink } from "solid-icons/fi";
 import { GetContainerRepositoryInfoResponse } from "~/bindings";
 import {
+	Collapse,
 	CopyableField,
 	CopyableFieldVariant,
 	Input,
@@ -9,7 +10,7 @@ import {
 	InputType,
 	InputWithLabel,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	Tooltip,
 } from "~/components";
 import { formatRelativeTime, formatSize, formatDate, get } from "~/utils/func";
@@ -78,7 +79,7 @@ const General = (props: GeneralInfoProps) => {
 
 	return (
 		<div class="w-full">
-			<Show when={get(props.repositoryInfo)} fallback={<div class="text-gray-400 p-6">Loading...</div>}>
+			<Show when={get(props.repositoryInfo)} fallback={<LoadingState label="Loading repository..." />}>
 				<div>
 					{/* Repository Details */}
 					<div>
@@ -172,12 +173,7 @@ const General = (props: GeneralInfoProps) => {
 						</div>
 						<Show
 							when={tagsLoaded() || latestTagsQuery.isError}
-							fallback={
-								<div class="flex items-center gap-2 text-grey text-sm">
-									<LoadingSpinner size={16} />
-									Loading tags…
-								</div>
-							}
+							fallback={<LoadingState size="inline" label="Loading tags…" />}
 						>
 							<Show
 								when={selectedTag()}
@@ -226,14 +222,17 @@ const CollapsiblePushInstructions = (props: {
 			<button
 				type="button"
 				onClick={() => setToggled(!open())}
-				class="flex items-center gap-2 text-sm text-gray-300 hover:text-white"
+				class="interactive flex items-center gap-2 text-sm text-gray-300 cursor-pointer hover:text-white"
 			>
-				<FiChevronRight size={16} class={`transition-transform ${open() ? "rotate-90" : ""}`} />
+				<FiChevronRight
+					size={16}
+					class={`transition-[rotate] ease-out-quint motion-reduce:transition-none ${open() ? "rotate-90" : ""}`}
+				/>
 				How to push a new image
 			</button>
-			<Show when={open()}>
+			<Collapse when={open()}>
 				<PushInstructions repositoryName={props.repositoryName} />
-			</Show>
+			</Collapse>
 		</div>
 	);
 };
