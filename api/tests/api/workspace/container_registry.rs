@@ -384,6 +384,27 @@ async fn list_manifests_hides_an_image_only_under_its_own_index() {
 		.await;
 	assert_eq!(vec![image.manifest_digest.clone()], listed().await);
 
+	// An index can only name images in its own repository, so the other two
+	// repositories need the image as well.
+	setup
+		.push_oci_image(
+			&api_token.token,
+			&workspace.id,
+			&sibling_repo.name,
+			"v1",
+			&image,
+		)
+		.await;
+	setup
+		.push_oci_image(
+			&other_api_token.token,
+			&other_workspace.id,
+			&other_repo.name,
+			"v1",
+			&image,
+		)
+		.await;
+
 	setup
 		.push_test_index(
 			&api_token.token,

@@ -152,6 +152,26 @@ fn build_oci_image_from_content(file_content: Vec<u8>, exposed_tcp_ports: &[u16]
 	}
 }
 
+/// Build an image index naming `children` as its linux/amd64 images.
+pub fn build_oci_index(children: &[&TestOciImage]) -> Vec<u8> {
+	serde_json::to_vec(&serde_json::json!({
+		"schemaVersion": 2,
+		"mediaType": MediaType::ImageIndex.to_string(),
+		"manifests": children
+			.iter()
+			.map(|child| {
+				serde_json::json!({
+					"mediaType": MediaType::ImageManifest.to_string(),
+					"digest": child.manifest_digest,
+					"size": child.manifest_bytes.len(),
+					"platform": { "os": "linux", "architecture": "amd64" },
+				})
+			})
+			.collect::<Vec<_>>(),
+	}))
+	.unwrap()
+}
+
 impl TestSetup {
 	/// Assert that `container_registry_blob.size` for the given digest equals
 	/// `expected`. Guards against regressions where `total_bytes_uploaded`
@@ -292,13 +312,34 @@ impl TestSetup {
 		);
 	}
 
-	/// Push a manifest (PUT with tag or digest reference).
+	/// Push an image manifest (PUT with tag or digest reference).
 	pub async fn push_manifest(
 		&self,
 		api_token: &str,
 		workspace_id: &Uuid,
 		repo_name: &str,
 		reference: &str,
+		manifest_bytes: &[u8],
+	) -> axum_test::TestResponse {
+		self.push_manifest_of_type(
+			api_token,
+			workspace_id,
+			repo_name,
+			reference,
+			MediaType::ImageManifest,
+			manifest_bytes,
+		)
+		.await
+	}
+
+	/// Push a manifest with the given media type as its content type.
+	pub async fn push_manifest_of_type(
+		&self,
+		api_token: &str,
+		workspace_id: &Uuid,
+		repo_name: &str,
+		reference: &str,
+		media_type: MediaType,
 		manifest_bytes: &[u8],
 	) -> axum_test::TestResponse {
 		self.make_registry_call(RegistryUnprocessedApiRequest::<PutManifestPath> {
@@ -310,7 +351,7 @@ impl TestSetup {
 			query: (),
 			headers: PutManifestRequestHeaders {
 				authorization: BearerToken::from_str(api_token).unwrap(),
-				content_type: parse_content_type("application/vnd.oci.image.manifest.v1+json"),
+				content_type: parse_content_type(&media_type.to_string()),
 			},
 			body: Body::from(manifest_bytes.to_vec()),
 		})
@@ -329,7 +370,21 @@ impl TestSetup {
 		// Seed by repo name (unique per test) so parallel tests don't share a
 		// manifest digest under the registry's global content-addressed dedup.
 		let image = build_unique_oci_image(repo_name.as_bytes());
+		self.push_oci_image(api_token, workspace_id, repo_name, tag, &image)
+			.await;
+		image
+	}
 
+	/// Push the config blob and the layer blob of `image`, then its manifest
+	/// with the given tag.
+	pub async fn push_oci_image(
+		&self,
+		api_token: &str,
+		workspace_id: &Uuid,
+		repo_name: &str,
+		tag: &str,
+		image: &TestOciImage,
+	) {
 		// Push config blob
 		self.push_blob(
 			api_token,
@@ -367,13 +422,10 @@ impl TestSetup {
 			"manifest push failed: {}",
 			std::str::from_utf8(&response.into_bytes()).unwrap_or("<non-utf8>")
 		);
-
-		image
 	}
 
 	/// Push an image index naming `children` as its linux/amd64 images, and
-	/// return its digest. The registry only needs the children to exist, not to
-	/// be in this repository.
+	/// return its digest. The children must already be in this repository.
 	pub async fn push_test_index(
 		&self,
 		api_token: &str,
@@ -382,39 +434,16 @@ impl TestSetup {
 		tag: &str,
 		children: &[&TestOciImage],
 	) -> String {
-		let media_type = MediaType::ImageIndex.to_string();
-		let index_bytes = serde_json::to_vec(&serde_json::json!({
-			"schemaVersion": 2,
-			"mediaType": media_type,
-			"manifests": children
-				.iter()
-				.map(|child| {
-					serde_json::json!({
-						"mediaType": MediaType::ImageManifest.to_string(),
-						"digest": child.manifest_digest,
-						"size": child.manifest_bytes.len(),
-						"platform": { "os": "linux", "architecture": "amd64" },
-					})
-				})
-				.collect::<Vec<_>>(),
-		}))
-		.unwrap();
-		let digest = sha256_digest(&index_bytes);
-
+		let index_bytes = build_oci_index(children);
 		let response = self
-			.make_registry_call(RegistryUnprocessedApiRequest::<PutManifestPath> {
-				path: PutManifestPath {
-					workspace_id: *workspace_id,
-					repo_name: repo_name.to_string(),
-					reference: tag.to_string(),
-				},
-				query: (),
-				headers: PutManifestRequestHeaders {
-					authorization: BearerToken::from_str(api_token).unwrap(),
-					content_type: parse_content_type(&media_type),
-				},
-				body: Body::from(index_bytes),
-			})
+			.push_manifest_of_type(
+				api_token,
+				workspace_id,
+				repo_name,
+				tag,
+				MediaType::ImageIndex,
+				&index_bytes,
+			)
 			.await;
 
 		assert_eq!(
@@ -424,6 +453,6 @@ impl TestSetup {
 			std::str::from_utf8(&response.into_bytes()).unwrap_or("<non-utf8>")
 		);
 
-		digest
+		sha256_digest(&index_bytes)
 	}
 }

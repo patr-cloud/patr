@@ -3,7 +3,7 @@
 //! This handler uploads a new manifest to the registry, validates it,
 //! stores it in S3, and creates/updates tags as needed.
 
-use std::str::FromStr;
+use std::{collections::BTreeSet, str::FromStr};
 
 use aws_sdk_s3::primitives::ByteStream;
 use axum::body::Body;
@@ -17,7 +17,8 @@ use oci_spec::image::{
 	ImageIndex,
 	ImageManifest,
 };
-use rustis::commands::GenericCommands;
+use rustis::{client::Client as RedisClient, commands::GenericCommands};
+use serde::{Deserialize, de::IgnoredAny};
 use sha2::{Digest as _, Sha256, Sha512};
 use time::OffsetDateTime;
 
@@ -32,7 +33,8 @@ macros::declare_registry_endpoint!(
 	/// PUT manifest endpoint.
 	///
 	/// Uploads a new manifest to the registry. The manifest can be an OCI Image Manifest
-	/// or an OCI Image Index (manifest list). All referenced blobs must already exist.
+	/// or an OCI Image Index (manifest list). Everything it references must already be in the
+	/// repository.
 	PutManifest,
 	PUT "/v2/{workspace_id}/{repo_name}/manifests/{reference}" {
 		/// The workspace ID
@@ -66,11 +68,12 @@ macros::declare_registry_endpoint!(
 /// 1. Verifies user has push access to the repository
 /// 2. Reads and computes the SHA256 digest of the manifest body
 /// 3. Validates the digest against the reference (if reference is a digest)
-/// 4. Stores the manifest in S3
-/// 5. Records manifest metadata and repository linkage in the database
-/// 6. If the manifest is a valid OCI ImageManifest, records config and layer blobs
-/// 7. Creates or updates a tag if the reference is a tag name
-/// 8. Returns 201 Created with Location and Docker-Content-Digest headers
+/// 4. Checks that everything the manifest references is in the repository
+/// 5. Stores the manifest in S3
+/// 6. Records manifest metadata and repository linkage in the database
+/// 7. If the manifest is a valid OCI ImageManifest, records config and layer blobs
+/// 8. Creates or updates a tag if the reference is a tag name
+/// 9. Returns 201 Created with Location and Docker-Content-Digest headers
 pub async fn upload_manifest(
 	AuthenticatedRegistryAppRequest {
 		request:
@@ -226,6 +229,33 @@ pub async fn upload_manifest(
 			"application/vnd.docker.distribution.manifest.list.v2+json"
 	);
 
+	/// The fields that tell an index apart from an image or an artifact.
+	#[derive(Deserialize)]
+	struct ManifestShape {
+		/// Only in an image or an artifact
+		config: Option<IgnoredAny>,
+		/// Only in an image or an artifact
+		layers: Option<IgnoredAny>,
+		/// Only in an index
+		manifests: Option<IgnoredAny>,
+	}
+
+	// The content type decides which references are checked below, but it isn't
+	// what every reader of the stored bytes goes by: the exposed ports are read
+	// from any manifest with a `config`. So a manifest can't be both.
+	let is_ambiguous = serde_json::from_slice::<ManifestShape>(&bytes).is_ok_and(|shape| {
+		shape.manifests.is_some() && (shape.config.is_some() || shape.layers.is_some())
+	});
+	if is_ambiguous {
+		warn!("Manifest is both an index and an image");
+		return RegistryError::builder()
+			.status(StatusCode::BAD_REQUEST)
+			.message("Manifest cannot have both `manifests` and `config` or `layers`")
+			.code(ErrorCode::ManifestInvalid)
+			.build()
+			.into_result();
+	}
+
 	/// Locally-parsed manifest, boxed to keep the enum variants small.
 	enum Parsed {
 		Image(Box<ImageManifest>),
@@ -283,6 +313,32 @@ pub async fn upload_manifest(
 		),
 	};
 
+	// Blobs and manifests are shared by the whole registry, and linking a manifest
+	// to a repository is what lets the repository's users pull the blobs it names.
+	// So the repository must already have everything the manifest references, even
+	// if the manifest itself is already in the registry.
+	match &parsed {
+		Parsed::Image(manifest) => {
+			// Reject foreign / non-distributable layers.
+			if manifest.layers().iter().any(is_foreign_layer) {
+				return RegistryError::builder()
+					.status(StatusCode::BAD_REQUEST)
+					.message("Non-distributable (foreign) layers are not supported")
+					.code(ErrorCode::ManifestInvalid)
+					.build()
+					.into_result();
+			}
+
+			ensure_blobs_in_repository(database, redis, repository_id, manifest).await?;
+		}
+		Parsed::Artifact(manifest) => {
+			ensure_blobs_in_repository(database, redis, repository_id, manifest).await?;
+		}
+		Parsed::Index(index) => {
+			ensure_children_in_repository(database, repository_id, index).await?;
+		}
+	}
+
 	// Insert the base manifest row for any kind. The bytes in S3 are the source
 	// of truth; the child tables below are derived metadata.
 	let inserted_new = query!(
@@ -331,8 +387,8 @@ pub async fn upload_manifest(
 	/// children) before the manifest itself, so a violation means one wasn't
 	/// pushed: a missing blob is `MANIFEST_BLOB_UNKNOWN`, a missing referenced
 	/// manifest is `MANIFEST_UNKNOWN`. Anything else passes through unchanged.
-	/// Letting the FK be the source of truth avoids a round-trip pre-check on
-	/// every push.
+	/// The check above catches nearly all of these. What's left is a blob whose
+	/// upload was recorded in Redis but then failed.
 	fn map_missing_reference(err: sqlx::Error) -> RegistryError {
 		if let sqlx::Error::Database(db_err) = &err {
 			if db_err.is_foreign_key_violation() {
@@ -361,21 +417,10 @@ pub async fn upload_manifest(
 	if inserted_new {
 		match &parsed {
 			Parsed::Image(manifest) => {
-				// Reject foreign / non-distributable layers.
-				if manifest.layers().iter().any(is_foreign_layer) {
-					return RegistryError::builder()
-						.status(StatusCode::BAD_REQUEST)
-						.message("Non-distributable (foreign) layers are not supported")
-						.code(ErrorCode::ManifestInvalid)
-						.build()
-						.into_result();
-				}
-
 				let config_digest = manifest.config().digest().to_string();
 
-				// Read the config blob to recover the platform. Clients push blobs
-				// before the manifest, so a missing config is MANIFEST_BLOB_UNKNOWN
-				// rather than a 500 (layers are validated by their FK on insert).
+				// Read the config blob to recover the platform. A missing config is
+				// MANIFEST_BLOB_UNKNOWN rather than a 500.
 				let config_object = s3
 					.get_object()
 					.bucket(&config.s3.bucket)
@@ -470,13 +515,6 @@ pub async fn upload_manifest(
 					.execute(&mut **database)
 					.await
 					.map_err(map_missing_reference)?;
-
-					let _ = redis
-						.del(keys::repository_for_registry_blob(
-							&repository_id,
-							&blob_digest,
-						))
-						.await;
 				}
 			}
 			Parsed::Artifact(manifest) => {
@@ -514,18 +552,9 @@ pub async fn upload_manifest(
 					.execute(&mut **database)
 					.await
 					.map_err(map_missing_reference)?;
-
-					let _ = redis
-						.del(keys::repository_for_registry_blob(
-							&repository_id,
-							&blob_digest,
-						))
-						.await;
 				}
 			}
 			Parsed::Index(index) => {
-				// Children are pushed before the index; a missing one surfaces as
-				// the referenced-manifest FK violation below (MANIFEST_UNKNOWN).
 				for (ordinal, child) in index.manifests().iter().enumerate() {
 					let (os, architecture, variant, os_version) = match child.platform().as_ref() {
 						Some(platform) => (
@@ -658,6 +687,125 @@ pub async fn upload_manifest(
 		.body(Body::empty())
 		.build()
 		.into_result()
+}
+
+/// Check that the repository has every blob that an image or an artifact
+/// references. It does if one of its manifests already references the blob, or if
+/// the blob was recently uploaded to it, as when pulling the blob.
+async fn ensure_blobs_in_repository(
+	database: &mut DatabaseTransaction,
+	redis: &RedisClient,
+	repository_id: Uuid,
+	manifest: &ImageManifest,
+) -> Result<(), RegistryError> {
+	let mut missing = std::iter::once(manifest.config())
+		.chain(manifest.layers())
+		.map(|descriptor| descriptor.digest().to_string())
+		.collect::<BTreeSet<_>>();
+
+	let linked = query!(
+		r#"
+		SELECT
+			layer.blob_digest AS "digest!"
+		FROM
+			container_registry_repository_manifest repo_manifest
+		INNER JOIN
+			container_registry_manifest_layer layer
+		ON
+			layer.manifest_digest = repo_manifest.manifest_digest
+		WHERE
+			repo_manifest.repository_id = $1 AND
+			layer.blob_digest = ANY($2)
+		UNION
+		SELECT
+			image.config_blob_digest AS "digest!"
+		FROM
+			container_registry_repository_manifest repo_manifest
+		INNER JOIN
+			container_registry_manifest_image image
+		ON
+			image.manifest_digest = repo_manifest.manifest_digest
+		WHERE
+			repo_manifest.repository_id = $1 AND
+			image.config_blob_digest = ANY($2);
+		"#,
+		repository_id,
+		&missing.iter().cloned().collect::<Vec<_>>(),
+	)
+	.fetch_all(&mut **database)
+	.await?;
+	for blob in linked {
+		missing.remove(&blob.digest);
+	}
+
+	if missing.is_empty() {
+		return Ok(());
+	}
+
+	let recently_uploaded = redis
+		.exists(
+			missing
+				.iter()
+				.map(|digest| keys::repository_for_registry_blob(&repository_id, digest))
+				.collect::<Vec<_>>(),
+		)
+		.await?;
+
+	if recently_uploaded < missing.len() {
+		// Don't say whether the blob is elsewhere in the registry
+		warn!("Manifest references a blob that isn't in the repository");
+		return Err(RegistryError::builder()
+			.status(StatusCode::NOT_FOUND)
+			.message("Referenced blob has not been uploaded to this repository")
+			.code(ErrorCode::ManifestBlobUnknown)
+			.build());
+	}
+
+	Ok(())
+}
+
+/// Check that the repository has every manifest that an index references.
+async fn ensure_children_in_repository(
+	database: &mut DatabaseTransaction,
+	repository_id: Uuid,
+	index: &ImageIndex,
+) -> Result<(), RegistryError> {
+	let children = index
+		.manifests()
+		.iter()
+		.map(|child| child.digest().to_string())
+		.collect::<BTreeSet<_>>()
+		.into_iter()
+		.collect::<Vec<_>>();
+
+	let present = query!(
+		r#"
+		SELECT
+			COUNT(*) AS "count!"
+		FROM
+			container_registry_repository_manifest
+		WHERE
+			repository_id = $1 AND
+			manifest_digest = ANY($2);
+		"#,
+		repository_id,
+		&children,
+	)
+	.fetch_one(&mut **database)
+	.await?
+	.count;
+
+	if present < children.len() as i64 {
+		// Don't say whether the manifest is elsewhere in the registry
+		warn!("Index references a manifest that isn't in the repository");
+		return Err(RegistryError::builder()
+			.status(StatusCode::NOT_FOUND)
+			.message("Referenced manifest has not been pushed to this repository")
+			.code(ErrorCode::ManifestUnknown)
+			.build());
+	}
+
+	Ok(())
 }
 
 /// Automatically update and redeploy all deployments that use the given

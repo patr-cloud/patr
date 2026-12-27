@@ -51,6 +51,8 @@ An endpoint's shape — path, method, request/response DTOs, `authentication`, `
 
 The OCI registry has its **own parallel stack** (`RegistryEndpoint` trait, `RegistryError`, streaming `RegistryResponse`, its own layers under `src/utils/layers/registry/`). Mount order matters to avoid path conflicts (see `src/routes/registry.patr.cloud/mod.rs`). It's under active rework — read the surrounding code, and be careful with conformance. A repository's path is `/v2/{workspace_id}/{repo_name}` in both flavours. Self-hosted only has one workspace, but don't look it up: the tests share a database that has many.
 
+Blobs and manifests are stored once for the whole registry, and whoever can pull from a repository can pull every blob its manifests name. So a manifest may only name what its repository already has: blobs that were uploaded to it or that one of its manifests names, and images that were pushed to it (`ensure_blobs_in_repository` and `ensure_children_in_repository` in `handlers/manifest/put.rs`). Anything else that ties a blob or a manifest to a repository, such as mounting a blob from another one, has to check that the caller can pull it from where it is now.
+
 ## Bindings
 
 After renaming or changing any request/response type (in `models`), run `just bindings` or CI fails on stale `frontend/src/bindings`. Not bare `cargo bindings` — that skips the `index.ts` barrel rebuild.
