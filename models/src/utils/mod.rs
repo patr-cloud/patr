@@ -29,6 +29,9 @@ mod geo_location;
 /// headers are present in a struct as well as provide what headers are required
 /// for an endpoint.
 mod headers;
+/// The Patr instance that a client talks to, which is Patr Cloud or a
+/// self-hosted one, and the address of each of its services.
+mod instance;
 /// Extension traits for iterators.
 mod iterator_ext;
 /// A set of utilities to parse a query param for the list route API. This route
@@ -66,6 +69,7 @@ pub use self::{
 	ext_trait::*,
 	geo_location::*,
 	headers::*,
+	instance::*,
 	iterator_ext::*,
 	list_resource_query::*,
 	middlewares::*,
