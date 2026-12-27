@@ -376,7 +376,7 @@ impl TestSetup {
 					})
 					.body(CreateDeploymentRequest {
 						name: name.clone(),
-						registry: DeploymentRegistry::ExternalRegistry {
+						registry: DeploymentRegistry::External {
 							registry: "docker.io".to_string(),
 							image_name: "library/nginx".to_string(),
 						},

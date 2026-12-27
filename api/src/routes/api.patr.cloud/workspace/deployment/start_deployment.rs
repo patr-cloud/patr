@@ -68,22 +68,21 @@ pub async fn start_deployment(
 	.fetch_optional(&mut **database)
 	.await?
 	.and_then(|deployment| {
-		let registry = if deployment.registry == PatrRegistry.to_string() {
-			DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id: deployment.repository_id?,
+		let registry = if let Some(registry) = deployment.registry {
+			DeploymentRegistry::External {
+				registry,
+				image_name: deployment.image_name?,
 			}
 		} else {
-			DeploymentRegistry::ExternalRegistry {
-				registry: deployment.registry,
-				image_name: deployment.image_name?,
+			DeploymentRegistry::Internal {
+				repository_id: deployment.repository_id?,
 			}
 		};
 		Some((registry, deployment.image_tag))
 	})
 	.ok_or(ErrorType::ResourceDoesNotExist)?;
 
-	let digest = if let DeploymentRegistry::PatrRegistry { repository_id, .. } = &registry {
+	let digest = if let DeploymentRegistry::Internal { repository_id } = &registry {
 		let digest = query!(
 			r#"
 			SELECT

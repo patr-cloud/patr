@@ -104,7 +104,7 @@ pub async fn update_deployment(
 
 	let old_image_tag = existing.image_tag;
 	let repository_id = existing.repository_id;
-	let is_patr_registry = existing.registry == PatrRegistry.to_string();
+	let is_internal = existing.registry.is_none();
 	// Cloned so the requested tag is still available after the UPDATE below.
 	let new_image_tag = image_tag.to_string();
 
@@ -249,7 +249,7 @@ pub async fn update_deployment(
 	// running the old image. Gated on a real change because the frontend sends
 	// image_tag on every update.
 	if new_image_tag != old_image_tag {
-		let new_digest = if is_patr_registry {
+		let new_digest = if is_internal {
 			let digest = if let Some(repository_id) = repository_id {
 				query!(
 					r#"

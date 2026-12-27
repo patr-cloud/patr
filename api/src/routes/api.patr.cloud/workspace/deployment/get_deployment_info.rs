@@ -159,15 +159,14 @@ pub async fn get_deployment_info(
 			row.id,
 			Deployment {
 				name: row.name,
-				registry: if row.registry == PatrRegistry.to_string() {
-					DeploymentRegistry::PatrRegistry {
-						registry: PatrRegistry,
-						repository_id: row.repository_id.unwrap(),
+				registry: if let Some(registry) = row.registry {
+					DeploymentRegistry::External {
+						registry,
+						image_name: row.image_name.unwrap(),
 					}
 				} else {
-					DeploymentRegistry::ExternalRegistry {
-						registry: row.registry,
-						image_name: row.image_name.unwrap(),
+					DeploymentRegistry::Internal {
+						repository_id: row.repository_id.unwrap(),
 					}
 				},
 				image_tag: row.image_tag,

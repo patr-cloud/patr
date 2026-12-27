@@ -91,7 +91,7 @@ async fn deployment_create_permission_grants_access() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -254,7 +254,7 @@ async fn deployment_create_denied_without_permission() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -672,7 +672,7 @@ async fn deployment_create_does_not_grant_view() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -1194,7 +1194,7 @@ async fn create_body_with_secret(
 
 	CreateDeploymentRequest {
 		name: random_name(8),
-		registry: DeploymentRegistry::ExternalRegistry {
+		registry: DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "library/nginx".to_string(),
 		},
