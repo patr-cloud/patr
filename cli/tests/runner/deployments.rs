@@ -5,8 +5,10 @@ use cli::prelude::*;
 use crate::{
 	apply::{RUNNER_NAME, mount_runner},
 	deployment::list::{
+		assert_images,
 		assert_status_labels,
 		mount_deployment_pages,
+		mount_deployment_per_registry,
 		mount_deployment_per_status,
 		mount_runner_info,
 	},
@@ -45,6 +47,24 @@ async fn shows_a_label_for_every_status() {
 	.expect("listing the runner's deployments failed");
 
 	assert_status_labels(&output.text);
+}
+
+#[tokio::test]
+async fn shows_the_image_of_each_kind_of_registry() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_runner(server, ids.workspace, ids.runner).await;
+	mount_deployment_per_registry(server, ids.workspace, ids.runner, ids.machine_type).await;
+
+	let output = setup::run(
+		setup::state(ids.workspace),
+		&["runner", "deployments", "--runner", RUNNER_NAME],
+	)
+	.await
+	.expect("listing the runner's deployments failed");
+
+	assert_images(&output, ids.workspace);
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ use std::fs;
 use models::{
 	api::workspace::{container_registry::*, deployment::*, runner::*},
 	iaac::*,
-	utils::BearerToken,
+	utils::{BearerToken, constants::CONTAINER_REGISTRY_URL},
 };
 
 use crate::prelude::*;
@@ -20,10 +20,7 @@ async fn describe_registry(
 	registry: &DeploymentRegistry,
 ) -> Result<String, AppError> {
 	Ok(match registry {
-		DeploymentRegistry::PatrRegistry {
-			registry,
-			repository_id,
-		} => {
+		DeploymentRegistry::Internal { repository_id } => {
 			let repository = make_request(
 				ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 					.path(GetContainerRepositoryInfoPath {
@@ -41,9 +38,9 @@ async fn describe_registry(
 			.repository
 			.name;
 
-			format!("{registry}/{workspace_id}/{repository}")
+			format!("{CONTAINER_REGISTRY_URL}/{workspace_id}/{repository}")
 		}
-		DeploymentRegistry::ExternalRegistry {
+		DeploymentRegistry::External {
 			registry,
 			image_name,
 		} => format!("{registry}/{image_name}"),
@@ -72,11 +69,7 @@ pub async fn apply(
 	}: IaacDeployment,
 ) -> Result<(), AppError> {
 	let (registry, image_tag) = match image.resolve_value()? {
-		IaacDeploymentImage::PatrRegistry {
-			registry,
-			repository,
-			tag,
-		} => {
+		IaacDeploymentImage::PatrRegistry { repository, tag } => {
 			// A Patr image is written `registry.patr.cloud/{workspace}/{repo}`
 			// (that's the path the registry itself serves), but a repository's
 			// name is only the part after the workspace. Strip the workspace
@@ -134,20 +127,14 @@ pub async fn apply(
 					"Container repository '{repository}' not found in workspace",
 				)))
 			})?;
-			(
-				DeploymentRegistry::PatrRegistry {
-					registry,
-					repository_id,
-				},
-				tag,
-			)
+			(DeploymentRegistry::Internal { repository_id }, tag)
 		}
 		IaacDeploymentImage::ExternalRegistry {
 			registry,
 			repository,
 			tag,
 		} => (
-			DeploymentRegistry::ExternalRegistry {
+			DeploymentRegistry::External {
 				registry,
 				image_name: repository,
 			},

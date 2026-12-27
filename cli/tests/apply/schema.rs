@@ -265,7 +265,7 @@ async fn the_shipped_sample_applies() {
 	assert_eq!(body.name, "Grafana");
 	assert_eq!(
 		body.registry,
-		DeploymentRegistry::ExternalRegistry {
+		DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "grafana/grafana-oss".to_string(),
 		}

@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use comfy_table::Table;
-use models::api::workspace::{container_registry::*, deployment::*, runner::*, secret::*};
+use models::{
+	api::workspace::{container_registry::*, deployment::*, runner::*, secret::*},
+	utils::constants::CONTAINER_REGISTRY_URL,
+};
 
 use crate::prelude::*;
 
@@ -64,10 +67,7 @@ impl Command for DeploymentInfo {
 		};
 
 		let image_name = match &deployment.registry {
-			DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id,
-			} => {
+			DeploymentRegistry::Internal { repository_id } => {
 				let repo_name = match make_request::<GetContainerRepositoryInfoRequest>(
 					ApiRequest::builder()
 						.path(GetContainerRepositoryInfoPath {
@@ -92,11 +92,11 @@ impl Command for DeploymentInfo {
 				};
 
 				format!(
-					"registry.patr.cloud/{}/{}:{}",
+					"{CONTAINER_REGISTRY_URL}/{}/{}:{}",
 					ctx.workspace_id, repo_name, deployment.image_tag
 				)
 			}
-			DeploymentRegistry::ExternalRegistry {
+			DeploymentRegistry::External {
 				registry,
 				image_name,
 			} => {

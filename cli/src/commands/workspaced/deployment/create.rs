@@ -5,7 +5,10 @@ use std::{
 };
 
 use inquire::{Select, Text, validator::Validation};
-use models::api::workspace::{container_registry::*, deployment::*, runner::*};
+use models::{
+	api::workspace::{container_registry::*, deployment::*, runner::*},
+	utils::constants::CONTAINER_REGISTRY_URL,
+};
 
 use super::{
 	check_volume_path,
@@ -190,27 +193,28 @@ fn check(command: &CreateDeployment) -> Result<(), AppError> {
 		));
 	}
 
-	if command.registry == PatrRegistry.to_string() {
+	if command.registry == CONTAINER_REGISTRY_URL {
 		if command.image.is_some() {
 			return Err(AppError::InvalidInput(format!(
-				"--image can't be given with the registry `{PatrRegistry}`, which takes \
+				"--image can't be given with the registry `{CONTAINER_REGISTRY_URL}`, which takes \
 				 --repository"
 			)));
 		}
 		if command.repository.is_none() {
 			return Err(AppError::InvalidInput(format!(
-				"--repository is needed with the registry `{PatrRegistry}`"
+				"--repository is needed with the registry `{CONTAINER_REGISTRY_URL}`"
 			)));
 		}
 	} else {
 		if command.deploy_on_push {
 			return Err(AppError::InvalidInput(format!(
-				"Only Patr's in-build registry (--registry {PatrRegistry}) supports --deploy-on-push"
+				"Only Patr's in-build registry (--registry {CONTAINER_REGISTRY_URL}) supports \
+				 --deploy-on-push"
 			)));
 		}
 		if command.repository.is_some() {
 			return Err(AppError::InvalidInput(format!(
-				"--repository need --registry to be `{PatrRegistry}`"
+				"--repository need --registry to be `{CONTAINER_REGISTRY_URL}`"
 			)));
 		}
 		if command.image.is_none() {
@@ -312,7 +316,11 @@ async fn split_image(
 		None => image,
 	};
 
-	if inputs.registry.get() == Some(&PatrRegistry.to_string()) {
+	if inputs
+		.registry
+		.get()
+		.is_some_and(|registry| registry == CONTAINER_REGISTRY_URL)
+	{
 		if inputs.repository.is_given() {
 			return Err(AppError::InvalidInput(
 				"its repository can't be given with --repository".to_string(),
@@ -352,7 +360,7 @@ async fn ask_image(
 	inputs: &mut Inputs<CreateDeployment>,
 	ctx: &WorkspaceContext,
 ) -> Result<bool, AppError> {
-	let patr = PatrRegistry.to_string();
+	let patr = CONTAINER_REGISTRY_URL.to_string();
 
 	match inputs.registry.get() {
 		Some(registry) if *registry == patr => {
@@ -512,7 +520,7 @@ impl Command for CreateDeployment {
 
 		if inputs.repository.get().is_some() {
 			if inputs.registry.get().is_none() {
-				inputs.registry.set(PatrRegistry.to_string());
+				inputs.registry.set(CONTAINER_REGISTRY_URL.to_string());
 			}
 		} else if inputs.image.get().is_none() {
 			tagged = ask_image(inputs, ctx).await?;
@@ -626,11 +634,8 @@ impl Command for CreateDeployment {
 		} = self;
 
 		let registry = match (repository, image) {
-			(Some(repository_id), _) => DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id,
-			},
-			(None, Some(image_name)) => DeploymentRegistry::ExternalRegistry {
+			(Some(repository_id), _) => DeploymentRegistry::Internal { repository_id },
+			(None, Some(image_name)) => DeploymentRegistry::External {
 				registry,
 				image_name,
 			},

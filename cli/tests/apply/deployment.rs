@@ -188,7 +188,7 @@ async fn update_rejects_a_registry_change() {
 	let existing = WithId::new(
 		ids.deployment,
 		Deployment {
-			registry: DeploymentRegistry::ExternalRegistry {
+			registry: DeploymentRegistry::External {
 				registry: "ghcr.io".to_string(),
 				image_name: "library/nginx".to_string(),
 			},
@@ -233,10 +233,7 @@ async fn registry_change_error_spells_out_a_patr_repository() {
 	let existing = WithId::new(
 		ids.deployment,
 		Deployment {
-			registry: DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id,
-			},
+			registry: DeploymentRegistry::Internal { repository_id },
 			..external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26")
 		},
 	);
@@ -312,10 +309,7 @@ async fn patr_image_resolves_the_repository_after_the_workspace() {
 
 	assert_eq!(
 		body.registry,
-		DeploymentRegistry::PatrRegistry {
-			registry: PatrRegistry,
-			repository_id,
-		}
+		DeploymentRegistry::Internal { repository_id }
 	);
 	assert_eq!(body.image_tag, "1.27");
 }
@@ -392,10 +386,7 @@ async fn patr_image_keeps_a_slashed_repository_name() {
 
 	assert_eq!(
 		body.registry,
-		DeploymentRegistry::PatrRegistry {
-			registry: PatrRegistry,
-			repository_id,
-		}
+		DeploymentRegistry::Internal { repository_id }
 	);
 }
 
@@ -432,7 +423,7 @@ async fn create_when_no_deployment_matches() {
 	assert!(body.deploy_on_create);
 	assert_eq!(
 		body.registry,
-		DeploymentRegistry::ExternalRegistry {
+		DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "library/nginx".to_string(),
 		}

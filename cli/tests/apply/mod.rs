@@ -212,7 +212,7 @@ pub fn external_deployment(
 ) -> Deployment {
 	Deployment {
 		name: name.to_string(),
-		registry: DeploymentRegistry::ExternalRegistry {
+		registry: DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "library/nginx".to_string(),
 		},
