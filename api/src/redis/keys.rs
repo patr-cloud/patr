@@ -86,8 +86,10 @@ pub fn registry_blob_upload_pending_buffer(session_id: &Uuid) -> String {
 /// The key used to temporarily associate a recently-uploaded blob with the
 /// repository it was uploaded to. This is needed because between blob upload
 /// and manifest push, the blob isn't yet linked to the repo via the manifest
-/// tables. The key has the same TTL as the upload session (24h) and is deleted
-/// once the manifest is pushed.
+/// tables. A manifest can only reference a blob that has this key or is already
+/// linked, so the key is left to expire (it has the same TTL as the upload
+/// session, 24h). Deleting it when a manifest is pushed would fail another push
+/// of the same blob that runs before the first one commits.
 pub fn repository_for_registry_blob(repository_id: &Uuid, digest: &str) -> String {
 	format!("repositoryForRegistryBlob:{}:{}", repository_id, digest)
 }
