@@ -32,7 +32,6 @@ import {
 import { deploymentKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
 import { Color } from "~/utils/color";
-import { PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { EventT } from "~/utils/types";
 import PortInput from "./port";
@@ -89,9 +88,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	/** The repository the deployment's image comes from, when it's in the Patr registry. */
 	const patrRepositoryId = () => {
 		const info = localInfo();
-		return info && info.registry === PATR_REGISTRY && "repositoryId" in info
-			? (info.repositoryId as string)
-			: undefined;
+		return info?.registryType === "internal" ? info.repositoryId : undefined;
 	};
 
 	const isMounted = useIsMounted();
@@ -117,7 +114,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	/** The image's Docker Hub page, when it's pulled from Docker Hub. */
 	const dockerHubUrl = () => {
 		const info = localInfo();
-		if (!info?.registry || !DOCKER_HUB_REGISTRIES.includes(info.registry) || !("imageName" in info)) {
+		if (info?.registryType !== "external" || !DOCKER_HUB_REGISTRIES.includes(info.registry)) {
 			return undefined;
 		}
 		const segments = info.imageName.split("/").filter(Boolean);
@@ -201,11 +198,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 		}
 	});
 
-	const isPatrRegistry = () => {
-		const info = localInfo();
-		if (!info) return false;
-		return info.registry === PATR_REGISTRY;
-	};
+	const isPatrRegistry = () => localInfo()?.registryType === "internal";
 
 	const refetchDeploymentInfo = async () => {
 		const wsId = workspaceId();
@@ -370,7 +363,11 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 					<Label parentClass="flex-2 pt-2.5" for="deployment-registry" label="Image" />
 					<div class="flex-10 flex items-center gap-4 w-full">
 						<Input
-							value={isPatrRegistry() ? registryHost() : (localInfo()?.registry ?? "")}
+							value={(() => {
+								const info = localInfo();
+								if (!info) return "";
+								return info.registryType === "internal" ? registryHost() : info.registry;
+							})()}
 							disabled={true}
 							class="flex-4"
 							name="deployment-registry"
@@ -386,10 +383,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 							value={(() => {
 								const info = localInfo();
 								if (!info) return "";
-								if (info.registry === PATR_REGISTRY) {
-									return patrImageName();
-								}
-								return "imageName" in info ? info.imageName : "";
+								return info.registryType === "internal" ? patrImageName() : info.imageName;
 							})()}
 						/>
 

@@ -2,9 +2,6 @@ import type { ApiClient } from '@/helpers/api';
 import { waitFor } from '@/helpers/process';
 import { DEFAULT_MACHINE_TYPE_ID } from '@/helpers/db';
 
-// The Patr registry sentinel the API serializes for PatrRegistry deployments.
-const PATR_REGISTRY = 'registry.patr.cloud';
-
 export type CreateDeploymentOpts = {
 	workspaceId: string;
 	repositoryId: string;
@@ -34,7 +31,7 @@ export async function createPatrDeployment(
 			clientIp: user.clientIp,
 			body: {
 				name,
-				registry: PATR_REGISTRY,
+				registryType: 'internal',
 				repositoryId: opts.repositoryId,
 				imageTag: opts.imageTag,
 				runner: opts.runnerId,

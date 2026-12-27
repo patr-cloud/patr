@@ -2,7 +2,7 @@ import { createQuery } from "@tanstack/solid-query";
 import { GetApiEnvironmentResponse } from "~/bindings";
 
 import { apiEnvironmentKeys } from "~/hooks/query-keys";
-import { IS_CLOUD, PATR_REGISTRY } from "~/utils/env";
+import { IS_CLOUD, PATR_CLOUD_REGISTRY_HOST } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 
 /**
@@ -36,7 +36,7 @@ const useApiEnvironmentQuery = (options: { silent?: boolean } = {}) =>
  * loaded.
  */
 export const useRegistryHost = () => {
-	if (IS_CLOUD) return () => PATR_REGISTRY;
+	if (IS_CLOUD) return () => PATR_CLOUD_REGISTRY_HOST;
 
 	const apiEnvironment = useApiEnvironmentQuery();
 	return () => {

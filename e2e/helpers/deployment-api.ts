@@ -11,8 +11,6 @@ type Creds = { accessToken: string; clientIp: string };
 
 const base = (ws: string) => `/workspace/${ws}/deployment`;
 
-export const PATR_REGISTRY = 'registry.patr.cloud';
-
 // Deployment names go through RESOURCE_NAME_REGEX (4-255, allows upper/space/
 // dot); there is NO uniqueness constraint, so duplicates are allowed. The
 // create form has no client-side name validation — every name is POSTed.
@@ -22,12 +20,16 @@ export function randomDeploymentName(prefix = 'e2e-dep'): string {
 
 export type ExposedPortType = 'http';
 
-export type DeploymentInfo = {
+// Where a deployment's image is: a repository in the Patr registry, or an image
+// in an external one. Tagged on `registryType` and `#[serde(flatten)]`-ed onto
+// the top level of the deployment and of the create body.
+export type DeploymentRegistry =
+	| { registryType: 'internal'; repositoryId: string }
+	| { registryType: 'external'; registry: string; imageName: string };
+
+export type DeploymentInfo = DeploymentRegistry & {
 	id: string;
 	name: string;
-	registry: string;
-	repositoryId?: string;
-	imageName?: string;
 	imageTag: string;
 	status: string;
 	shouldRun: boolean;
@@ -47,11 +49,8 @@ export type DeploymentInfo = {
 
 // The body the create endpoint expects. registry + running_details are
 // `#[serde(flatten)]`-ed onto the top level, so this is one flat object.
-export type CreateDeploymentBody = {
+export type CreateDeploymentBody = DeploymentRegistry & {
 	name: string;
-	registry: string;
-	repositoryId?: string;
-	imageName?: string;
 	imageTag: string;
 	runner: string;
 	machineType: string;
@@ -92,7 +91,7 @@ export function patrDeploymentBody(opts: CreateDeploymentOpts): CreateDeployment
 	const ports = opts.ports ?? { [String(opts.port ?? 80)]: 'http' as const };
 	return {
 		name: opts.name ?? randomDeploymentName(),
-		registry: PATR_REGISTRY,
+		registryType: 'internal',
 		repositoryId: opts.repositoryId,
 		imageTag: opts.imageTag ?? 'latest',
 		runner: opts.runnerId,
@@ -122,6 +121,7 @@ export function externalDeploymentBody(opts: {
 }): CreateDeploymentBody {
 	return {
 		name: opts.name ?? randomDeploymentName(),
+		registryType: 'external',
 		registry: 'docker.io',
 		imageName: opts.imageName ?? 'traefik/whoami',
 		imageTag: opts.imageTag ?? 'latest',

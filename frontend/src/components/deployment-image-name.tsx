@@ -7,14 +7,14 @@ import { useContainerRegistryInfoQuery, useRegistryHost } from "~/hooks/fetch";
 const DeploymentImageName = (props: { item: WithId<Deployment> }) => {
 	const [workspaceId] = useLastWorkspaceId();
 	const registryHost = useRegistryHost();
-	const isExternal = () => "imageName" in props.item;
-	const repositoryId = () => (props.item as { repositoryId?: string }).repositoryId;
+	const isExternal = () => props.item.registryType === "external";
+	const repositoryId = () => (props.item.registryType === "internal" ? props.item.repositoryId : undefined);
 
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => repositoryId() ?? "");
 
 	const fullImage = () => {
-		if (isExternal()) {
-			return `${props.item.registry}/${(props.item as { imageName: string }).imageName}:${props.item.imageTag}`;
+		if (props.item.registryType === "external") {
+			return `${props.item.registry}/${props.item.imageName}:${props.item.imageTag}`;
 		}
 		const repoName = repoInfoQuery.data?.repository.name ?? "...";
 		return `${registryHost()}/${workspaceId()}/${repoName}:${props.item.imageTag}`;

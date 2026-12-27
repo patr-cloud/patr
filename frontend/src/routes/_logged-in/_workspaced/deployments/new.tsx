@@ -34,12 +34,14 @@ import {
 	useContainerRegistriesInfiniteQuery,
 	useContainerTagsInfiniteQuery,
 } from "~/hooks/fetch";
-import { PATR_REGISTRY } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import ProbeInput from "./-components/probe-input";
 import ConfigMount from "./-components/config-mount";
 import VolumeMount from "./-components/volume-mount";
 import { useNavigate } from "@tanstack/solid-router";
+
+/** The registry picker's value for the Patr registry. Every other option's value is an external registry's host. */
+const PATR_REGISTRY_OPTION = "patr";
 
 const CreateDeploymentPage = () => {
 	const toast = useToast();
@@ -82,7 +84,7 @@ const CreateDeploymentPage = () => {
 		}
 	});
 
-	const isPatrRegistry = () => registry() === PATR_REGISTRY;
+	const isPatrRegistry = () => registry() === PATR_REGISTRY_OPTION;
 
 	// Debounce tag filter updates to avoid hammering the API on every keystroke
 	const debouncedSetTagFilter = debounce((value: string) => setTagFilter(value), 300);
@@ -126,11 +128,9 @@ const CreateDeploymentPage = () => {
 			volumes: volumes(),
 		};
 
-		const requestBody = (
-			isPatrRegistry()
-				? { ...commonFields, registry: PATR_REGISTRY, repositoryId: repositoryId() }
-				: { ...commonFields, registry: registry(), imageName: imageName() }
-		) as CreateDeploymentRequest;
+		const requestBody: CreateDeploymentRequest = isPatrRegistry()
+			? { ...commonFields, registryType: "internal", repositoryId: repositoryId() }
+			: { ...commonFields, registryType: "external", registry: registry(), imageName: imageName() };
 
 		const response = await httpRequest<CreateDeploymentResponse>(
 			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/deployment`,
@@ -191,7 +191,7 @@ const CreateDeploymentPage = () => {
 								<div class="flex-10 flex items-center gap-4 w-full">
 									<InputDropdown
 										options={[
-											{ value: PATR_REGISTRY, label: "Patr Registry" },
+											{ value: PATR_REGISTRY_OPTION, label: "Patr Registry" },
 											{ value: "docker.io", label: "Docker Hub" },
 										]}
 										value={registry()}

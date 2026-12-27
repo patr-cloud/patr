@@ -43,7 +43,7 @@ pub async fn initialize_deployment_tables(
 		CREATE TABLE IF NOT EXISTS deployment(
 			id TEXT NOT NULL PRIMARY KEY,
 			name TEXT NOT NULL,
-			registry TEXT NOT NULL,
+			registry TEXT,
 			image_name TEXT,
 			repository_id TEXT,
 			image_tag TEXT NOT NULL,
@@ -67,11 +67,11 @@ pub async fn initialize_deployment_tables(
 
 			CONSTRAINT deployment_chk_registry_image_name_repository_id_exclusivity CHECK(
 				(
-					registry = 'registry.patr.cloud' AND
-					repository_id IS NOT NULL AND
-					image_name IS NULL
+					registry IS NULL AND
+					image_name IS NULL AND
+					repository_id IS NOT NULL
 				) OR (
-					registry != 'registry.patr.cloud' AND
+					registry IS NOT NULL AND
 					image_name IS NOT NULL AND
 					repository_id IS NULL
 				)

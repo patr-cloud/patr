@@ -246,7 +246,8 @@ async fn a_deployment_without_a_hash_is_applied() {
 /// every runner. If this test fails, that is what the change does. Either
 /// avoid it, or bump `SPEC_VERSION` on purpose and update this.
 const HASHED_SPEC: &str = concat!(
-	r#"[{"name":"pinned","registry":"docker.io","imageName":"nginx","imageTag":"1.27","#,
+	r#"[{"name":"pinned","registryType":"external","registry":"docker.io","#,
+	r#""imageName":"nginx","imageTag":"1.27","#,
 	r#""status":"unknown","shouldRun":true,"runner":"00000000000000000000000000000000","#,
 	r#""machineType":"b3cf3771fa394281bfdfeb2e65a061b6","currentLiveDigest":"sha256:abc"},"#,
 	r#"{"deployOnPush":true,"minHorizontalScale":1,"maxHorizontalScale":2,"#,
@@ -279,7 +280,7 @@ async fn the_hashed_spec_is_pinned() {
 			id,
 			Deployment {
 				name: "pinned".to_string(),
-				registry: DeploymentRegistry::ExternalRegistry {
+				registry: DeploymentRegistry::External {
 					registry: "docker.io".to_string(),
 					image_name: "nginx".to_string(),
 				},

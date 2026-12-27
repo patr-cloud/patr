@@ -59,7 +59,7 @@ pub fn test_deployment(runner_id: Uuid) -> (Deployment, DeploymentRunningDetails
 	(
 		Deployment {
 			name: "test-deployment".to_string(),
-			registry: DeploymentRegistry::ExternalRegistry {
+			registry: DeploymentRegistry::External {
 				registry: "docker.io".to_string(),
 				image_name: "nginx".to_string(),
 			},
