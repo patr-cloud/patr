@@ -620,6 +620,7 @@ async fn list_domains_ordered_created_desc() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -664,6 +665,7 @@ async fn list_domains_pagination() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 2,
 					page: 0,
 					additional_query: (),
@@ -692,6 +694,7 @@ async fn list_domains_pagination() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 2,
 					page: 1,
 					additional_query: (),
@@ -740,6 +743,7 @@ async fn list_domains_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -783,6 +787,7 @@ async fn list_domains_search_counts_only_matches() {
 						name: Some(domain1.domain.trim_end_matches(".com").to_string()),
 						..Default::default()
 					},
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),
@@ -826,6 +831,49 @@ async fn list_domains_search_matches_full_domain_name() {
 						name: Some(domain1.domain.clone()),
 						..Default::default()
 					},
+					q: None,
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListDomainsInWorkspaceRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListDomainsInWorkspaceResponse>>();
+	assert_eq!(1, body.response.domains.len());
+	assert_eq!(domain1.id, body.response.domains[0].id);
+}
+
+/// `q` matches the full domain name, dot included, and the total count only
+/// covers the matches.
+#[tokio::test]
+async fn list_domains_q_matches_full_domain_name() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let domain1 = setup
+		.create_test_domain(&user.access_token, workspace.id)
+		.await;
+	setup
+		.create_test_domain(&user.access_token, workspace.id)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
+				.path(ListDomainsInWorkspacePath {
+					workspace_id: workspace.id,
+				})
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q: Some(domain1.domain.to_uppercase()),
 					count: 10,
 					page: 0,
 					additional_query: (),

@@ -5,7 +5,7 @@ use models::{
 	ApiSuccessResponseBody,
 	api::workspace::deployment::{deploy_history::*, *},
 	rbac::WorkspacePermission,
-	utils::{Base64String, ListResourceQuery, StringifiedU16, Uuid},
+	utils::{Base64String, ListResourceQuery, ResourceSearcher, StringifiedU16, Uuid},
 };
 use prost::Message;
 
@@ -210,6 +210,7 @@ async fn send_list(
 			ApiRequest::<ListDeploymentRequest>::builder()
 				.path(ListDeploymentPath { workspace_id })
 				.query(ListResourceQuery {
+					q: None,
 					sort: None,
 					search,
 					count,
@@ -2447,6 +2448,7 @@ async fn list_deployments_ordered_created_desc() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -2495,6 +2497,7 @@ async fn list_deployments_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -2542,6 +2545,7 @@ async fn list_deployments_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -2588,6 +2592,7 @@ async fn list_deployments_search_counts_only_matches() {
 						name: Some(deployment1.name.clone()),
 						..Default::default()
 					},
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),
@@ -2606,6 +2611,78 @@ async fn list_deployments_search_counts_only_matches() {
 	assert_eq!(deployment1.id, body.response.deployments[0].id);
 }
 
+/// `q` matches a deployment by name, combines with `search[runner]`, and the
+/// total count only covers the matches.
+#[tokio::test]
+async fn list_deployments_q_combines_with_runner_filter() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner1 = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let runner2 = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let deployment1 = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner1.id)
+		.await;
+	let deployment2 = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner2.id)
+		.await;
+
+	// Every test deployment's name starts with `t`, so `T` matches both.
+	for (q, runner, expected_ids) in [
+		("T".to_string(), None, vec![deployment1.id, deployment2.id]),
+		(deployment1.name.to_uppercase(), None, vec![deployment1.id]),
+		("T".to_string(), Some(runner2.id), vec![deployment2.id]),
+		(deployment1.name.clone(), Some(runner2.id), vec![]),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListDeploymentRequest>::builder()
+					.path(ListDeploymentPath {
+						workspace_id: workspace.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: DeploymentSearchParams {
+							runner: runner.map(|resource_id| ResourceSearcher { resource_id }),
+							..Default::default()
+						},
+						q: Some(q.clone()),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListDeploymentRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!(
+			expected_ids.len().to_string(),
+			response.header("x-total-count"),
+			"q = {q}"
+		);
+		let body = response.json::<ApiSuccessResponseBody<ListDeploymentResponse>>();
+		assert_eq!(
+			expected_ids
+				.into_iter()
+				.collect::<std::collections::BTreeSet<_>>(),
+			body.response
+				.deployments
+				.iter()
+				.map(|deployment| deployment.id)
+				.collect::<std::collections::BTreeSet<_>>(),
+			"q = {q}"
+		);
+	}
+}
+
 #[tokio::test]
 async fn list_deployments_page_zero_empty_allowed() {
 	let setup = setup().await.expect("failed to setup test server");
@@ -2621,6 +2698,7 @@ async fn list_deployments_page_zero_empty_allowed() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),

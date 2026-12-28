@@ -12,15 +12,23 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
+	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	Pagination,
+	SearchInput,
 	StatusChip,
 	Table,
 } from "~/components";
 import { useDeploymentsQuery, useRunnersQuery } from "~/hooks/fetch";
-import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
+import {
+	useIsAllowed,
+	createListSearch,
+	createPaginationState,
+	recoverFromOutOfBounds,
+	paginationSearch,
+} from "~/hooks";
 
 /**
  * Links to a deployment's runner. Sits inside a clickable row or card, so it
@@ -131,9 +139,12 @@ const ListDeploymentsPage = () => {
 
 	const deploymentsQuery = useDeploymentsQuery(
 		() => search().page?.toString(),
-		() => search().count?.toString()
+		() => search().count?.toString(),
+		() => search().q
 	);
 	const runnersQuery = useRunnersQuery();
+	const listSearch = createListSearch({ search: () => search(), navigate });
+	const hasDeployments = () => deploymentsQuery.isSuccess && deploymentsQuery.data.deployments.length > 0;
 
 	createEffect(() => {
 		const totalCount = deploymentsQuery.data?.totalCount;
@@ -164,11 +175,9 @@ const ListDeploymentsPage = () => {
 					subText="A deployment represents a containerized application running on a runner."
 					actions={() => (
 						<Show
-							when={
-								isAllowedCreate() &&
-								deploymentsQuery.isSuccess &&
-								(deploymentsQuery.data?.deployments?.length ?? 0) > 0
-							}
+							// The empty state carries its own button, unless it's a search
+							// that matched nothing.
+							when={isAllowedCreate() && (hasDeployments() || listSearch.isSearching())}
 						>
 							<Link href="/deployments/new" buttonVariant={ButtonVariant.Outlined} external={false}>
 								Create Deployment
@@ -177,76 +186,96 @@ const ListDeploymentsPage = () => {
 					)}
 				/>
 
-				<PageContainerBody class="flex flex-col justify-between">
-					<ErrorBoundary
-						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading deployments: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
-						)}
-					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading deployments...</span>
+				<PageContainerBody class="flex flex-col">
+					{/* Outside the Suspense, so the box keeps focus while results load. */}
+					<Show when={hasDeployments() || listSearch.isSearching()}>
+						<SearchInput
+							id="deployment-search"
+							placeholder="Search deployments"
+							value={listSearch.text}
+							onInput={listSearch.setText}
+						/>
+					</Show>
+					{/* Keeps the pagination pinned to the bottom, below the search box. */}
+					<div class="flex-1 min-h-0 flex flex-col justify-between">
+						<ErrorBoundary
+							fallback={(err, reset) => (
+								<div class="flex flex-col items-center justify-center gap-4 py-16">
+									<p class="text-error text-sm">Error loading deployments: {err.message}</p>
+									<Button variant={ButtonVariant.Outlined} onClick={reset}>
+										Retry
+									</Button>
 								</div>
-							}
+							)}
 						>
-							<Show
-								when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
+							<Suspense
 								fallback={
-									<EmptyState
-										title="No Deployments Added"
-										description={
-											isAllowedCreate()
-												? "Deploy a containerized application to get started."
-												: undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/deployments/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Deployment
-												</Link>
-											) : undefined
-										}
-									/>
+									<div class="flex items-center justify-center gap-2 py-16 text-grey">
+										<LoadingSpinner size={20} />
+										<span class="text-sm">Loading deployments...</span>
+									</div>
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
-									<For each={deploymentsQuery.data?.deployments || []}>
-										{(item) => (
-											<DeploymentCard
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
+								<Show
+									when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
+									fallback={
+										listSearch.isSearching() ? (
+											<NoSearchMatches
+												resource="Deployments"
+												query={listSearch.query}
+												onClear={listSearch.clear}
 											/>
-										)}
-									</For>
-								</div>
-								<div class="hidden md:block">
-									<Table
-										column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
-										rows={deploymentsQuery.data?.deployments || []}
-										headings={["Name", "Status", "Runner", "ID"]}
-										renderRow={(item) => (
-											<DeploymentListRow
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
+										) : (
+											<EmptyState
+												title="No Deployments Added"
+												description={
+													isAllowedCreate()
+														? "Deploy a containerized application to get started."
+														: undefined
+												}
+												action={
+													isAllowedCreate() ? (
+														<Link
+															href="/deployments/new"
+															buttonVariant={ButtonVariant.Outlined}
+															external={false}
+														>
+															Create Deployment
+														</Link>
+													) : undefined
+												}
 											/>
-										)}
-									/>
-								</div>
-								<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
-							</Show>
-						</Suspense>
-					</ErrorBoundary>
+										)
+									}
+								>
+									<div class="md:hidden flex flex-col gap-2">
+										<For each={deploymentsQuery.data?.deployments || []}>
+											{(item) => (
+												<DeploymentCard
+													item={item}
+													runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
+												/>
+											)}
+										</For>
+									</div>
+									<div class="hidden md:block">
+										<Table
+											column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
+											rows={deploymentsQuery.data?.deployments || []}
+											headings={["Name", "Status", "Runner", "ID"]}
+											renderRow={(item) => (
+												<DeploymentListRow
+													item={item}
+													runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
+												/>
+											)}
+										/>
+									</div>
+									<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+								</Show>
+							</Suspense>
+						</ErrorBoundary>
+					</div>
 				</PageContainerBody>
 			</PageContainer>
 		</>

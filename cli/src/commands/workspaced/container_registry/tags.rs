@@ -35,6 +35,7 @@ impl Command for ListRepositoryTags {
 						page,
 						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 						search: Default::default(),
+						q: None,
 						sort: Default::default(),
 						additional_query: (),
 					})

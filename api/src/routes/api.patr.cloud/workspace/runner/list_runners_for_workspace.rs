@@ -18,6 +18,7 @@ pub async fn list_runners_for_workspace(
 								connected: connected_filter,
 								last_seen: last_seen_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -57,22 +58,24 @@ pub async fn list_runners_for_workspace(
 		WHERE
 			runner.workspace_id = $1 AND
 			runner.deleted IS NULL AND
-			($4::TEXT IS NULL OR name ILIKE '%' || $4 || '%') AND
+			($4::TEXT IS NULL OR name ILIKE $4) AND
 			($5::BOOLEAN IS NULL OR IS_RUNNER_ONLINE(is_connected, last_seen) = $5) AND
 			($6::TIMESTAMPTZ IS NULL OR last_seen >= $6) AND
-			($7::TIMESTAMPTZ IS NULL OR last_seen <= $7)
+			($7::TIMESTAMPTZ IS NULL OR last_seen <= $7) AND
+			($8::TEXT IS NULL OR name ILIKE $8)
 		ORDER BY
 			resource.created DESC
-		LIMIT $8
-		OFFSET $9;
+		LIMIT $9
+		OFFSET $10;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::Runner(RunnerPermission::View) as _,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		connected_filter,
 		last_seen_filter.as_ref().map(|last_seen| last_seen.start()),
 		last_seen_filter.as_ref().map(|last_seen| last_seen.end()),
+		q.as_deref().map(utils::contains_pattern),
 		count as i64,
 		(count * page) as i64,
 	)

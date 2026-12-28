@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT deployment.id, deployment.name, registry, repository_id, image_name, image_tag, RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) AS \"status!\", should_run, deployment.runner, machine_type, current_live_digest, COUNT(*) OVER() AS \"total_count!\" FROM deployment INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($2, $3) AS resource ON deployment.id = resource.id INNER JOIN runner ON runner.id = deployment.runner WHERE deployment.workspace_id = $1 AND deployment.deleted IS NULL AND ($4::TEXT IS NULL OR deployment.name ILIKE '%' || $4 || '%') AND ($5::TEXT IS NULL OR deployment.image_tag = $5) AND ($6::DEPLOYMENT_STATUS[] IS NULL OR RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) = ANY($6)) AND ($7::UUID IS NULL OR deployment.runner = $7) AND ($8::TEXT IS NULL OR deployment.current_live_digest = $8) ORDER BY resource.created DESC LIMIT $9 OFFSET $10;",
+  "query": "SELECT deployment.id, deployment.name, registry, repository_id, image_name, image_tag, RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) AS \"status!\", should_run, deployment.runner, machine_type, current_live_digest, COUNT(*) OVER() AS \"total_count!\" FROM deployment INNER JOIN RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID($2, $3) AS resource ON deployment.id = resource.id INNER JOIN runner ON runner.id = deployment.runner WHERE deployment.workspace_id = $1 AND deployment.deleted IS NULL AND ($4::TEXT IS NULL OR deployment.name ILIKE $4) AND ($5::TEXT IS NULL OR deployment.image_tag = $5) AND ($6::DEPLOYMENT_STATUS[] IS NULL OR RESOLVE_DEPLOYMENT_STATUS(deployment.should_run, deployment.observed_status, runner.is_connected, runner.last_seen) = ANY($6)) AND ($7::UUID IS NULL OR deployment.runner = $7) AND ($8::TEXT IS NULL OR deployment.current_live_digest = $8) AND ($9::TEXT IS NULL OR deployment.name ILIKE $9) ORDER BY resource.created DESC LIMIT $10 OFFSET $11;",
   "describe": {
     "columns": [
       {
@@ -184,6 +184,7 @@
         },
         "Uuid",
         "Text",
+        "Text",
         "Int8",
         "Int8"
       ]
@@ -203,5 +204,5 @@
       null
     ]
   },
-  "hash": "9ab325198168e209cef12f00ca3a5496dffb3dc278641477f0023f9636eff1ea"
+  "hash": "dd1a06a5e5457b602dfc649547f58df3faa4de33aa0508fb46fc2e1abec32275"
 }

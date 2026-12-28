@@ -695,6 +695,7 @@ async fn list_runners_ordered_created_desc() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),
@@ -741,6 +742,7 @@ async fn list_runners_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -788,6 +790,7 @@ async fn list_runners_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -831,6 +834,7 @@ async fn list_runners_search_counts_only_matches() {
 						name: Some(runner1.name.clone()),
 						..Default::default()
 					},
+					q: None,
 					count: 10,
 					page: 0,
 					additional_query: (),
@@ -847,6 +851,286 @@ async fn list_runners_search_counts_only_matches() {
 	let body = response.json::<ApiSuccessResponseBody<ListRunnersForWorkspaceResponse>>();
 	assert_eq!(1, body.response.runners.len());
 	assert_eq!(runner1.id, body.response.runners[0].id);
+}
+
+/// Creates a runner with the given name, returning its ID.
+async fn create_runner_named(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	name: &str,
+) -> Uuid {
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<CreateRunnerRequest>::builder()
+				.path(CreateRunnerPath { workspace_id })
+				.headers(CreateRunnerRequestHeaders {
+					authorization: token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(CreateRunnerRequest {
+					name: name.to_string(),
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<CreateRunnerResponse>>()
+		.response
+		.id
+		.id
+}
+
+/// Lists the runners in a workspace with the given search.
+async fn list_runners_searching(
+	setup: &TestSetup,
+	token: &BearerToken,
+	workspace_id: Uuid,
+	search: RunnerSearchParams,
+	q: Option<String>,
+	page: usize,
+) -> axum_test::TestResponse {
+	setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
+				.path(ListRunnersForWorkspacePath { workspace_id })
+				.query(ListResourceQuery {
+					sort: None,
+					search,
+					q,
+					count: 10,
+					page,
+					additional_query: (),
+				})
+				.headers(ListRunnersForWorkspaceRequestHeaders {
+					authorization: token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+}
+
+/// `q` matches a runner by name, case-insensitively, and the total count only
+/// covers the matches.
+#[tokio::test]
+async fn list_runners_q_counts_only_matches() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner1 = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+
+	let response = list_runners_searching(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		Default::default(),
+		Some(runner1.name.to_uppercase()),
+		0,
+	)
+	.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListRunnersForWorkspaceResponse>>();
+	assert_eq!(1, body.response.runners.len());
+	assert_eq!(runner1.id, body.response.runners[0].id);
+}
+
+/// A page past the last match of `q` is out of bounds, even when the
+/// workspace has more runners than that.
+#[tokio::test]
+async fn list_runners_q_page_out_of_bounds() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner1 = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	for _ in 0..11 {
+		setup
+			.create_test_runner(&user.access_token, workspace.id)
+			.await;
+	}
+
+	let response = list_runners_searching(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		Default::default(),
+		Some(runner1.name.clone()),
+		1,
+	)
+	.await;
+	assert_eq!(
+		400,
+		response.status_code().as_u16(),
+		"a page past the last match should be PageOutOfBounds (400)"
+	);
+}
+
+/// `_` in a search is a literal underscore, not a single-character wildcard,
+/// both in `q` and in a per-field filter.
+#[tokio::test]
+async fn list_runners_search_underscore_is_literal() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let prefix = random_name(8);
+	let underscored = create_runner_named(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		&format!("{prefix}_app"),
+	)
+	.await;
+	create_runner_named(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		&format!("{prefix}-app"),
+	)
+	.await;
+
+	for (search, q) in [
+		(Default::default(), Some(format!("{prefix}_app"))),
+		(
+			RunnerSearchParams {
+				name: Some(format!("{prefix}_app")),
+				..Default::default()
+			},
+			None,
+		),
+	] {
+		let response =
+			list_runners_searching(&setup, &user.access_token, workspace.id, search, q, 0).await;
+
+		assert_eq!("1", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListRunnersForWorkspaceResponse>>();
+		assert_eq!(1, body.response.runners.len());
+		assert_eq!(underscored, body.response.runners[0].id);
+	}
+}
+
+/// `%` in a search is a literal percent sign, not a wildcard, so a lone `%`
+/// matches nothing, both in `q` and in a per-field filter.
+#[tokio::test]
+async fn list_runners_search_percent_is_literal() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+
+	for (search, q) in [
+		(Default::default(), Some("%".to_string())),
+		(
+			RunnerSearchParams {
+				name: Some("%".to_string()),
+				..Default::default()
+			},
+			None,
+		),
+	] {
+		let response =
+			list_runners_searching(&setup, &user.access_token, workspace.id, search, q, 0).await;
+
+		assert_eq!("0", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListRunnersForWorkspaceResponse>>();
+		assert!(body.response.runners.is_empty());
+	}
+}
+
+/// An empty or blank `q` is no search at all.
+#[tokio::test]
+async fn list_runners_empty_q_is_ignored() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	for _ in 0..2 {
+		setup
+			.create_test_runner(&user.access_token, workspace.id)
+			.await;
+	}
+
+	for q in ["", "   "] {
+		let response = list_runners_searching(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			Default::default(),
+			Some(q.to_string()),
+			0,
+		)
+		.await;
+
+		assert_eq!("2", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListRunnersForWorkspaceResponse>>();
+		assert_eq!(2, body.response.runners.len());
+	}
+}
+
+/// A search longer than 255 characters is rejected (400), in `q` and in a
+/// per-field filter. 255 characters is still accepted.
+#[tokio::test]
+async fn list_runners_search_longer_than_255_is_rejected() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+
+	let response = list_runners_searching(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		Default::default(),
+		Some("a".repeat(255)),
+		0,
+	)
+	.await;
+	assert_eq!(200, response.status_code().as_u16());
+
+	for (search, q) in [
+		(Default::default(), Some("a".repeat(256))),
+		(
+			RunnerSearchParams {
+				name: Some("a".repeat(256)),
+				..Default::default()
+			},
+			None,
+		),
+	] {
+		let response =
+			list_runners_searching(&setup, &user.access_token, workspace.id, search, q, 0).await;
+		assert_eq!(400, response.status_code().as_u16());
+	}
+}
+
+/// A search with a NUL byte is rejected (400) rather than failing in the
+/// database, in `q` and in a per-field filter.
+#[tokio::test]
+async fn list_runners_search_with_nul_is_rejected() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+
+	for (search, q) in [
+		(Default::default(), Some("a\0b".to_string())),
+		(
+			RunnerSearchParams {
+				name: Some("a\0b".to_string()),
+				..Default::default()
+			},
+			None,
+		),
+	] {
+		let response =
+			list_runners_searching(&setup, &user.access_token, workspace.id, search, q, 0).await;
+		assert_eq!(400, response.status_code().as_u16());
+	}
 }
 
 /// Deleting an already-deleted runner hits the soft-deleted resource and is
@@ -1518,6 +1802,7 @@ async fn runner_connected_follows_last_seen() {
 						workspace_id: workspace.id,
 					})
 					.query(ListResourceQuery {
+						q: None,
 						sort: None,
 						search: RunnerSearchParams {
 							connected: Some(connected),

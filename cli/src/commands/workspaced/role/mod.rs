@@ -160,6 +160,7 @@ impl Searchable for Role {
 						name: (!query.is_empty()).then(|| query.to_string()),
 						..Default::default()
 					},
+					q: None,
 					sort: Default::default(),
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					page,

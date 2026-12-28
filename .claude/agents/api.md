@@ -34,7 +34,7 @@ For the feature in front of you:
 1. List what it adds to the contract: new resources, operations, fields, enum variants, and new relationships between resources.
 2. For each new resource, check it's complete and consistent with its siblings:
    - It can be created, listed, fetched, updated and deleted, wherever that makes sense.
-   - Lists behave like every other list: search, sort, total count, paging, and `PageOutOfBounds` past the last page.
+   - Lists behave like every other list: a free-text `q` across its own text fields, `search[...]` filters, sort, total count, paging, and `PageOutOfBounds` past the last page.
    - Names are unique where siblings' names are, and there's an availability check if siblings have one.
    - Its fields are validated like its siblings' (the same `#[preprocess]` regex, not `none`), and each column holds everything that validation accepts.
    - Deleting it handles what depends on it, either cleaning up or refusing while it's still referenced. Workspace deletion handles it too.
@@ -56,7 +56,7 @@ For the feature in front of you:
    - Redis caches that should now be invalidated;
    - another resource that embeds or references this one.
 6. Schema: every schema change needs a migration *and* a matching change to the fresh-install DDL, so both paths end up with the same schema. If the feature changes the schema without both, that's a gap.
-7. Tests: `api/tests/` should cover the new surface the way siblings are covered. That means lists (counts, paging, out of bounds, search, scoped visibility), the wrong-type case for typed deletes, and error paths.
+7. Tests: `api/tests/` should cover the new surface the way siblings are covered. That means lists (counts, paging, out of bounds, `q` and `search[...]` including literal `%`/`_`, scoped visibility), the wrong-type case for typed deletes, and error paths.
 
 ## Scoping mode
 

@@ -507,6 +507,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 						}),
 						..Default::default()
 					},
+					q: None,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					page,
 					additional_query: (),
@@ -580,6 +581,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 				.query(ListResourceQuery {
 					sort: Default::default(),
 					search: Default::default(),
+					q: None,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					page,
 					additional_query: (),
@@ -670,6 +672,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 				.query(ListResourceQuery {
 					sort: Default::default(),
 					search: Default::default(),
+					q: None,
 					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 					page,
 					additional_query: (),

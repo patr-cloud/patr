@@ -25,11 +25,13 @@ pub mod layers;
 /// Contains the extension traits that will be used to add functionality to
 /// existing types.
 mod extensions;
+/// Contains the helpers list endpoints use to build their search filters.
+mod search;
 /// Contains the log formatter for the API. This is used to format the logs in a
 /// specific way, and to remove any fields that are not needed from the logs.
 mod tracing;
 
-pub use self::{extensions::*, tracing::*};
+pub use self::{extensions::*, search::*, tracing::*};
 
 /// A list of constants that will be used throughout the application. This is
 /// mostly kept to prevent typos.

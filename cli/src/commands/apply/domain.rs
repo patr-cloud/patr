@@ -23,6 +23,7 @@ pub async fn apply(
 					name: Some(name.clone()),
 					..Default::default()
 				},
+				q: None,
 				sort: Default::default(),
 				count: ListResourceQuery::DEFAULT_PAGE_SIZE,
 				page: 0,

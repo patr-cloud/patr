@@ -21,12 +21,106 @@ pub trait ListableResource {
 	/// The type that represents the search query that can be used to filter the
 	/// resource in a paginated request. This is typically a struct that
 	/// contains the fields that can be used to filter the resource.
-	type SearchStruct: Debug + IsEmpty + Clone + Serialize + DeserializeOwned + PartialEq;
+	type SearchStruct: Debug
+		+ IsEmpty
+		+ ValidateSearch
+		+ Clone
+		+ Serialize
+		+ DeserializeOwned
+		+ PartialEq;
 }
 
 impl ListableResource for () {
 	type FieldList = ();
 	type SearchStruct = ();
+}
+
+/// A search struct whose text fields can be checked against the limits every
+/// search value has (see [`validate_search_text`]). The `ListableResource`
+/// derive implements this for the search struct it generates.
+pub trait ValidateSearch {
+	/// Checks every text field that is set with [`validate_search_text`].
+	///
+	/// # Errors
+	/// Returns the first field's error, if any field fails.
+	fn validate_search(&self) -> Result<(), preprocess::Error>;
+}
+
+impl ValidateSearch for () {
+	fn validate_search(&self) -> Result<(), preprocess::Error> {
+		Ok(())
+	}
+}
+
+/// The longest search value, in characters, that a list request accepts. This
+/// applies to the free-text `q` and to every per-field text filter.
+pub const MAX_SEARCH_LENGTH: usize = 255;
+
+/// Validates a search value: at most [`MAX_SEARCH_LENGTH`] characters, and no
+/// control or format characters.
+/// - A NUL byte can't be bound as Postgres text.
+/// - Invisible format characters (e.g. bidi overrides) could reorder the search text the dashboard
+///   echoes back from a shared link.
+///
+/// # Errors
+/// Returns an error if the value is too long or has a control or format
+/// character.
+pub fn validate_search_text<T: AsRef<str>>(value: T) -> Result<T, preprocess::Error> {
+	let text = value.as_ref();
+	if text.chars().count() > MAX_SEARCH_LENGTH {
+		return Err(preprocess::Error::new(format!(
+			"must be at most {MAX_SEARCH_LENGTH} characters"
+		)));
+	}
+	if text
+		.chars()
+		.any(|c| c.is_control() || is_format_character(c))
+	{
+		return Err(preprocess::Error::new(
+			"must not contain control or format characters",
+		));
+	}
+	Ok(value)
+}
+
+/// Whether a character is in Unicode's "Format" category (Cf): invisible
+/// characters such as bidi overrides, zero-width spaces and the BOM.
+const fn is_format_character(c: char) -> bool {
+	matches!(
+		c,
+		'\u{00AD}' |
+			'\u{0600}'..='\u{0605}' |
+			'\u{061C}' |
+			'\u{06DD}' |
+			'\u{070F}' |
+			'\u{0890}'..='\u{0891}' |
+			'\u{08E2}' |
+			'\u{180E}' |
+			'\u{200B}'..='\u{200F}' |
+			'\u{202A}'..='\u{202E}' |
+			'\u{2060}'..='\u{2064}' |
+			'\u{2066}'..='\u{206F}' |
+			'\u{FEFF}' |
+			'\u{FFF9}'..='\u{FFFB}' |
+			'\u{110BD}' |
+			'\u{110CD}' |
+			'\u{13430}'..='\u{1343F}' |
+			'\u{1BCA0}'..='\u{1BCA3}' |
+			'\u{1D173}'..='\u{1D17A}' |
+			'\u{E0001}' |
+			'\u{E0020}'..='\u{E007F}'
+	)
+}
+
+/// Validates a list request's search struct with [`ValidateSearch`].
+fn validate_search_struct<S: ValidateSearch>(search: S) -> Result<S, preprocess::Error> {
+	search.validate_search()?;
+	Ok(search)
+}
+
+/// Treats a search that is empty after trimming as no search at all.
+fn none_if_empty<T: AsRef<str>>(value: Option<T>) -> Result<Option<T>, preprocess::Error> {
+	Ok(value.filter(|value| !value.as_ref().is_empty()))
 }
 
 /// This struct represents a paginated query parameter for the API.
@@ -54,8 +148,17 @@ pub struct ListResourceQuery<
 	/// Search query that can be used to filter items in the list based on the
 	/// fields that are available in the resource.
 	#[serde(default, skip_serializing_if = "IsEmpty::is_empty")]
-	#[preprocess(none)]
+	#[preprocess(custom = "validate_search_struct")]
 	pub search: R::SearchStruct,
+	/// Free-text search, sent as a top-level `?q=`. Each list endpoint matches
+	/// it, literally and case-insensitively, against its own text fields. An
+	/// empty value (after trimming) is no search at all.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[preprocess(
+		optional(trim, custom = "validate_search_text"),
+		custom = "none_if_empty"
+	)]
+	pub q: Option<String>,
 	/// The number of items that should be returned per page. Validated at
 	/// the preprocess pass against [1, MAX_PAGE_SIZE] so callers can't
 	/// request 0 (empty page with no signal) or absurd sizes (DoS-lite,
@@ -114,6 +217,7 @@ where
 	fn default() -> Self {
 		Self {
 			search: T::SearchStruct::default(),
+			q: None,
 			sort: None,
 			additional_query: Q::default(),
 			count: ListResourceQuery::DEFAULT_PAGE_SIZE,
@@ -271,5 +375,29 @@ mod tests {
 		let qs = "other=value";
 		let params: TestParams = serde_qs::from_str(qs).expect("should parse");
 		assert!(params.runner.is_none());
+	}
+
+	/// Search text with a control or invisible format character is rejected;
+	/// ordinary text, accents and emoji are not.
+	#[test]
+	fn validate_search_text_rejects_control_and_format_characters() {
+		for bad in [
+			"a\0b",
+			"tab\there",
+			"rtl\u{202E}override",
+			"zero\u{200B}width",
+			"\u{FEFF}bom",
+		] {
+			assert!(
+				super::validate_search_text(bad).is_err(),
+				"{bad:?} should be rejected"
+			);
+		}
+		for good in ["payments-api", "my_app 50%", "Müller", "李", "🚀"] {
+			assert!(
+				super::validate_search_text(good).is_ok(),
+				"{good:?} should be accepted"
+			);
+		}
 	}
 }

@@ -22,6 +22,7 @@ pub async fn list_managed_url(
 								url_type: url_type_filter,
 								is_active: is_active_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -73,24 +74,31 @@ pub async fn list_managed_url(
 		WHERE
 			managed_url.workspace_id = $1 AND
 			managed_url.deleted IS NULL AND
-			($4::TEXT IS NULL OR managed_url.sub_domain ILIKE '%' || $4 || '%') AND
+			($4::TEXT IS NULL OR managed_url.sub_domain ILIKE $4) AND
 			($5::UUID IS NULL OR managed_url.domain_id = $5) AND
-			($6::TEXT IS NULL OR managed_url.path ILIKE '%' || $6 || '%') AND
+			($6::TEXT IS NULL OR managed_url.path ILIKE $6) AND
 			($7::MANAGED_URL_TYPE IS NULL OR managed_url.url_type = $7) AND
-			($8::BOOLEAN IS NULL OR managed_url_custom_hostname.is_active = $8)
+			($8::BOOLEAN IS NULL OR managed_url_custom_hostname.is_active = $8) AND
+			(
+				$9::TEXT IS NULL OR
+				managed_url.sub_domain ILIKE $9 OR
+				managed_url.path ILIKE $9 OR
+				managed_url.url ILIKE $9
+			)
 		ORDER BY
 			resource.created DESC
-		LIMIT $9
-		OFFSET $10;
+		LIMIT $10
+		OFFSET $11;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::ManagedURL(ManagedURLPermission::View) as _,
-		sub_domain_filter,
+		sub_domain_filter.as_deref().map(utils::contains_pattern),
 		domain_id_filter as _,
-		path_filter,
+		path_filter.as_deref().map(utils::contains_pattern),
 		url_type_filter as _,
 		is_active_filter,
+		q.as_deref().map(utils::contains_pattern),
 		count as i64,
 		(count * page) as i64,
 	)

@@ -505,6 +505,7 @@ async fn service_account_default_roles_are_seeded() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 100,
 					page: 0,
 					additional_query: (),

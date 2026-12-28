@@ -16,6 +16,7 @@ pub async fn list_service_accounts(
 								name: name_filter,
 								description: description_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -53,18 +54,24 @@ pub async fn list_service_accounts(
 		WHERE
 			service_account.workspace_id = $1 AND
 			service_account.deleted IS NULL AND
-			($4::TEXT IS NULL OR service_account.name ILIKE '%' || $4 || '%') AND
-			($5::TEXT IS NULL OR service_account.description ILIKE '%' || $5 || '%')
+			($4::TEXT IS NULL OR service_account.name ILIKE $4) AND
+			($5::TEXT IS NULL OR service_account.description ILIKE $5) AND
+			(
+				$6::TEXT IS NULL OR
+				service_account.name ILIKE $6 OR
+				service_account.description ILIKE $6
+			)
 		ORDER BY
 			resource.created DESC
-		LIMIT $6
-		OFFSET $7;
+		LIMIT $7
+		OFFSET $8;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::ServiceAccount(ServiceAccountPermission::View) as _,
-		name_filter,
-		description_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
+		description_filter.as_deref().map(utils::contains_pattern),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(count * page) as i32,
 	)

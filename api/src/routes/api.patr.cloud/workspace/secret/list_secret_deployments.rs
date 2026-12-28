@@ -22,6 +22,7 @@ pub async fn list_secret_deployments(
 								name: name_filter,
 								status: status_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -91,7 +92,7 @@ pub async fn list_secret_deployments(
 		WHERE
 			deployment_environment_variable.secret_id = $1 AND
 			deployment_environment_variable.workspace_id = $2 AND
-			($5::TEXT IS NULL OR deployment.name ILIKE '%' || $5 || '%') AND
+			($5::TEXT IS NULL OR deployment.name ILIKE $5) AND
 			(
 				$6::DEPLOYMENT_STATUS[] IS NULL OR
 				RESOLVE_DEPLOYMENT_STATUS(
@@ -100,21 +101,23 @@ pub async fn list_secret_deployments(
 					runner.is_connected,
 					runner.last_seen
 				) = ANY($6)
-			)
+			) AND
+			($7::TEXT IS NULL OR deployment.name ILIKE $7)
 		GROUP BY
 			deployment.id,
 			runner.id
 		ORDER BY
 			deployment.name
-		LIMIT $7
-		OFFSET $8;
+		LIMIT $8
+		OFFSET $9;
 		"#,
 		secret_id,
 		workspace_id,
 		actor_data.login_id,
 		Permission::Deployment(DeploymentPermission::View) as _,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		status_filter as _,
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32,
 	)

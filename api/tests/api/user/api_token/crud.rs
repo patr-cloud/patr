@@ -489,6 +489,7 @@ async fn list_api_tokens_pagination() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 2,
 					page: 0,
 					additional_query: (),
@@ -514,6 +515,7 @@ async fn list_api_tokens_pagination() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 2,
 					page: 1,
 					additional_query: (),
@@ -561,6 +563,7 @@ async fn list_api_tokens_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -577,4 +580,44 @@ async fn list_api_tokens_page_out_of_bounds() {
 		response.status_code().as_u16(),
 		"a page past the end should be PageOutOfBounds (400)"
 	);
+}
+
+/// `q` matches an API token by name, and the total count only covers the
+/// matches.
+#[tokio::test]
+async fn list_api_tokens_q_counts_only_matches() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let super_admins = BTreeMap::from([(workspace.id, WorkspacePermission::SuperAdmin)]);
+	let wanted = setup
+		.create_test_api_token(&user.access_token, super_admins.clone())
+		.await;
+	setup
+		.create_test_api_token(&user.access_token, super_admins)
+		.await;
+
+	let response = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListApiTokensRequest>::builder()
+				.query(ListResourceQuery {
+					sort: None,
+					search: Default::default(),
+					q: Some(wanted.name.to_uppercase()),
+					count: 10,
+					page: 0,
+					additional_query: (),
+				})
+				.headers(ListApiTokensRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await;
+
+	assert_eq!("1", response.header("x-total-count"));
+	let body = response.json::<ApiSuccessResponseBody<ListApiTokensResponse>>();
+	assert_eq!(1, body.response.tokens.len());
+	assert_eq!(wanted.id, body.response.tokens[0].id);
 }

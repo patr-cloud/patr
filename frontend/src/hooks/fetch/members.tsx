@@ -5,6 +5,7 @@ import { ListUsersInWorkspaceResponse } from "~/bindings/ListUsersInWorkspaceRes
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { memberKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 export type WorkspaceMember = {
@@ -22,7 +23,16 @@ export type WorkspaceMember = {
 	isOwner: boolean;
 };
 
-export const useMembersQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's members a page at a time. An optional search [q]
+ * narrows them on the server to names or emails containing it,
+ * case-insensitively.
+ */
+export const useMembersQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	q?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -31,15 +41,14 @@ export const useMembersQuery = (page: Accessor<string | undefined>, count: Acces
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const s = q?.();
 		return {
-			queryKey: memberKeys.list(wsId ?? "", p, c),
+			queryKey: memberKeys.list(wsId ?? "", p, c, s),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch members" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
+				const qs = listQueryString(p, c, s);
 
 				const response = await httpRequest<ListUsersInWorkspaceResponse>(
 					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user${qs}`,

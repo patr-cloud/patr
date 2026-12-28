@@ -11,6 +11,7 @@ import {
 
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { keepPreviousPagesWithin, runnerKeys } from "~/hooks/query-keys";
+import { keepPreviousRowsIn, listQueryString } from "~/hooks/pagination";
 import { httpRequest } from "~/utils/http-request";
 
 export const useRunnersQuery = () => {
@@ -52,8 +53,8 @@ type RunnerPage = {
 
 /**
  * Loads a workspace's runners a page at a time, for pickers that load the
- * next page as they're scrolled. An optional [search] narrows them by name on
- * the server. List pages use [useRunnersListQuery].
+ * next page as they're scrolled. An optional [search] is sent as `q`, which
+ * narrows them by name on the server. List pages use [useRunnersListQuery].
  */
 export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 	const [authState] = useAuthState();
@@ -63,7 +64,7 @@ export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const s = search?.() ?? "";
-		const searchParam = s ? `&search[name]=${encodeURIComponent(s)}` : "";
+		const searchParam = s ? `&q=${encodeURIComponent(s)}` : "";
 		return {
 			queryKey: runnerKeys.infiniteList(wsId ?? "", s),
 			// A new search re-keys this. Keep the previous results up until the
@@ -124,7 +125,15 @@ export const useRunnerInfoQuery = (id: Accessor<string>) => {
 	});
 };
 
-export const useRunnersListQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
+/**
+ * Lists the workspace's runners a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
+ */
+export const useRunnersListQuery = (
+	page: Accessor<string | undefined>,
+	count: Accessor<string | undefined>,
+	q?: Accessor<string | undefined>
+) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
 
@@ -133,18 +142,15 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const s = q?.();
 		return {
-			queryKey: runnerKeys.pagedList(wsId ?? "", p, c),
+			queryKey: runnerKeys.pagedList(wsId ?? "", p, c, s),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
-				const params = new URLSearchParams();
-				if (p) params.set("page", p);
-				if (c) params.set("count", c);
-				const qs = params.size > 0 ? `?${params.toString()}` : "";
-
 				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${qs}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${listQueryString(p, c, s)}`,
 					{ method: "GET" }
 				);
 
@@ -161,10 +167,15 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 	});
 };
 
+/**
+ * Lists a runner's deployments a page at a time. An optional search [q]
+ * narrows them on the server to names containing it, case-insensitively.
+ */
 export const useRunnerDeploymentsQuery = (
 	runnerId: Accessor<string>,
 	page: Accessor<number>,
-	count: Accessor<number>
+	count: Accessor<number>,
+	q?: Accessor<string | undefined>
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
@@ -175,13 +186,16 @@ export const useRunnerDeploymentsQuery = (
 		const rid = runnerId();
 		const p = page();
 		const c = count();
+		const s = q?.();
 		return {
-			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c),
+			queryKey: runnerKeys.deployments(wsId ?? "", rid, p, c, s),
+			placeholderData: keepPreviousRowsIn(wsId),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!rid,
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {
+				const qs = listQueryString(String(p), String(c), s, { runner: rid });
 				const response = await httpRequest<ListDeploymentResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment?search[runner]=${rid}&page=${p}&count=${c}`,
+					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${qs}`,
 					{ method: "GET" }
 				);
 

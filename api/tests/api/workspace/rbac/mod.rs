@@ -159,6 +159,7 @@ async fn list_roles_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -209,6 +210,7 @@ async fn list_roles_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -225,6 +227,76 @@ async fn list_roles_page_out_of_bounds() {
 		response.status_code().as_u16(),
 		"a page past the end should be PageOutOfBounds (400)"
 	);
+}
+
+/// `q` matches a role by its name or by its description, and the total count
+/// only covers the matches.
+#[tokio::test]
+async fn list_roles_q_matches_name_or_description() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let by_name = setup
+		.create_test_role(&user.access_token, workspace.id)
+		.await;
+	let description = random_name(12);
+	let by_description = setup
+		.make_web_dashboard_call(
+			ApiRequest::<CreateNewRoleRequest>::builder()
+				.path(CreateNewRolePath {
+					workspace_id: workspace.id,
+				})
+				.headers(CreateNewRoleRequestHeaders {
+					authorization: user.access_token.clone(),
+					user_agent: TEST_USER_AGENT,
+				})
+				.body(CreateNewRoleRequest {
+					role: Role {
+						name: random_name(8),
+						description: format!("reviews {description} weekly"),
+						is_immutable: false,
+					},
+					permissions: BTreeSet::from([setup.get_permission_id(Permission::ViewRoles)]),
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<CreateNewRoleResponse>>()
+		.response
+		.id
+		.id;
+
+	for (q, expected_id) in [
+		(by_name.name.to_uppercase(), by_name.id),
+		(description.clone(), by_description),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListAllRolesRequest>::builder()
+					.path(ListAllRolesPath {
+						workspace_id: workspace.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(q),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListAllRolesRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!("1", response.header("x-total-count"));
+		let body = response.json::<ApiSuccessResponseBody<ListAllRolesResponse>>();
+		assert_eq!(1, body.response.roles.len());
+		assert_eq!(expected_id, body.response.roles[0].id);
+	}
 }
 
 #[tokio::test]
@@ -553,6 +625,7 @@ async fn list_users_in_workspace_pagination() {
 					.query(ListResourceQuery {
 						sort: None,
 						search: Default::default(),
+						q: None,
 						count: 2,
 						page,
 						additional_query: (),
@@ -598,6 +671,7 @@ async fn list_users_in_workspace_page_out_of_bounds() {
 				.query(ListResourceQuery {
 					sort: None,
 					search: Default::default(),
+					q: None,
 					count: 10,
 					page: 50,
 					additional_query: (),
@@ -614,6 +688,67 @@ async fn list_users_in_workspace_page_out_of_bounds() {
 		response.status_code().as_u16(),
 		"a page past the end should be PageOutOfBounds (400)"
 	);
+}
+
+/// `q` matches a member by email, first name, last name or full name, and the
+/// total count only covers the matches.
+#[tokio::test]
+async fn list_users_in_workspace_q_matches_email_or_name() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let role = setup
+		.create_test_role(&user.access_token, workspace.id)
+		.await;
+	let named = setup
+		.add_user_to_workspace_with_role(&user.access_token, workspace.id, role.id)
+		.await;
+	let by_email = setup
+		.add_user_to_workspace_with_role(&user.access_token, workspace.id, role.id)
+		.await;
+	let first_name = random_name(8);
+	let last_name = random_name(8);
+	setup
+		.execute_sql(&format!(
+			"UPDATE \"user\" SET first_name = '{first_name}', last_name = '{last_name}' WHERE id \
+			 = '{}';",
+			named.user_id
+		))
+		.await;
+
+	for (q, expected_id) in [
+		(by_email.email.to_uppercase(), by_email.user_id),
+		(first_name.clone(), named.user_id),
+		(last_name.clone(), named.user_id),
+		(format!("{first_name} {last_name}"), named.user_id),
+	] {
+		let response = setup
+			.make_web_dashboard_call(
+				ApiRequest::<ListUsersInWorkspaceRequest>::builder()
+					.path(ListUsersInWorkspacePath {
+						workspace_id: workspace.id,
+					})
+					.query(ListResourceQuery {
+						sort: None,
+						search: Default::default(),
+						q: Some(q.clone()),
+						count: 10,
+						page: 0,
+						additional_query: (),
+					})
+					.headers(ListUsersInWorkspaceRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+
+		assert_eq!("1", response.header("x-total-count"), "q = {q}");
+		let body = response.json::<ApiSuccessResponseBody<ListUsersInWorkspaceResponse>>();
+		assert_eq!(1, body.response.users.len(), "q = {q}");
+		assert_eq!(expected_id, body.response.users[0].user.id, "q = {q}");
+	}
 }
 
 #[tokio::test]

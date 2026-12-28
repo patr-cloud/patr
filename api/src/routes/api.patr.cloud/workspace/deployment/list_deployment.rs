@@ -23,6 +23,7 @@ pub async fn list_deployment(
 								runner: runner_filter,
 								current_live_digest: current_live_digest_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -77,7 +78,7 @@ pub async fn list_deployment(
 		WHERE
 			deployment.workspace_id = $1 AND
 			deployment.deleted IS NULL AND
-			($4::TEXT IS NULL OR deployment.name ILIKE '%' || $4 || '%') AND
+			($4::TEXT IS NULL OR deployment.name ILIKE $4) AND
 			($5::TEXT IS NULL OR deployment.image_tag = $5) AND
 			(
 				$6::DEPLOYMENT_STATUS[] IS NULL OR
@@ -89,16 +90,17 @@ pub async fn list_deployment(
 				) = ANY($6)
 			) AND
 			($7::UUID IS NULL OR deployment.runner = $7) AND
-			($8::TEXT IS NULL OR deployment.current_live_digest = $8)
+			($8::TEXT IS NULL OR deployment.current_live_digest = $8) AND
+			($9::TEXT IS NULL OR deployment.name ILIKE $9)
 		ORDER BY
 			resource.created DESC
-		LIMIT $9
-		OFFSET $10;
+		LIMIT $10
+		OFFSET $11;
 		"#,
 		workspace_id,
 		actor_data.login_id,
 		Permission::Deployment(DeploymentPermission::View) as _,
-		name_filter,
+		name_filter.as_deref().map(utils::contains_pattern),
 		image_tag_filter,
 		status_filter.map(|statuses| {
 			statuses
@@ -110,6 +112,7 @@ pub async fn list_deployment(
 		}) as _,
 		runner_filter as _,
 		current_live_digest_filter,
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(count * page) as i32,
 	)

@@ -390,6 +390,28 @@ pub fn parse(input: TokenStream) -> TokenStream {
 
 			let search_ty = search_type.get_ty();
 
+			// Text filters get the same limits as the free-text `q`, including
+			// each value of a list of strings (e.g. manifests' `tags`).
+			let validation = match &search_type {
+				SearchType::String => quote::quote! {
+					if let Some(value) = &self.#name {
+						models::utils::validate_search_text(value)?;
+					}
+				},
+				SearchType::Custom(path)
+					if path.to_token_stream().to_string().replace(' ', "") == "Vec<String>" =>
+				{
+					quote::quote! {
+						if let Some(values) = &self.#name {
+							for value in values {
+								models::utils::validate_search_text(value)?;
+							}
+						}
+					}
+				}
+				_ => quote::quote! {},
+			};
+
 			Ok((
 				quote::quote! {
 					#[doc = "This field represents the [`"]
@@ -400,15 +422,21 @@ pub fn parse(input: TokenStream) -> TokenStream {
 					#[serde(default, skip_serializing_if = "Option::is_none")]
 					pub #name: Option<#search_ty>,
 				},
-				quote::quote! { #name },
+				(quote::quote! { #name }, validation),
 			))
 		})
 		.collect::<Result<(Vec<_>, Vec<_>), _>>();
 
-	let (search_struct_fields, search_struct_field_names) = match search_struct_fields {
-		Ok(fields) => fields,
-		Err(err) => return err.into(),
-	};
+	let (search_struct_fields, (search_struct_field_names, search_struct_validations)) =
+		match search_struct_fields {
+			Ok((fields, names_and_validations)) => (
+				fields,
+				names_and_validations
+					.into_iter()
+					.unzip::<_, _, Vec<_>, Vec<_>>(),
+			),
+			Err(err) => return err.into(),
+		};
 
 	quote::quote! {
 		#[doc = "This enum represents the fields of the [`"]
@@ -440,6 +468,13 @@ pub fn parse(input: TokenStream) -> TokenStream {
 		impl models::utils::IsEmpty for #search_struct_name {
 			fn is_empty(&self) -> bool {
 				#(self. #search_struct_field_names .is_none()) && *
+			}
+		}
+
+		impl models::utils::ValidateSearch for #search_struct_name {
+			fn validate_search(&self) -> ::core::result::Result<(), ::preprocess::Error> {
+				#(#search_struct_validations)*
+				Ok(())
 			}
 		}
 	}

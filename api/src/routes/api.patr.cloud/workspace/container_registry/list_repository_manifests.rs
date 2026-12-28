@@ -22,6 +22,7 @@ pub async fn list_repository_manifests(
 								created: created_filter,
 								tags: tags_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -165,7 +166,7 @@ pub async fn list_repository_manifests(
 		FROM
 			manifests
 		WHERE
-			($3::TEXT IS NULL OR manifests.digest ILIKE '%' || $3 || '%') AND
+			($3::TEXT IS NULL OR manifests.digest ILIKE $3) AND
 			($4::BIGINT IS NULL OR manifests.size >= $4) AND
 			($5::BIGINT IS NULL OR manifests.size <= $5) AND
 			($6::TIMESTAMPTZ IS NULL OR manifests.created >= $6) AND
@@ -179,20 +180,33 @@ pub async fn list_repository_manifests(
 					WHERE
 						tag_name = ANY($8::TEXT[])
 				)
+			) AND
+			(
+				$9::TEXT IS NULL OR
+				manifests.digest ILIKE $9 OR
+				EXISTS (
+					SELECT
+						1
+					FROM
+						UNNEST(manifests.tags) AS tag_name
+					WHERE
+						tag_name ILIKE $9
+				)
 			)
 		ORDER BY
 			manifests.created DESC
-		LIMIT $9
-		OFFSET $10;
+		LIMIT $10
+		OFFSET $11;
 		"#,
 		repository_id,
 		workspace_id,
-		digest_filter,
+		digest_filter.as_deref().map(utils::contains_pattern),
 		size_filter.as_ref().map(|size| *size.start() as i64),
 		size_filter.as_ref().map(|size| *size.end() as i64),
 		created_filter.as_ref().map(|range| range.start()),
 		created_filter.as_ref().map(|range| range.end()),
 		tags_filter.as_deref(),
+		q.as_deref().map(utils::contains_pattern),
 		count as i32,
 		(page * count) as i32
 	)

@@ -27,6 +27,7 @@ pub async fn list_users_in_workspace(
 								first_name: first_name_filter,
 								last_name: last_name_filter,
 							},
+						q,
 						count,
 						page,
 						additional_query: (),
@@ -88,18 +89,26 @@ pub async fn list_users_in_workspace(
 			workspace.id = $1 AND
 			workspace.super_admin_id = members.user_id
 		WHERE
-			($2::TEXT IS NULL OR "user".email ILIKE '%' || $2::TEXT || '%') AND
-			($3::TEXT IS NULL OR "user".first_name ILIKE '%' || $3::TEXT || '%') AND
-			($4::TEXT IS NULL OR "user".last_name ILIKE '%' || $4::TEXT || '%')
+			($2::TEXT IS NULL OR "user".email ILIKE $2) AND
+			($3::TEXT IS NULL OR "user".first_name ILIKE $3) AND
+			($4::TEXT IS NULL OR "user".last_name ILIKE $4) AND
+			(
+				$5::TEXT IS NULL OR
+				"user".email ILIKE $5 OR
+				"user".first_name ILIKE $5 OR
+				"user".last_name ILIKE $5 OR
+				("user".first_name || ' ' || "user".last_name) ILIKE $5
+			)
 		ORDER BY
 			members.user_id
-		LIMIT $5
-		OFFSET $6;
+		LIMIT $6
+		OFFSET $7;
 		"#,
 		workspace_id,
-		email_filter,
-		first_name_filter,
-		last_name_filter,
+		email_filter.as_deref().map(utils::contains_pattern),
+		first_name_filter.as_deref().map(utils::contains_pattern),
+		last_name_filter.as_deref().map(utils::contains_pattern),
+		q.as_deref().map(utils::contains_pattern),
 		count as i64,
 		(count * page) as i64,
 	)

@@ -478,7 +478,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --no-default-features --features postgres,sqlite
+        run: cargo install sqlx-cli --no-default-features --features postgres,sqlite,sqlx-toml
 
       - name: Install just
         uses: taiki-e/install-action@v2
