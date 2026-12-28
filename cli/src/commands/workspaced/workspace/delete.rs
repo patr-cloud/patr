@@ -24,6 +24,7 @@ impl Command for DeleteWorkspace {
 		} = self;
 
 		let workspace = make_request(
+			&ctx.instance,
 			ApiRequest::<GetWorkspaceInfoRequest>::builder()
 				.path(GetWorkspaceInfoPath { workspace_id })
 				.headers(GetWorkspaceInfoRequestHeaders {
@@ -46,6 +47,7 @@ impl Command for DeleteWorkspace {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteWorkspaceRequest>::builder()
 				.path(DeleteWorkspacePath { workspace_id })
 				.headers(DeleteWorkspaceRequestHeaders {
@@ -57,9 +59,10 @@ impl Command for DeleteWorkspace {
 		.await?;
 
 		let mut state = ctx.state.clone();
-		if let AuthState::LoggedIn {
-			current_workspace, ..
-		} = &mut state.auth &&
+		if ctx.is_logged_in() &&
+			let AuthState::LoggedIn {
+				current_workspace, ..
+			} = &mut state.auth &&
 			*current_workspace == Some(workspace_id)
 		{
 			*current_workspace = None;

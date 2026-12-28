@@ -18,9 +18,9 @@ import {
 	UnsavedChangesGuard,
 } from "~/components";
 import { createFormAction } from "~/hooks";
+import { useServerUrl } from "~/hooks/fetch";
 import { runnerKeys } from "~/hooks/query-keys";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { RESOURCE_NAME_REGEX } from "~/utils/validation";
 
@@ -31,6 +31,8 @@ const CreateRunnerPage = () => {
 	const [workspaceId] = useLastWorkspaceId();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const serverUrl = useServerUrl();
+	const serverFlag = () => (serverUrl() ? ` --server ${serverUrl()}` : "");
 
 	const [name, setName] = createSignal("");
 	const [nameError, setNameError] = createSignal("");
@@ -86,144 +88,133 @@ const CreateRunnerPage = () => {
 					breadcrumbs={[{ label: "Runners", url: "/runners" }, { label: "Add" }]}
 				/>
 				<PageContainerBody class="w-full">
-					{IS_CLOUD && (
-						<Show
-							when={created()}
-							fallback={
-								<div class="flex flex-col gap-8 w-full">
-									<p class="text-grey text-sm">
-										Name the runner, then set it up on the machine that will run your deployments.
-										The machine needs Linux with systemd, and Docker.
-									</p>
-									<form noValidate onSubmit={onSubmit} class="flex flex-col gap-8 w-full">
-										<div class="flex gap-8 items-start w-full">
-											<Label parentClass="flex-2 pt-2.5" for="runner-name" label="Runner Name" />
-											<div class="flex-10 flex flex-col">
-												<Input
-													id="runner-name"
-													name="runner-name"
-													placeholder="Enter Runner Name"
-													type={InputType.Text}
-													value={name()}
-													onInput={(e) => {
-														setName(e.currentTarget.value);
-														setNameError("");
-													}}
-												/>
-												<Show when={nameError()}>
-													<div class="mt-1">
-														<Alert message={nameError()} type="error" />
-													</div>
-												</Show>
-											</div>
+					<Show
+						when={created()}
+						fallback={
+							<div class="flex flex-col gap-8 w-full">
+								<p class="text-grey text-sm">
+									Name the runner, then set it up on the machine that will run your deployments. The
+									machine needs Linux with systemd, and Docker.
+								</p>
+								<form noValidate onSubmit={onSubmit} class="flex flex-col gap-8 w-full">
+									<div class="flex gap-8 items-start w-full">
+										<Label parentClass="flex-2 pt-2.5" for="runner-name" label="Runner Name" />
+										<div class="flex-10 flex flex-col">
+											<Input
+												id="runner-name"
+												name="runner-name"
+												placeholder="Enter Runner Name"
+												type={InputType.Text}
+												value={name()}
+												onInput={(e) => {
+													setName(e.currentTarget.value);
+													setNameError("");
+												}}
+											/>
+											<Show when={nameError()}>
+												<div class="mt-1">
+													<Alert message={nameError()} type="error" />
+												</div>
+											</Show>
 										</div>
-
-										<div class="w-full flex justify-end">
-											<Button
-												loading={isLoading}
-												loadingContent={() => <span>Creating Runner...</span>}
-												variant={ButtonVariant.Contained}
-												type="submit"
-											>
-												Create Runner
-											</Button>
-										</div>
-									</form>
-									<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-grey text-xs">
-										<span>Or from a logged-in Patr CLI on the machine:</span>
-										<CopyableField
-											variant={CopyableFieldVariant.Text}
-											value="patr login"
-											innerClass="text-white"
-										/>
-										<span>then</span>
-										<CopyableField
-											variant={CopyableFieldVariant.Text}
-											value={`patr runner setup new -w ${workspaceId() ?? "<workspace-id>"}`}
-											innerClass="text-white"
-										/>
-									</div>
-								</div>
-							}
-						>
-							{(runner) => (
-								<div class="flex flex-col gap-6 w-full">
-									<Alert
-										type="warning"
-										message="Copy the runner's token now. It won't be shown again."
-									/>
-									<p class="text-grey text-sm">
-										<span class="text-white">{runner().name}</span>&nbsp;is added. To connect it,
-										run these on the machine that will run your deployments. The machine needs Linux
-										with systemd, and Docker. It doesn't need to be logged in to Patr.
-									</p>
-
-									<div>
-										<p class="text-gray-300 text-sm mb-2">Runner token</p>
-										<CopyableField
-											value={runner().token}
-											innerClass="font-mono"
-											onCopy={() => setTokenCopied(true)}
-										/>
-									</div>
-
-									<div>
-										<p class="text-gray-300 text-sm mb-2">1. Install the Patr CLI</p>
-										<CopyableField value={INSTALL_COMMAND} innerClass="font-mono" />
-										<p class="text-grey text-xs mt-2">
-											Already installed? Run&nbsp;
-											<code class="text-white font-log">patr upgrade</code>
-											&nbsp;instead.
-										</p>
-									</div>
-
-									<div>
-										<p class="text-gray-300 text-sm mb-2">2. Connect the runner</p>
-										<CopyableField
-											value={`patr runner setup reconnect ${runner().id} -w ${runner().workspaceId} --runner-token ${runner().token}`}
-											innerClass="font-mono"
-											onCopy={() => setTokenCopied(true)}
-										/>
-										<p class="text-grey text-xs mt-2">
-											It asks for a few Docker settings, then saves the runner's config on the
-											machine.
-										</p>
-									</div>
-
-									<div>
-										<p class="text-gray-300 text-sm mb-2">3. Start the runner as a service</p>
-										<CopyableField value="patr runner service install" innerClass="font-mono" />
-										<p class="text-grey text-xs mt-2">
-											Run it as your normal user, not with sudo. It asks for your password when it
-											needs to. The runner shows as connected once the service starts.
-										</p>
 									</div>
 
 									<div class="w-full flex justify-end">
 										<Button
+											loading={isLoading}
+											loadingContent={() => <span>Creating Runner...</span>}
 											variant={ButtonVariant.Contained}
-											onClick={() => {
-												setIsLeaving(true);
-												navigate({
-													to: "/runners/$id",
-													params: { id: runner().id },
-													search: { tab: "info" },
-												});
-											}}
+											type="submit"
 										>
-											Go to Runner
+											Create Runner
 										</Button>
 									</div>
+								</form>
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-grey text-xs">
+									<span>Or from a logged-in Patr CLI on the machine:</span>
+									<CopyableField
+										variant={CopyableFieldVariant.Text}
+										value={`patr login${serverFlag()}`}
+										innerClass="text-white"
+									/>
+									<span>then</span>
+									<CopyableField
+										variant={CopyableFieldVariant.Text}
+										value={`patr runner setup new -w ${workspaceId() ?? "<workspace-id>"}`}
+										innerClass="text-white"
+									/>
 								</div>
-							)}
-						</Show>
-					)}
-					{!IS_CLOUD && (
-						<p class="text-grey text-sm">
-							Adding runners from the Patr CLI is only available on Patr Cloud for now. Ask your
-							administrator how to add a runner to this instance.
-						</p>
-					)}
+							</div>
+						}
+					>
+						{(runner) => (
+							<div class="flex flex-col gap-6 w-full">
+								<Alert type="warning" message="Copy the runner's token now. It won't be shown again." />
+								<p class="text-grey text-sm">
+									<span class="text-white">{runner().name}</span>&nbsp;is added. To connect it, run
+									these on the machine that will run your deployments. The machine needs Linux with
+									systemd, and Docker. It doesn't need to be logged in to Patr.
+								</p>
+
+								<div>
+									<p class="text-gray-300 text-sm mb-2">Runner token</p>
+									<CopyableField
+										value={runner().token}
+										innerClass="font-mono"
+										onCopy={() => setTokenCopied(true)}
+									/>
+								</div>
+
+								<div>
+									<p class="text-gray-300 text-sm mb-2">1. Install the Patr CLI</p>
+									<CopyableField value={INSTALL_COMMAND} innerClass="font-mono" />
+									<p class="text-grey text-xs mt-2">
+										Already installed? Run&nbsp;
+										<code class="text-white font-log">patr upgrade</code>
+										&nbsp;instead.
+									</p>
+								</div>
+
+								<div>
+									<p class="text-gray-300 text-sm mb-2">2. Connect the runner</p>
+									<CopyableField
+										value={`patr runner setup reconnect ${runner().id} -w ${runner().workspaceId} --runner-token ${runner().token}${serverFlag()}`}
+										innerClass="font-mono"
+										onCopy={() => setTokenCopied(true)}
+									/>
+									<p class="text-grey text-xs mt-2">
+										It asks for a few Docker settings, then saves the runner's config on the
+										machine.
+									</p>
+								</div>
+
+								<div>
+									<p class="text-gray-300 text-sm mb-2">3. Start the runner as a service</p>
+									<CopyableField value="patr runner service install" innerClass="font-mono" />
+									<p class="text-grey text-xs mt-2">
+										Run it as your normal user, not with sudo. It asks for your password when it
+										needs to. The runner shows as connected once the service starts.
+									</p>
+								</div>
+
+								<div class="w-full flex justify-end">
+									<Button
+										variant={ButtonVariant.Contained}
+										onClick={() => {
+											setIsLeaving(true);
+											navigate({
+												to: "/runners/$id",
+												params: { id: runner().id },
+												search: { tab: "info" },
+											});
+										}}
+									>
+										Go to Runner
+									</Button>
+								</div>
+							</div>
+						)}
+					</Show>
 					<UnsavedChangesGuard
 						when={() => !!created() && !isLeaving() && !tokenCopied()}
 						title="Leave without the runner's token?"

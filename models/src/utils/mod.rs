@@ -180,23 +180,6 @@ pub fn validate_password(value: Cow<'_, str>) -> Result<Cow<'_, str>, preprocess
 /// Constants are used to avoid hardcoding values, since that might introduce
 /// typos.
 pub mod constants {
-	/// Base URL for the API
-	pub const API_BASE_URL: &str = if cfg!(debug_assertions) {
-		"http://localhost:3000"
-	} else {
-		"https://api.patr.cloud"
-	};
-
-	/// Base URL for the secret store proxy, which speaks OpenBao's KV v2 API
-	pub const OPENBAO_BASE_URL: &str = if cfg!(debug_assertions) {
-		"http://localhost:3006"
-	} else {
-		"https://openbao.patr.cloud"
-	};
-
-	/// Patr's container registry URL
-	pub const CONTAINER_REGISTRY_URL: &str = "registry.patr.cloud";
-
 	/// A `NodeID` for Uuid v1.
 	/// Spells "*Patr*" in bytes
 	pub const UUID_NODE_ID: [u8; 6] = [42, 80, 97, 116, 114, 42];

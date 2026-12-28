@@ -103,22 +103,7 @@ pub(crate) async fn reconcile(
 			include_str!("../../../assets/error-pages/connection-error.html"),
 		),
 	] {
-		// The pages are shared with the Cloudflare worker and Cloudflare's own
-		// error pages. Cloudflare fills the `cloudflare` block, so the runner
-		// drops it, and marks the page as its own in the `origin` slot.
-		let mut page = String::from(page);
-		if let Some(start) = page.find("<!-- cloudflare -->") &&
-			let Some(end) = page.find("<!-- /cloudflare -->")
-		{
-			page.replace_range(start..end + "<!-- /cloudflare -->".len(), "");
-		}
-		let page = page.replace(
-			"<!-- origin -->",
-			&format!(
-				r#"<p style="margin: 14px 0 0; font-size: 9px; color: #4a4260;">via runner {}</p>"#,
-				settings.runner_id
-			),
-		);
+		let page = generate_error_page(page, &settings.instance, settings.runner_id);
 		let (config_id, config_name) =
 			crate::utils::ensure_config(docker, base_name, labels.clone(), page).await?;
 		ingress_configs.push((path, config_id, config_name));
@@ -207,6 +192,34 @@ pub fn generate_config_for_route(route: &Route, is_private: bool) -> Result<Stri
 			String::from("error 503")
 		},
 	))
+}
+
+/// Generate the page the ingress serves for one of its own errors from the
+/// one in the assets folder. The pages are shared with the Cloudflare worker
+/// and Cloudflare's own error pages. Cloudflare fills the `cloudflare` block,
+/// so the runner drops it, and marks the page as its own in the `origin`
+/// slot. They link to Patr Cloud's assets and dashboard, which a self-hosted
+/// instance's take the place of.
+pub fn generate_error_page(page: &str, instance: &Instance, runner_id: Uuid) -> String {
+	let mut page = String::from(page);
+	if let Some(start) = page.find("<!-- cloudflare -->") &&
+		let Some(end) = page.find("<!-- /cloudflare -->")
+	{
+		page.replace_range(start..end + "<!-- /cloudflare -->".len(), "");
+	}
+	let page = page.replace(
+		"<!-- origin -->",
+		&format!(
+			r#"<p style="margin: 14px 0 0; font-size: 9px; color: #4a4260;">via runner {}</p>"#,
+			runner_id
+		),
+	);
+	match instance {
+		Instance::Cloud => page,
+		Instance::SelfHosted(_) => page
+			.replace("https://assets.patr.cloud", &instance.assets())
+			.replace("https://app.patr.cloud", &instance.dashboard()),
+	}
 }
 
 /// Read the cloudflare tunnel token from its config, if it has one.
@@ -417,5 +430,79 @@ fn get_cloudflare_spec(tunnel_token: String) -> ServiceSpec {
 			..Default::default()
 		}),
 		..Default::default()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The page for a route to a deployment that shouldn't run.
+	const DEPLOYMENT_STOPPED: &str =
+		include_str!("../../../assets/error-pages/deployment-stopped.html");
+	/// The page for a deployment that can't be reached.
+	const CONNECTION_ERROR: &str =
+		include_str!("../../../assets/error-pages/connection-error.html");
+
+	/// On Patr Cloud the pages keep their links to its assets and dashboard.
+	#[test]
+	fn the_pages_of_a_cloud_runner_keep_their_links() {
+		for page in [DEPLOYMENT_STOPPED, CONNECTION_ERROR] {
+			let page = generate_error_page(page, &Instance::Cloud, Uuid::nil());
+			assert!(
+				page.contains("https://assets.patr.cloud/error-pages/index.css"),
+				"{page}"
+			);
+			assert!(page.contains(r#"href="https://app.patr.cloud""#), "{page}");
+		}
+	}
+
+	/// The pages of a self-hosted instance's runner load their assets from the
+	/// instance and link to its dashboard, and nothing in them names Patr
+	/// Cloud. Apart from those addresses they are the pages of a cloud runner.
+	#[test]
+	fn the_pages_of_a_self_hosted_runner_name_its_instance() {
+		for (address, assets, dashboard) in [
+			(
+				"https://patr.example.com",
+				"https://patr.example.com/assets",
+				"https://patr.example.com",
+			),
+			(
+				"http://localhost:4000",
+				"http://localhost:4000/assets",
+				"http://localhost:4000",
+			),
+		] {
+			let instance = address.parse::<Instance>().unwrap();
+			for page in [DEPLOYMENT_STOPPED, CONNECTION_ERROR] {
+				let cloud = generate_error_page(page, &Instance::Cloud, Uuid::nil());
+				let self_hosted = generate_error_page(page, &instance, Uuid::nil());
+
+				for link in [
+					format!(r#"<link rel="stylesheet" href="{assets}/error-pages/index.css">"#),
+					format!(
+						r#"<img src="{assets}/error-pages/patr-lowercase.png" alt="Patr" class="logo">"#
+					),
+					format!(r#"<script src="{assets}/error-pages/index.js"></script>"#),
+					format!(r#"<a href="{dashboard}">Go to Dashboard</a>"#),
+				] {
+					assert!(
+						self_hosted.contains(&link),
+						"{link} is not in {self_hosted}"
+					);
+				}
+				assert!(!self_hosted.contains("patr.cloud"), "{self_hosted}");
+				assert_eq!(
+					self_hosted
+						.replace(&format!("{assets}/"), "https://assets.patr.cloud/")
+						.replace(
+							&format!(r#"href="{dashboard}""#),
+							r#"href="https://app.patr.cloud""#
+						),
+					cloud
+				);
+			}
+		}
 	}
 }

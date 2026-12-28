@@ -38,7 +38,8 @@ patr runner wait builder --for connected --timeout 120
   a login. `--runner-exposure-type` is how the deployments are reached, and has no default, so
   ask the user:
   - `private`: through a tunnel that Patr runs. Nothing has to be opened on the machine, so this
-    is the one for a machine behind a home or office router.
+    is the one for a machine behind a home or office router. Only Patr's cloud has the tunnel: a
+    self-hosted Patr refuses `private`.
   - `public-ip`: at the machine's own public addresses, given with `--ip-address`.
   - `public-dns`: at a DNS name that points at the machine, given with `--dns-name`.
 - `service install` makes it a systemd service, so it survives a restart of the machine. It is
@@ -57,7 +58,10 @@ makes a new token for the runner, which cuts off the machine that was using the 
 asks for `-y`: say that to the user first.
 
 A machine that isn't logged in can do the same with the runner's own token, given as
-`--runner-token` or `PATR_RUNNER_TOKEN`, along with the runner's ID and `-w <workspace ID>`.
+`--runner-token` or `PATR_RUNNER_TOKEN`, along with the runner's ID and `-w <workspace ID>`. For
+a runner of a self-hosted Patr, add `--server` with its address, on this command and on
+`patr runner current` and `patr runner deployments` after it. The runner itself reads the
+address from its config.
 
 If the machine is already set up as a different runner, the command refuses without `--force`.
 Replacing it makes the new runner remove the old one's containers and volumes from the machine.

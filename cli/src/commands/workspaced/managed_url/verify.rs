@@ -25,6 +25,7 @@ impl Command for VerifyManagedUrl {
 		let NamedManagedUrl { url, .. } = get_managed_url(ctx, managed_url_id).await?;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<VerifyManagedURLConfigurationRequest>::builder()
 				.path(VerifyManagedURLConfigurationPath {
 					workspace_id: ctx.workspace_id,

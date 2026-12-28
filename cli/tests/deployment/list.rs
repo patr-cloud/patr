@@ -1,7 +1,7 @@
 //! `patr deployments`.
 
 use cli::prelude::*;
-use models::api::workspace::{deployment::*, runner::*};
+use models::api::workspace::{container_registry::*, deployment::*, runner::*};
 use wiremock::{
 	Mock,
 	MockServer,
@@ -9,7 +9,14 @@ use wiremock::{
 };
 
 use crate::{
-	apply::{RUNNER_NAME, external_deployment, mount_deployment_list, mount_repository_info},
+	apply::{
+		RUNNER_NAME,
+		external_deployment,
+		mount_deployment_list,
+		mount_repository_info,
+		repository,
+		running_details_with_volume,
+	},
 	setup,
 };
 
@@ -265,6 +272,74 @@ pub fn assert_images(output: &Output<serde_json::Value>, workspace_id: Uuid) {
 	}
 }
 
+/// Mount, on [`setup::self_hosted`], a deployment on `runner_id` that runs
+/// `backend:v2` from the Patr registry: the list it is alone in, the
+/// deployment itself, which is [`deployment_id`] `0`, its runner and its
+/// repository. It hands back the image as the commands show it, which is on
+/// the instance's own registry.
+pub async fn mount_self_hosted_deployment(
+	server: &MockServer,
+	workspace_id: Uuid,
+	runner_id: Uuid,
+	machine_type: Uuid,
+) -> String {
+	let repository_id = setup::uuid(0x200);
+	let route = format!("/workspace/{workspace_id}");
+	let deployment = WithId::new(
+		deployment_id(0),
+		Deployment {
+			registry: DeploymentRegistry::Internal { repository_id },
+			..external_deployment("backend", runner_id, machine_type, "v2")
+		},
+	);
+	let listed = deployment.clone();
+
+	setup::mount_pages(server, &format!("/api{route}/deployment"), 1, move |page| {
+		ListDeploymentResponse {
+			deployments: page.map(|_| listed.clone()).collect(),
+		}
+	})
+	.await;
+	setup::mount_self_hosted(
+		server,
+		&format!("{route}/deployment/{}", deployment.id),
+		GetDeploymentInfoResponse {
+			deployment,
+			running_details: running_details_with_volume(),
+		},
+	)
+	.await;
+	setup::mount_self_hosted(
+		server,
+		&format!("{route}/runner/{runner_id}"),
+		GetRunnerInfoResponse {
+			runner: WithId::new(
+				runner_id,
+				Runner {
+					name: RUNNER_NAME.to_string(),
+					connected: true,
+					last_seen: None,
+					version: "0.1.0".parse().expect("valid semver"),
+				},
+			),
+		},
+	)
+	.await;
+	setup::mount_self_hosted(
+		server,
+		&format!("{route}/container-registry/{repository_id}"),
+		GetContainerRepositoryInfoResponse {
+			repository: repository("backend"),
+		},
+	)
+	.await;
+
+	format!(
+		"{}/{workspace_id}/backend:v2",
+		setup::self_hosted().registry()
+	)
+}
+
 /// Assert every [`STATUS_LABELS`] deployment's row in `text` shows its label.
 pub fn assert_status_labels(text: &str) {
 	for (index, (status, label)) in STATUS_LABELS.iter().enumerate() {
@@ -384,5 +459,35 @@ async fn stops_at_an_empty_page() {
 	assert_eq!(
 		output.json["deployments"].as_array().map(Vec::len),
 		Some(20)
+	);
+}
+
+/// On a self-hosted server, an image in the Patr registry is on the server's
+/// own address.
+#[tokio::test]
+async fn shows_an_image_on_the_registry_of_a_self_hosted_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	let image =
+		mount_self_hosted_deployment(server, ids.workspace, ids.runner, ids.machine_type).await;
+
+	let output = setup::run(setup::self_hosted_state(ids.workspace), &["deployments"])
+		.await
+		.expect("listing deployments failed");
+
+	assert!(output.text.contains(&image), "{}", output.text);
+	assert!(
+		!output.text.contains("registry.patr.cloud"),
+		"{}",
+		output.text
+	);
+	assert!(
+		setup::routes(server)
+			.await
+			.iter()
+			.all(|route| route.starts_with("GET /api/")),
+		"{:?}",
+		setup::routes(server).await
 	);
 }

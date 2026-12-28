@@ -7,6 +7,7 @@ use models::api::workspace::deployment::DeploymentRegistry;
 /// take one.
 fn settings(file: String) -> RunnerSettings<()> {
 	RunnerSettings {
+		instance: Instance::Cloud,
 		workspace_id: Uuid::nil(),
 		runner_id: Uuid::nil(),
 		api_token: "test-token".parse().unwrap(),

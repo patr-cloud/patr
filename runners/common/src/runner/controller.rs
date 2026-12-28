@@ -349,6 +349,7 @@ where
 				// Deleting takes the volumes with it, so the API has to agree the
 				// deployment is gone from this runner.
 				match client::make_request(
+					&config.instance.api(),
 					ApiRequest::<GetDeploymentInfoRequest>::builder()
 						.path(GetDeploymentInfoPath {
 							workspace_id: config.workspace_id,

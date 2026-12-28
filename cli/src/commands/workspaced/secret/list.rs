@@ -16,6 +16,7 @@ impl Command for ListSecrets {
 
 		let secrets = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListSecretsForWorkspaceRequest>::builder()
 					.path(ListSecretsForWorkspacePath {
 						workspace_id: ctx.workspace_id,

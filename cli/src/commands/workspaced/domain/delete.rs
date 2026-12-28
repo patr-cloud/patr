@@ -24,6 +24,7 @@ impl Command for DeleteDomain {
 		} = self;
 
 		let domain = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 				.path(GetDomainInfoInWorkspacePath {
 					workspace_id: ctx.workspace_id,
@@ -49,6 +50,7 @@ impl Command for DeleteDomain {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteDomainInWorkspaceRequest>::builder()
 				.path(DeleteDomainInWorkspacePath {
 					workspace_id: ctx.workspace_id,

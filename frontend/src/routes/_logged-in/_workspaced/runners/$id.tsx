@@ -21,10 +21,11 @@ import {
 } from "~/components";
 import { createAuthenticatedAction, paginationSearch, type PaginationSearch } from "~/hooks";
 import useIsAllowed, { useGetPermissions } from "~/hooks/is-allowed";
-import { useRunnerInfoQuery } from "~/hooks/fetch";
+import { useRunnerInfoQuery, useServerUrl } from "~/hooks/fetch";
 import { runnerKeys } from "~/hooks/query-keys";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { Color } from "~/utils/color";
+import { IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import RegenerateModal from "~/routes/_logged-in/profile/api-tokens/-components/regenerate-modal";
 import RunnerDeployments from "./-components/deployments";
@@ -52,6 +53,8 @@ const RunnerDetail = () => {
 	const runnerQuery = useRunnerInfoQuery(() => params().id);
 
 	const runner = () => runnerQuery.data?.runner;
+	const serverUrl = useServerUrl();
+	const serverFlag = () => (serverUrl() ? ` --server ${serverUrl()}` : "");
 	const reconnectCommand = () => `patr runner setup reconnect ${params().id} -w ${workspaceId()}`;
 
 	const { execute: deleteRunner, isLoading: isDeletingRunner } = createAuthenticatedAction(
@@ -157,7 +160,7 @@ const RunnerDetail = () => {
 										<Show when={runner() && runnerPermissions().regenerateToken}>
 											<RegenerateModal
 												title="Regenerate Runner Token"
-												message="The machine this runner is on disconnects within 30 seconds and stays offline until it's given the new token. Running deployments keep running and nothing redeploys, but if it uses a private tunnel, their URLs are down until it reconnects."
+												message={`The machine this runner is on disconnects within 30 seconds and stays offline until it's given the new token. Running deployments keep running and nothing redeploys${IS_CLOUD ? ", but if it uses a private tunnel, their URLs are down until it reconnects" : ""}.`}
 												resourceName={runner()?.name || ""}
 												isOpen={isRegenerateModalOpen}
 												setIsOpen={setIsRegenerateModalOpen}
@@ -257,7 +260,10 @@ const RunnerDetail = () => {
 										<RunnerDeployments runnerId={params().id} />
 									</Match>
 									<Match when={tab() === "info"}>
-										<RunnerInfo runnerId={params().id} reconnectCommand={reconnectCommand()} />
+										<RunnerInfo
+											runnerId={params().id}
+											reconnectCommand={`${reconnectCommand()}${serverFlag()}`}
+										/>
 									</Match>
 									<Match when={tab() === "metrics"}>
 										<RunnerMetrics runnerId={params().id} />
@@ -284,7 +290,7 @@ const RunnerDetail = () => {
 									On the machine that should run this runner, run:
 								</p>
 								<CopyableField
-									value={`${reconnectCommand()} --runner-token ${newToken()}`}
+									value={`${reconnectCommand()} --runner-token ${newToken()}${serverFlag()}`}
 									innerClass="font-mono"
 								/>
 							</ModalContainer>

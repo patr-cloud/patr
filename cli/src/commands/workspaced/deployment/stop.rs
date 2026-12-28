@@ -41,6 +41,7 @@ impl Command for StopDeployment {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -58,6 +59,7 @@ impl Command for StopDeployment {
 		.data;
 
 		let runner = match make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -81,6 +83,7 @@ impl Command for StopDeployment {
 		};
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<StopDeploymentRequest>::builder()
 				.path(StopDeploymentPath {
 					workspace_id: ctx.workspace_id,

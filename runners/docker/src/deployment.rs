@@ -38,10 +38,7 @@ use bollard::{
 	},
 };
 use futures::{StreamExt, TryStreamExt, future};
-use models::{
-	api::workspace::{container_registry::*, deployment::*},
-	utils::constants::CONTAINER_REGISTRY_URL,
-};
+use models::api::workspace::{container_registry::*, deployment::*};
 
 use crate::prelude::*;
 
@@ -86,12 +83,14 @@ pub(crate) async fn upsert(
 	let image_path = match &registry {
 		DeploymentRegistry::Internal { repository_id } => {
 			let RunnerSettings {
+				instance,
 				workspace_id,
 				api_token,
 				user_agent,
 				..
 			} = settings;
 			let repository = client::make_request(
+				&instance.api(),
 				ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 					.path(GetContainerRepositoryInfoPath {
 						workspace_id: *workspace_id,
@@ -111,7 +110,9 @@ pub(crate) async fn upsert(
 			.repository;
 			format!(
 				"{}/{}/{}",
-				CONTAINER_REGISTRY_URL, workspace_id, repository.name
+				instance.registry(),
+				workspace_id,
+				repository.name
 			)
 		}
 		DeploymentRegistry::External {
@@ -133,7 +134,7 @@ pub(crate) async fn upsert(
 		Some(DockerCredentials {
 			username: Some("patr".to_string()),
 			password: Some(settings.api_token.0.token().to_string()),
-			serveraddress: Some(String::from(CONTAINER_REGISTRY_URL)),
+			serveraddress: Some(settings.instance.registry()),
 			..Default::default()
 		})
 	} else {
@@ -324,12 +325,14 @@ pub(crate) async fn upsert(
 								EnvironmentVariableValue::String(value) => value,
 								EnvironmentVariableValue::Secret { from_secret } => {
 									let RunnerSettings {
+										instance,
 										workspace_id,
 										runner_id,
 										api_token,
 										..
 									} = settings;
 									secrets::get_secret_value(
+										instance,
 										*runner_id,
 										api_token,
 										*workspace_id,
@@ -705,11 +708,11 @@ pub(crate) async fn observe(
 			.and_then(|container| container.image.as_ref())
 	{
 		let registry_auth = image
-			.starts_with(&format!("{CONTAINER_REGISTRY_URL}/"))
+			.starts_with(&format!("{}/", settings.instance.registry()))
 			.then(|| DockerCredentials {
 				username: Some("patr".to_string()),
 				password: Some(settings.api_token.0.token().to_string()),
-				serveraddress: Some(String::from(CONTAINER_REGISTRY_URL)),
+				serveraddress: Some(settings.instance.registry()),
 				..Default::default()
 			});
 		matches!(

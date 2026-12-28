@@ -5,10 +5,7 @@ use std::{
 };
 
 use inquire::{Confirm, CustomType, CustomUserError, Select, Text, validator::Validation};
-use models::{
-	api::workspace::{deployment::*, runner::*},
-	utils::constants::CONTAINER_REGISTRY_URL,
-};
+use models::api::workspace::{deployment::*, runner::*};
 
 use super::{
 	check_volume_path,
@@ -144,6 +141,7 @@ async fn get_deployment(
 	deployment_id: Uuid,
 ) -> Result<GetDeploymentInfoResponse, AppError> {
 	Ok(make_request(
+		&ctx.instance,
 		ApiRequest::<GetDeploymentInfoRequest>::builder()
 			.path(GetDeploymentInfoPath {
 				workspace_id: ctx.workspace_id,
@@ -182,6 +180,7 @@ async fn send_update(
 	let name = request.name.clone();
 
 	make_request(
+		&ctx.instance,
 		ApiRequest::<UpdateDeploymentRequest>::builder()
 			.path(UpdateDeploymentPath {
 				workspace_id: ctx.workspace_id,
@@ -679,7 +678,8 @@ impl Command for UpdateDeployment {
 				DeploymentRegistry::External { .. }
 			) {
 			return Err(AppError::InvalidInput(format!(
-				"Only Patr's in-build registry ({CONTAINER_REGISTRY_URL}) supports --deploy-on-push"
+				"Only Patr's in-build registry ({}) supports --deploy-on-push",
+				ctx.instance.registry()
 			)));
 		}
 

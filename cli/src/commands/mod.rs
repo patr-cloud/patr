@@ -50,6 +50,20 @@ pub struct GlobalArgs {
 		global = true,
 	)]
 	pub output: OutputType,
+	/// The Patr server to talk to, by the address its dashboard is opened at.
+	/// Defaults to the one `patr login` saved, or to Patr Cloud.
+	///
+	/// `patr login --server <URL>` saves a self-hosted server for the commands
+	/// that follow, and `patr login --server app.patr.cloud` goes back to
+	/// Patr Cloud. A saved login is only used with the server it was saved
+	/// for, so a command given another server needs `--token`.
+	#[arg(
+		long = "server",
+		env = "PATR_SERVER",
+		value_name = "URL",
+		global = true
+	)]
+	pub server: Option<Instance>,
 }
 
 /// A list of all the commands that can be called on the CLI.

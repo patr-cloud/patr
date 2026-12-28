@@ -25,7 +25,14 @@ impl Command for Logout {
 		state.save()?;
 
 		Ok(Output {
-			text: "You have been logged out. Don't forget to revoke your API token!".to_string(),
+			text: if ctx.state.instance.is_cloud() {
+				"You have been logged out. Don't forget to revoke your API token!".to_string()
+			} else {
+				format!(
+					"You have been logged out of {}. Don't forget to revoke your API token!",
+					ctx.state.instance
+				)
+			},
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

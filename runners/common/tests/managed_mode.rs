@@ -254,6 +254,44 @@ async fn the_tunnel_token_is_stored_on_every_connect() {
 	assert_eq!(websocket.queued_keys(), [Key::System, Key::System]);
 }
 
+/// A self-hosted instance serves its API under `/api`, so that is where the
+/// stream is opened and where every request goes.
+#[tokio::test]
+async fn a_self_hosted_instance_is_reached_under_its_api_path() {
+	let (server, mut setup) = managed().await;
+	setup.config.instance = "http://localhost:3000".parse().unwrap();
+	let workspace_id = setup.config.workspace_id;
+	let runner_id = setup.config.runner_id;
+	server
+		.ingress_tokens
+		.lock()
+		.unwrap()
+		.insert(runner_id, "token".to_string());
+	let id = Uuid::new_v4();
+	let (deployment, details) = test_deployment(runner_id);
+	server.add_deployment(WithId::new(id, deployment), details);
+
+	let _websocket = spawn_websocket(&setup);
+	next_resync(&setup.database, None).await;
+	assert!(is_live(&setup.database, id).await);
+
+	let paths = server.paths(workspace_id);
+	for path in [
+		format!("/api/workspace/{workspace_id}/runner/{runner_id}/stream"),
+		format!("/api/workspace/{workspace_id}/runner/{runner_id}/ingress-token"),
+		format!("/api/workspace/{workspace_id}/deployment"),
+		format!("/api/workspace/{workspace_id}/deployment/{id}"),
+		format!("/api/workspace/{workspace_id}/managed-url"),
+		format!("/api/workspace/{workspace_id}/secret"),
+	] {
+		assert!(paths.contains(&path), "{path} is not in {paths:?}");
+	}
+	assert!(
+		paths.iter().all(|path| path.starts_with("/api/")),
+		"{paths:?}"
+	);
+}
+
 /// Each message is written to the database, and queues the keys it affects: a
 /// deployment's own key and `System`, since its ports and whether it should
 /// run decide routes; `System` alone for a managed URL; and for a secret, the
@@ -1386,6 +1424,7 @@ async fn the_controller_waits_for_the_first_resync() {
 	let server = managed_server::get_managed_server().await;
 	let temp_dir = tempfile::TempDir::new().unwrap();
 	let config = RunnerSettings {
+		instance: Instance::Cloud,
 		workspace_id: Uuid::new_v4(),
 		runner_id: Uuid::new_v4(),
 		api_token: "test-token".parse().unwrap(),

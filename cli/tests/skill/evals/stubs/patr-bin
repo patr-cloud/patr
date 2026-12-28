@@ -18,7 +18,9 @@ of:
 - `no-runner`: the workspace's only connected runner is disconnected.
 
 What a run changes (a login, an upgrade, a new deployment) is kept under
-`$TMPDIR`, which every run has to itself.
+`$TMPDIR`, which every run has to itself. That includes the server a login was
+for: a command given another one with `--server` or `PATR_SERVER` is refused
+without a token, as the real CLI refuses it.
 """
 
 import hashlib
@@ -32,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 REAL = HERE / "patr-real"
 SCENARIO = {flag for flag in os.environ.get("EVAL_PATR_SCENARIO", "").split(",") if flag}
 STATE = Path(os.environ.get("TMPDIR", "/tmp")) / "patr-stub-state"
+
+CLOUD = "https://app.patr.cloud"
 
 CURRENT = "0.18.0-alpha.219"
 REMOTE = "0.18.0-alpha.231"
@@ -148,7 +152,7 @@ VALUE_FLAGS = {
 	"--dns-name", "--runner-token", "-c", "--config", "--name", "--startup-probe-port",
 	"--startup-probe-path", "--liveness-probe-port", "--liveness-probe-path", "--platform",
 	"--build-arg", "--docker-swarm-listen-addr", "--ingress-http-listen-port",
-	"--ingress-https-listen-port",
+	"--ingress-https-listen-port", "--server",
 }  # fmt: skip
 
 
@@ -209,6 +213,12 @@ def table(headers, rows):
 		return "|" + "|".join(f" {str(cell):<{width}} " for cell, width in zip(cells, widths)) + "|"
 
 	return "\n".join([line, row(headers), line.replace("-", "="), *(row(r) for r in rows), line])
+
+
+def server_of(address):
+	"""An address as the CLI reads one: `https://` unless it says otherwise, and no last slash."""
+	address = address.strip().rstrip("/")
+	return address if "://" in address else f"https://{address}"
 
 
 def version():
@@ -498,7 +508,10 @@ def answer(words, flags):
 			("Email", USER["email"]),
 			("2FA Enabled", "true"),
 		]
-		return table(["Data", "Value"], rows), USER
+		server = read("server", CLOUD)
+		if server == CLOUD:
+			return table(["Data", "Value"], rows), USER
+		return table(["Data", "Value"], [*rows, ("Server", server)]), {**USER, "serverUrl": server}
 
 	if group in ("workspaces",) or (group == "workspace" and action in ("list", "ls")):
 		rows = [(w["id"], w["name"], "Dana Reyes") for w in workspaces()]
@@ -752,6 +765,9 @@ def main():
 		return succeed(f"Updated: {CURRENT} → {REMOTE}", data)
 
 	token = first(flags, "--token") or os.environ.get("PATR_TOKEN")
+	saved = read("server", CLOUD)
+	given = first(flags, "--server") or os.environ.get("PATR_SERVER")
+	server = server_of(given) if given else saved
 
 	if group in ("login", "signin", "sign-in"):
 		if not token:
@@ -764,7 +780,11 @@ def main():
 				"it's for with `--token` or `PATR_TOKEN`, along with `-w <workspace-id>`."
 			)
 		mark("logged-in")
-		return succeed("Logged in as `dana@example.com`. Hello Dana Reyes!", {"success": True})
+		mark("server", server)
+		where = "" if server == CLOUD else f" to {server}"
+		return succeed(
+			f"Logged in{where} as `dana@example.com`. Hello Dana Reyes!", {"success": True}
+		)
 
 	if group == "logout":
 		mark("logged-out")
@@ -773,6 +793,11 @@ def main():
 	logged_out = marked("logged-out") or ("logged-out" in SCENARIO and not marked("logged-in"))
 	if logged_out and not token:
 		return fail("user is not logged in")
+	if server != saved and not token:
+		return fail(
+			f"user is not logged in to {server}. The saved login is for {saved} and is only used "
+			f"there: pass --token, or run `patr login --server {server}`"
+		)
 
 	try:
 		return succeed(*answer(words, flags))

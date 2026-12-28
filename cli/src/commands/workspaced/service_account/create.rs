@@ -43,6 +43,7 @@ impl Command for CreateServiceAccount {
 		let Self { name, description } = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateServiceAccountRequest>::builder()
 				.path(CreateServiceAccountPath {
 					workspace_id: ctx.workspace_id,

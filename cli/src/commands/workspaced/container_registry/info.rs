@@ -21,6 +21,7 @@ impl Command for RepositoryInfo {
 		} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 				.path(GetContainerRepositoryInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -41,8 +42,10 @@ impl Command for RepositoryInfo {
 		table.add_row([
 			"URL".to_string(),
 			format!(
-				"registry.patr.cloud/{}/{}",
-				ctx.workspace_id, response.repository.name
+				"{}/{}/{}",
+				ctx.instance.registry(),
+				ctx.workspace_id,
+				response.repository.name
 			),
 		]);
 		table.add_row(["Size".to_string(), format_size(response.repository.size)]);

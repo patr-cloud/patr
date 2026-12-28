@@ -17,7 +17,7 @@ impl Command for CurrentRunner {
 	type Context = LocalContext;
 	type Output = Output<GetRunnerInfoResponse>;
 
-	async fn execute(self, _ctx: &Self::Context) -> Result<Self::Output, AppError> {
+	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
 		if !crate::utils::runner_config_path().exists() {
@@ -42,13 +42,17 @@ impl Command for CurrentRunner {
 		let runner_type_str = "docker";
 
 		let RunnerSettings {
+			instance,
 			workspace_id,
 			runner_id,
 			api_token,
 			..
 		} = config;
 
+		super::check_runner_instance(ctx, &instance)?;
+
 		let runner = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id,
@@ -73,6 +77,9 @@ impl Command for CurrentRunner {
 		let mut table = Table::new();
 		table.add_row(["Config".to_string(), config_path.display().to_string()]);
 		table.add_row(["Type".to_string(), runner_type_str.to_string()]);
+		if !ctx.instance.is_cloud() {
+			table.add_row(["Server".to_string(), ctx.instance.to_string()]);
+		}
 		table.add_row(["Workspace ID".to_string(), workspace_id.to_string()]);
 		table.add_row(["Runner ID".to_string(), runner_id.to_string()]);
 		table.add_row(["Runner Name".to_string(), runner.data.name.clone()]);

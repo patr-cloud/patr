@@ -87,7 +87,7 @@ impl Default for AuthState {
 
 /// State and stored data of the CLI. Written to a single `config.json` whether
 /// or not the user is logged in; the `target_channel` field persists across
-/// login/logout.
+/// login/logout, and `instance` across logout.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
@@ -95,6 +95,16 @@ pub struct AppState {
 	/// the binary was built on.
 	#[serde(default)]
 	pub target_channel: Channel,
+	/// The Patr instance the login is for, which commands talk to unless
+	/// `--server` names another. This is `serverUrl` in the file, the address
+	/// a self-hosted instance's dashboard is opened at, and is left out for
+	/// Patr Cloud.
+	#[serde(
+		rename = "serverUrl",
+		default,
+		skip_serializing_if = "Instance::is_cloud"
+	)]
+	pub instance: Instance,
 	/// Auth state — logged in with a token, or logged out.
 	#[serde(flatten, default)]
 	pub auth: AuthState,

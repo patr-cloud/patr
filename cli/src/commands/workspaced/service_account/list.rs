@@ -16,6 +16,7 @@ impl Command for ListServiceAccounts {
 
 		let service_accounts = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListServiceAccountsRequest>::builder()
 					.path(ListServiceAccountsPath {
 						workspace_id: ctx.workspace_id,

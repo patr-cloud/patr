@@ -19,6 +19,7 @@ async fn main() {
 	// Migrations take the runner's config, but there's no runner here, so it's a
 	// placeholder around the database file.
 	let config = RunnerSettings {
+		instance: Instance::Cloud,
 		workspace_id: Uuid::nil(),
 		runner_id: Uuid::nil(),
 		api_token: "placeholder".parse().expect("a valid placeholder token"),

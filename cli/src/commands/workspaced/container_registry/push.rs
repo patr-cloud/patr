@@ -40,6 +40,7 @@ impl Command for PushImage {
 		} = self;
 
 		let repository = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 				.path(GetContainerRepositoryInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -82,8 +83,9 @@ impl Command for PushImage {
 			));
 		};
 
+		let registry = ctx.instance.registry();
 		let target = format!(
-			"registry.patr.cloud/{}/{}:{}",
+			"{registry}/{}/{}:{}",
 			ctx.workspace_id, repository.name, tag
 		);
 
@@ -109,22 +111,17 @@ impl Command for PushImage {
 			.map(|home| home.join(".docker").join("config.json"))
 			.and_then(|path| std::fs::read_to_string(path).ok())
 			.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-			.and_then(|v| {
-				v.get("auths")
-					.and_then(|a| a.get("registry.patr.cloud"))
-					.cloned()
-			})
+			.and_then(|v| v.get("auths").and_then(|a| a.get(&registry)).cloned())
 			.is_some();
 
 		if !docker_logged_in {
 			let should_login = ctx.interactable() &&
-				ctx.ask("Not logged in to registry.patr.cloud. Log in now?", true)?;
+				ctx.ask(&format!("Not logged in to {registry}. Log in now?"), true)?;
 
 			if !should_login {
-				return Err(AppError::RunnerError(
-					"Not logged in to registry.patr.cloud. Run `patr registry login` first."
-						.to_string(),
-				));
+				return Err(AppError::RunnerError(format!(
+					"Not logged in to {registry}. Run `patr registry login` first."
+				)));
 			}
 
 			RegistryLogin {}.execute(ctx).await?;

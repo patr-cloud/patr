@@ -12,14 +12,7 @@ use docker::prelude::DockerSettings;
 use inquire::{Password, PasswordDisplayMode, Select, Text};
 use models::api::workspace::runner::*;
 
-use super::{
-	RunnerExposure,
-	SettingsFlags,
-	SetupOutput,
-	another_runners_config,
-	confirm_takeover,
-	prompt_settings,
-};
+use super::{RunnerExposure, SettingsFlags, SetupOutput, another_runners_config, prompt_settings};
 use crate::{
 	context::{AuthFlags, WorkspaceFlags},
 	prelude::*,
@@ -63,8 +56,7 @@ pub struct ReconnectRunnerSetup {
 	/// Replace an existing config that belongs to a different runner
 	#[tui(flag, short = 'f')]
 	pub force: bool,
-	/// Regenerate the runner's token, or replace another runner's config with
-	/// `--force`, without asking
+	/// Regenerate the runner's token without asking
 	#[tui(flag, short = 'y')]
 	pub yes: Confirmation,
 	/// The address Docker Swarm listens on for cluster management (defaults to
@@ -116,10 +108,25 @@ impl Command for ReconnectRunnerSetup {
 
 		let config_path = config.unwrap_or_else(crate::utils::runner_config_path);
 
+		let existing = std::fs::read_to_string(&config_path)
+			.ok()
+			.and_then(|config| {
+				serde_json::from_str::<RunnerSettings<DockerSettings>>(&config).ok()
+			});
+
+		ctx.check_server().await?;
+
+		if ctx.state.is_logged_in() && !ctx.is_logged_in() {
+			eprintln!(
+				"The saved login is for {}, so it isn't used with {}.",
+				ctx.state.instance, ctx.instance
+			);
+		}
+
 		// A runner token can't list workspaces, so without a login the
 		// workspace has to be given by ID.
-		let user = match &ctx.state.auth {
-			AuthState::LoggedIn { .. } => Some(
+		let user = if ctx.is_logged_in() {
+			Some(
 				WorkspaceContext::build(
 					WorkspaceFlags {
 						auth: AuthFlags { token: None },
@@ -128,8 +135,9 @@ impl Command for ReconnectRunnerSetup {
 					ctx.clone(),
 				)
 				.await?,
-			),
-			AuthState::LoggedOut {} => None,
+			)
+		} else {
+			None
 		};
 		let workspace_id = match &user {
 			Some(user) => user.workspace_id,
@@ -148,15 +156,11 @@ impl Command for ReconnectRunnerSetup {
 			}
 		};
 
-		let existing = std::fs::read_to_string(&config_path)
-			.ok()
-			.and_then(|config| {
-				serde_json::from_str::<RunnerSettings<DockerSettings>>(&config).ok()
-			});
-		// The runner this machine already runs, if it's in this workspace.
+		// The runner this machine already runs, if it's in this workspace of
+		// this instance.
 		let configured_runner_id = existing
 			.as_ref()
-			.filter(|config| config.workspace_id == workspace_id)
+			.filter(|config| config.instance == ctx.instance && config.workspace_id == workspace_id)
 			.map(|config| config.runner_id);
 
 		let runner_id = match (runner, &user) {
@@ -174,6 +178,7 @@ impl Command for ReconnectRunnerSetup {
 			(None, Some(user)) => {
 				let runners = every_page(async |page| {
 					let response = make_request(
+						&ctx.instance,
 						ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
 							.path(ListRunnersForWorkspacePath { workspace_id })
 							.headers(ListRunnersForWorkspaceRequestHeaders {
@@ -233,16 +238,23 @@ impl Command for ReconnectRunnerSetup {
 
 		// Another runner's config is replaced only with `--force`. This same
 		// runner's is kept, and only gets the new token.
+		if let Some(existing) = existing
+			.as_ref()
+			.filter(|existing| existing.instance != ctx.instance)
+		{
+			eprintln!(
+				"The runner on this host is set up for {}. This sets it up for {}.",
+				existing.instance, ctx.instance
+			);
+		}
 		let existing = existing.filter(|_| configured_runner_id == Some(runner_id));
-		if existing.is_none() && config_path.exists() {
-			if !force {
-				return Err(another_runners_config(
-					&config_path,
-					user.as_ref().map(|user| user.actor.token()),
-				)
-				.await);
-			}
-			confirm_takeover(ctx, &yes)?;
+		if existing.is_none() && config_path.exists() && !force {
+			return Err(another_runners_config(
+				&config_path,
+				&ctx.instance,
+				user.as_ref().map(|user| user.actor.token()),
+			)
+			.await);
 		}
 
 		// Without a token, a logged-in CLI regenerates it below, and a logged-out
@@ -274,6 +286,7 @@ impl Command for ReconnectRunnerSetup {
 
 		// With a runner token, this also checks the token belongs to the runner.
 		let name = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id,
@@ -336,6 +349,7 @@ impl Command for ReconnectRunnerSetup {
 			Some(runner_token) => runner_token,
 			None => {
 				let token = make_request(
+					&ctx.instance,
 					ApiRequest::<RegenerateRunnerTokenRequest>::builder()
 						.path(RegenerateRunnerTokenPath {
 							workspace_id,
@@ -360,6 +374,7 @@ impl Command for ReconnectRunnerSetup {
 		};
 
 		let config = RunnerSettings {
+			instance: ctx.instance.clone(),
 			workspace_id,
 			runner_id,
 			api_token,

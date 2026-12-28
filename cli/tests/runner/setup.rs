@@ -5,7 +5,10 @@ use std::{os::unix::fs::PermissionsExt, path::Path, process::Stdio};
 use cli::prelude::*;
 use common::prelude::{DatabaseConfig, RunnerSettings, RunningEnvironment};
 use docker::prelude::DockerSettings;
-use models::api::workspace::{GetWorkspaceInfoResponse, Workspace, runner::*};
+use models::api::{
+	DeploymentType,
+	workspace::{GetWorkspaceInfoResponse, Workspace, runner::*},
+};
 use tempfile::TempDir;
 use wiremock::{
 	Mock,
@@ -72,9 +75,33 @@ pub async fn mount_runner_info(
 	name: &str,
 	token: &str,
 ) {
+	mount_runner_info_under(server, "", ids, runner_id, name, token).await;
+}
+
+/// Mount the same where [`setup::self_hosted`] has it, under `/api`.
+pub async fn mount_self_hosted_runner_info(
+	server: &MockServer,
+	ids: &Ids,
+	runner_id: Uuid,
+	name: &str,
+	token: &str,
+) {
+	mount_runner_info_under(server, "/api", ids, runner_id, name, token).await;
+}
+
+/// Mount `GET <prefix>/workspace/{id}/runner/{runner_id}` for a runner called
+/// `name`, answering only requests that carry `token`.
+async fn mount_runner_info_under(
+	server: &MockServer,
+	prefix: &str,
+	ids: &Ids,
+	runner_id: Uuid,
+	name: &str,
+	token: &str,
+) {
 	Mock::given(method("GET"))
 		.and(path(format!(
-			"/workspace/{}/runner/{}",
+			"{prefix}/workspace/{}/runner/{}",
 			ids.workspace, runner_id
 		)))
 		.and(header("authorization", format!("Bearer {token}").as_str()))
@@ -96,7 +123,13 @@ pub async fn mount_runner_info(
 /// Write a config for `runner_id` holding [`OLD_TOKEN`], with an HTTP ingress
 /// port setup wouldn't default to, so a rewrite that loses it is visible.
 pub fn write_config(config_path: &Path, ids: &Ids, runner_id: Uuid) {
+	write_config_for(config_path, ids, runner_id, Instance::Cloud);
+}
+
+/// Write the same config for a runner of `instance`.
+pub fn write_config_for(config_path: &Path, ids: &Ids, runner_id: Uuid, instance: Instance) {
 	let config = RunnerSettings {
+		instance,
 		workspace_id: ids.workspace,
 		runner_id,
 		api_token: OLD_TOKEN.parse().unwrap(),
@@ -538,28 +571,22 @@ async fn new_names_the_runner_this_machine_runs() {
 	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
 }
 
-/// With `--force`, replacing another runner's config still warns, and without a
-/// TTY it needs `-y`. Nothing is created and the config is kept. This runs the
-/// binary with a null stdin, since the test's own stdin is a terminal when the
-/// suite is run by hand.
+/// `--force` is the confirmation for replacing another runner's config, so it
+/// goes ahead with nothing else given and nothing asked, even without a TTY.
 #[tokio::test]
-async fn new_force_needs_yes_without_a_tty() {
+async fn new_force_replaces_another_runners_config_without_asking() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 	let (dir, config_path) = config_dir();
 
 	write_config(Path::new(&config_path), &ids, ids.other_runner);
 	mount_workspace(server, &ids).await;
+	mount_create_runner(server, &ids).await;
 
-	let state_path = dir.path().join("cli.json");
-	std::fs::write(
-		&state_path,
-		serde_json::to_string(&setup::state(ids.workspace)).unwrap(),
-	)
-	.expect("failed to write the CLI state");
-
-	let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
-		.args([
+	let output = run_without_a_tty(
+		&dir,
+		setup::state(ids.workspace),
+		&[
 			"runner",
 			"setup",
 			"new",
@@ -569,33 +596,28 @@ async fn new_force_needs_yes_without_a_tty() {
 			"-f",
 			"-c",
 			&config_path,
-		])
-		.env("HOME", dir.path())
-		.env("CONFIG_PATH", &state_path)
-		.env_remove("XDG_DATA_HOME")
-		.stdin(Stdio::null())
-		.output()
-		.await
-		.expect("failed to run patr");
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await;
 
-	let stderr = String::from_utf8_lossy(&output.stderr);
 	assert!(
-		!output.status.success(),
-		"setup replaced the config without `-y`"
-	);
-	assert!(
-		stderr.contains("takes over this host") && stderr.contains("Pass -y to confirm it"),
-		"setup failed for another reason: {stderr}"
+		output.status.success(),
+		"setup failed: {}",
+		String::from_utf8_lossy(&output.stderr)
 	);
 	assert_eq!(
-		setup::requests(server)
-			.await
-			.iter()
-			.map(|req| format!("{} {}", req.method, req.url.path()))
-			.collect::<Vec<_>>(),
-		[format!("GET /workspace/{}", ids.workspace)]
+		setup::routes(server).await,
+		[format!("POST /workspace/{}/runner", ids.workspace)]
 	);
-	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
+
+	let config = read_config(Path::new(&config_path));
+
+	assert_eq!(config.runner_id, ids.runner);
+	assert_eq!(config.api_token.0.token(), NEW_TOKEN);
 }
 
 /// A config that can't be read is still refused without `--force`, without
@@ -1003,4 +1025,552 @@ async fn reconnect_lists_every_runner_on_a_terminal() {
 	assert!(shown.contains("Aborted."), "{shown}");
 	assert_eq!(setup::pages_read(server, &route).await, ["0", "1", "2"]);
 	setup::assert_no_writes(server).await;
+}
+
+/// What a self-hosted instance says it is.
+fn self_hosted() -> DeploymentType {
+	DeploymentType::SelfHosted {
+		base_domain: "patr.example.com".to_string(),
+	}
+}
+
+/// Mount `POST /api/workspace/{id}/runner`, which is where
+/// [`setup::self_hosted`] creates [`Ids::runner`] with [`NEW_TOKEN`].
+async fn mount_self_hosted_create_runner(server: &MockServer, ids: &Ids) {
+	Mock::given(method("POST"))
+		.and(path(format!("/api/workspace/{}/runner", ids.workspace)))
+		.respond_with(setup::success(CreateRunnerResponse {
+			id: OnlyId::only_id(ids.runner),
+			token: NEW_TOKEN.to_string(),
+		}))
+		.mount(server)
+		.await;
+}
+
+/// The `serverUrl` of the runner config at `config_path`, as it is in the
+/// file.
+fn config_server_url(config_path: &Path) -> serde_json::Value {
+	serde_json::from_str::<serde_json::Value>(
+		&std::fs::read_to_string(config_path).expect("failed to read the runner config"),
+	)
+	.expect("the runner config isn't JSON")["serverUrl"]
+		.clone()
+}
+
+/// A server given with `--server` that isn't the saved one is asked what it
+/// is before the runner is created, and is written into the config, which is
+/// where the runner reads it from.
+#[tokio::test]
+async fn new_writes_the_server_it_was_given() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_create_runner(server, &ids).await;
+
+	run(
+		AppState::default(),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"--server",
+			&address,
+			"--token",
+			USER_TOKEN,
+			"-w",
+			&ids.workspace.to_string(),
+			"-c",
+			&config_path,
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await
+	.expect("setup failed");
+
+	assert_eq!(
+		setup::routes(server).await,
+		[
+			"GET /api/info".to_string(),
+			format!("POST /api/workspace/{}/runner", ids.workspace),
+		]
+	);
+	assert_eq!(
+		read_config(Path::new(&config_path)).instance,
+		setup::self_hosted()
+	);
+	assert_eq!(config_server_url(Path::new(&config_path)), address);
+}
+
+/// The saved server was asked what it is when it was saved, so a runner for
+/// it is set up without asking again. A config for Patr Cloud has no
+/// `serverUrl` at all.
+#[tokio::test]
+async fn new_writes_the_saved_server() {
+	let ids = Ids::new();
+
+	for (state, prefix, instance) in [
+		(
+			setup::self_hosted_state(ids.workspace),
+			"/api",
+			setup::self_hosted(),
+		),
+		(setup::state(ids.workspace), "", Instance::Cloud),
+	] {
+		let server = setup::reset().await;
+		let (_dir, config_path) = config_dir();
+
+		setup::mount_server_info(server, self_hosted()).await;
+		mount_create_runner(server, &ids).await;
+		mount_self_hosted_create_runner(server, &ids).await;
+
+		run(
+			state,
+			&[
+				"runner",
+				"setup",
+				"new",
+				"test-runner",
+				"-c",
+				&config_path,
+				"--exposure",
+				"public-dns",
+				"--dns-name",
+				"runner.example.com",
+			],
+		)
+		.await
+		.expect("setup failed");
+
+		assert_eq!(
+			setup::routes(server).await,
+			[
+				(!instance.is_cloud()).then(|| "GET /api/info".to_string()),
+				Some(format!("POST {prefix}/workspace/{}/runner", ids.workspace)),
+			]
+			.into_iter()
+			.flatten()
+			.collect::<Vec<_>>()
+		);
+		assert_eq!(read_config(Path::new(&config_path)).instance, instance);
+		assert_eq!(
+			config_server_url(Path::new(&config_path)),
+			match &instance {
+				Instance::Cloud => serde_json::Value::Null,
+				instance => instance.to_string().into(),
+			}
+		);
+	}
+}
+
+/// A server that isn't a self-hosted Patr gets no runner, and nothing is
+/// written for it.
+#[tokio::test]
+async fn new_creates_nothing_on_a_server_that_is_not_self_hosted() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, DeploymentType::Cloud).await;
+	mount_self_hosted_create_runner(server, &ids).await;
+
+	let result = run(
+		AppState::default(),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"--server",
+			&address,
+			"--token",
+			USER_TOKEN,
+			"-w",
+			&ids.workspace.to_string(),
+			"-c",
+			&config_path,
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::InvalidInput(message))
+				if message.starts_with(&format!("--server: {address} answered as Patr Cloud"))
+		),
+		"{result:?}"
+	);
+	setup::assert_no_writes(server).await;
+	assert!(!Path::new(&config_path).exists());
+}
+
+/// A private runner is reached through Patr Cloud's tunnel, so a self-hosted
+/// server can't have one, and the flag says why before a runner is created.
+#[tokio::test]
+async fn new_refuses_a_private_runner_on_a_self_hosted_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_create_runner(server, &ids).await;
+
+	let error = run(
+		setup::self_hosted_state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"new",
+			"test-runner",
+			"-c",
+			&config_path,
+			"--runner-exposure-type",
+			"private",
+		],
+	)
+	.await
+	.unwrap_err();
+
+	assert!(matches!(&error, AppError::InvalidInput(_)), "{error:?}");
+	assert_eq!(
+		error.to_string(),
+		"--runner-exposure-type: a private runner is reached through Patr Cloud's tunnel, which \
+		 a self-hosted server doesn't have. Use `public-ip` or `public-dns`"
+	);
+	setup::assert_no_writes(server).await;
+	assert!(!Path::new(&config_path).exists());
+}
+
+/// On a terminal, a private runner is on the list for Patr Cloud, and isn't
+/// for a self-hosted server.
+#[tokio::test]
+async fn new_offers_a_private_runner_only_on_patr_cloud_on_a_terminal() {
+	let ids = Ids::new();
+
+	for (state, offered) in [
+		(setup::state(ids.workspace), true),
+		(setup::self_hosted_state(ids.workspace), false),
+	] {
+		let server = setup::reset().await;
+		let (_dir, config_path) = config_dir();
+
+		setup::mount_server_info(server, self_hosted()).await;
+
+		let shown = Terminal::run(
+			state,
+			&[
+				"runner",
+				"setup",
+				"new",
+				"test-runner",
+				"-c",
+				&config_path,
+				"--docker-swarm-listen-addr",
+				"127.0.0.1:2377",
+				"--ingress-http-listen-port",
+				"80",
+				"--ingress-https-listen-port",
+				"443",
+			],
+		)
+		.sees("How will deployments be reachable?")
+		.presses(Key::Escape)
+		.ends();
+
+		assert!(
+			shown.contains("Public IP") && shown.contains("Public DNS"),
+			"{shown}"
+		);
+		assert_eq!(shown.contains("Private"), offered, "{shown}");
+		assert!(shown.contains("Aborted."), "{shown}");
+		setup::assert_no_writes(server).await;
+		assert!(!Path::new(&config_path).exists());
+	}
+}
+
+/// The command the dashboard of a self-hosted server shows for a machine
+/// that isn't logged in: the server is asked what it is, the runner's token
+/// is checked there, and the server is written into the config.
+#[tokio::test]
+async fn reconnect_writes_the_server_it_was_given() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", NEW_TOKEN).await;
+
+	run(
+		AppState::default(),
+		&[
+			"runner",
+			"setup",
+			"reconnect",
+			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
+			"--runner-token",
+			NEW_TOKEN,
+			"--server",
+			&address,
+			"-c",
+			&config_path,
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await
+	.expect("setup failed");
+
+	assert_eq!(
+		setup::routes(server).await,
+		[
+			"GET /api/info".to_string(),
+			format!("GET /api/workspace/{}/runner/{}", ids.workspace, ids.runner),
+		]
+	);
+	assert_eq!(
+		read_config(Path::new(&config_path)).instance,
+		setup::self_hosted()
+	);
+	assert_eq!(config_server_url(Path::new(&config_path)), address);
+	assert_eq!(config_token(Path::new(&config_path)), NEW_TOKEN);
+}
+
+/// The command the dashboard of a self-hosted server shows for a machine
+/// that is logged in to it: the saved login regenerates the token there.
+#[tokio::test]
+async fn reconnect_regenerates_the_token_on_the_saved_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
+	Mock::given(method("POST"))
+		.and(path(format!(
+			"/api/workspace/{}/runner/{}/token",
+			ids.workspace, ids.runner
+		)))
+		.and(header(
+			"authorization",
+			format!("Bearer {USER_TOKEN}").as_str(),
+		))
+		.respond_with(setup::success(RegenerateRunnerTokenResponse {
+			token: NEW_TOKEN.to_string(),
+		}))
+		.mount(server)
+		.await;
+
+	run(
+		setup::self_hosted_state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"reconnect",
+			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
+			"--server",
+			&address,
+			"-y",
+			"-c",
+			&config_path,
+			"--exposure",
+			"public-dns",
+			"--dns-name",
+			"runner.example.com",
+		],
+	)
+	.await
+	.expect("setup failed");
+
+	assert_eq!(
+		setup::routes(server).await,
+		[
+			"GET /api/info".to_string(),
+			format!("GET /api/workspace/{}/runner/{}", ids.workspace, ids.runner),
+			format!(
+				"POST /api/workspace/{}/runner/{}/token",
+				ids.workspace, ids.runner
+			),
+		]
+	);
+	assert_eq!(
+		read_config(Path::new(&config_path)).instance,
+		setup::self_hosted()
+	);
+	assert_eq!(config_token(Path::new(&config_path)), NEW_TOKEN);
+}
+
+/// Reconnecting uses the server the command talks to. A config on this host
+/// for another server is another runner's: it is only replaced with `--force`,
+/// and nothing is sent or written without it.
+#[tokio::test]
+async fn reconnect_over_a_config_for_another_server_needs_force() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+
+	write_config_for(
+		Path::new(&config_path),
+		&ids,
+		ids.runner,
+		setup::self_hosted(),
+	);
+	mount_runner_info(server, &ids, ids.runner, "test-runner", NEW_TOKEN).await;
+
+	let error = run(
+		AppState::default(),
+		&[
+			"runner",
+			"setup",
+			"reconnect",
+			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
+			"--runner-token",
+			NEW_TOKEN,
+			"-c",
+			&config_path,
+		],
+	)
+	.await
+	.unwrap_err();
+
+	assert!(
+		matches!(&error, AppError::RunnerError(message) if message.contains("--force")),
+		"{error:?}"
+	);
+	assert!(setup::requests(server).await.is_empty());
+
+	let config = read_config(Path::new(&config_path));
+
+	assert_eq!(config.instance, setup::self_hosted());
+	assert_eq!(config.api_token.0.token(), OLD_TOKEN);
+}
+
+/// The runner of another server isn't the one this machine runs, even with
+/// the same IDs, so its config is only replaced with `--force`, and then as a
+/// fresh one.
+#[tokio::test]
+async fn reconnect_treats_a_config_for_another_server_as_another_runners() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+	let workspace = ids.workspace.to_string();
+	let runner = ids.runner.to_string();
+	let argv = [
+		"runner",
+		"setup",
+		"reconnect",
+		&runner,
+		"-w",
+		&workspace,
+		"--runner-token",
+		NEW_TOKEN,
+		"--server",
+		&address,
+		"-c",
+		&config_path,
+		"--exposure",
+		"public-dns",
+		"--dns-name",
+		"runner.example.com",
+	];
+
+	write_config(Path::new(&config_path), &ids, ids.runner);
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", NEW_TOKEN).await;
+
+	let result = run(AppState::default(), &argv).await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::RunnerError(message))
+				if message.contains(&format!("already runs runner `{}`", ids.runner))
+					&& message.contains("`--force` (`-f`)")
+		),
+		"a config for another server wasn't refused: {result:?}"
+	);
+	assert_eq!(setup::routes(server).await, ["GET /api/info"]);
+	assert_eq!(config_token(Path::new(&config_path)), OLD_TOKEN);
+
+	run(AppState::default(), &[&argv[..], &["-f", "-y"]].concat())
+		.await
+		.expect("setup failed");
+
+	let config = read_config(Path::new(&config_path));
+
+	assert_eq!(config.instance, setup::self_hosted());
+	assert_eq!(config.api_token.0.token(), NEW_TOKEN);
+	assert_eq!(config.data.ingress_http_listen_port, 80);
+}
+
+/// A login is only used with the server it was saved for. Told to set up a
+/// runner of another, `reconnect` goes on as it does without a login: it
+/// needs the runner's token, and the user's is never sent.
+#[tokio::test]
+async fn reconnect_does_not_use_a_login_for_another_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
+
+	let result = setup::run_unattended(
+		setup::state(ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"reconnect",
+			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
+			"--server",
+			&address,
+			"-y",
+			"-c",
+			&config_path,
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::MissingInput { flags })
+				if flags.iter().any(|missing| missing.flag == "--runner-token")
+		),
+		"{result:?}"
+	);
+	assert_eq!(setup::routes(server).await, ["GET /api/info"]);
+	assert!(
+		setup::requests(server)
+			.await
+			.iter()
+			.all(|req| !req.headers.contains_key("authorization")),
+		"the saved login was sent to another server"
+	);
+	assert!(!Path::new(&config_path).exists());
 }

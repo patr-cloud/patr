@@ -41,6 +41,7 @@ impl Command for RoleInfo {
 		let Self { role: role_id } = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRoleInfoRequest>::builder()
 				.path(GetRoleInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -56,6 +57,7 @@ impl Command for RoleInfo {
 		.body;
 
 		let permissions = make_request(
+			&ctx.instance,
 			ApiRequest::<ListAllPermissionsRequest>::builder()
 				.path(ListAllPermissionsPath {
 					workspace_id: ctx.workspace_id,
@@ -74,6 +76,7 @@ impl Command for RoleInfo {
 		.collect::<BTreeMap<_, _>>();
 
 		let bindings = make_request(
+			&ctx.instance,
 			ApiRequest::<ListRoleBindingsRequest>::builder()
 				.path(ListRoleBindingsPath {
 					workspace_id: ctx.workspace_id,

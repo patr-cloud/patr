@@ -16,6 +16,7 @@ impl Command for ListRunners {
 
 		let runners = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
 					.path(ListRunnersForWorkspacePath {
 						workspace_id: ctx.workspace_id,
@@ -39,12 +40,13 @@ impl Command for ListRunners {
 		})
 		.await?;
 
-		let api_version = super::api_version().await?;
+		let api_version = super::api_version(&ctx.instance).await?;
 
 		let mut formatted_runners = Vec::with_capacity(runners.len());
 
 		for runner in &runners {
 			let connected = make_request(
+				&ctx.instance,
 				ApiRequest::<GetRunnerInfoRequest>::builder()
 					.path(GetRunnerInfoPath {
 						workspace_id: ctx.workspace_id,

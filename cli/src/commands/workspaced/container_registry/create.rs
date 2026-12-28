@@ -18,6 +18,7 @@ impl Command for CreateRepository {
 		let Self { name } = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateContainerRepositoryRequest>::builder()
 				.path(CreateContainerRepositoryPath {
 					workspace_id: ctx.workspace_id,

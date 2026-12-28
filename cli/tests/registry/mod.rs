@@ -55,6 +55,16 @@ impl Ids {
 	fn url(&self) -> String {
 		format!("registry.patr.cloud/{}/{REPOSITORY_NAME}", self.workspace)
 	}
+
+	/// The path of the repository in the registry of [`setup::self_hosted`],
+	/// which is at the instance's own address
+	fn self_hosted_url(&self) -> String {
+		format!(
+			"{}/{}/{REPOSITORY_NAME}",
+			setup::self_hosted().registry(),
+			self.workspace
+		)
+	}
 }
 
 /// Mount the list [`REPOSITORY_NAME`] is looked up in by name, and the
@@ -62,4 +72,17 @@ impl Ids {
 async fn mount_repository(server: &MockServer, ids: &Ids) {
 	mount_repository_list(server, ids.workspace, ids.repository, REPOSITORY_NAME).await;
 	mount_repository_info(server, ids.workspace, ids.repository, REPOSITORY_NAME).await;
+}
+
+/// Mount the repository itself where [`setup::self_hosted`] has it. A test
+/// gives it by its ID there, so no list is read.
+async fn mount_self_hosted_repository(server: &MockServer, ids: &Ids) {
+	setup::mount_self_hosted(
+		server,
+		&ids.route(),
+		GetContainerRepositoryInfoResponse {
+			repository: repository(REPOSITORY_NAME),
+		},
+	)
+	.await;
 }

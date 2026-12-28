@@ -5,7 +5,7 @@ use std::{
 
 use crate::prelude::*;
 
-/// Log the local docker CLI into registry.patr.cloud using your API token
+/// Log the local docker CLI into the Patr registry using your API token
 ///
 /// Username is the literal string `patr` — the server's docker-login handler
 /// enforces this.
@@ -20,14 +20,10 @@ impl Command for RegistryLogin {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self {} = self;
 
+		let registry = ctx.instance.registry();
+
 		let mut child = process::Command::new("docker")
-			.args([
-				"login",
-				"registry.patr.cloud",
-				"-u",
-				"patr",
-				"--password-stdin",
-			])
+			.args(["login", &registry, "-u", "patr", "--password-stdin"])
 			.stdin(Stdio::piped())
 			.stdout(Stdio::null())
 			.stderr(Stdio::inherit())
@@ -64,7 +60,7 @@ impl Command for RegistryLogin {
 		}
 
 		Ok(Output {
-			text: "Logged in to registry.patr.cloud.".to_string(),
+			text: format!("Logged in to {registry}."),
 			json: ApiSuccessResponseBody::empty(),
 		})
 	}

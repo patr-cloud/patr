@@ -20,6 +20,7 @@ impl Command for DomainInfo {
 		let Self { domain: domain_id } = self;
 
 		let domain = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 				.path(GetDomainInfoInWorkspacePath {
 					workspace_id: ctx.workspace_id,

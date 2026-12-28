@@ -5,10 +5,7 @@ use std::{
 };
 
 use inquire::{Select, Text, validator::Validation};
-use models::{
-	api::workspace::{container_registry::*, deployment::*, runner::*},
-	utils::constants::CONTAINER_REGISTRY_URL,
-};
+use models::api::workspace::{container_registry::*, deployment::*, runner::*};
 
 use super::{
 	check_volume_path,
@@ -72,7 +69,9 @@ pub struct CreateDeployment {
 	pub name: String,
 	/// The registry the image is in
 	///
-	/// `registry.patr.cloud` is the Patr registry.
+	/// The Patr registry is the one `patr registry url` prints an image
+	/// under: `registry.patr.cloud` on Patr Cloud, and the server's own on a
+	/// self-hosted one.
 	#[tui(text, short = 'r', env = "PATR_DEPLOYMENT_REGISTRY")]
 	pub registry: String,
 	/// The repository the image is in, when the registry is the Patr registry
@@ -182,46 +181,14 @@ pub struct CreateDeployment {
 	pub no_timeout: bool,
 }
 
-/// Refuses a maximum scale that is below the minimum, an image that doesn't
-/// go with its registry, a variable that is set twice, a probe of a port that
-/// isn't exposed, a volume at a path that can't hold one, and waiting for a
-/// deployment that isn't started
+/// Refuses a maximum scale that is below the minimum, a variable that is set
+/// twice, a probe of a port that isn't exposed, a volume at a path that can't
+/// hold one, and waiting for a deployment that isn't started
 fn check(command: &CreateDeployment) -> Result<(), AppError> {
 	if command.max_horizontal_scale < command.min_horizontal_scale {
 		return Err(AppError::InvalidInput(
 			"--max-horizontal-scale can't be less than --min-horizontal-scale".to_string(),
 		));
-	}
-
-	if command.registry == CONTAINER_REGISTRY_URL {
-		if command.image.is_some() {
-			return Err(AppError::InvalidInput(format!(
-				"--image can't be given with the registry `{CONTAINER_REGISTRY_URL}`, which takes \
-				 --repository"
-			)));
-		}
-		if command.repository.is_none() {
-			return Err(AppError::InvalidInput(format!(
-				"--repository is needed with the registry `{CONTAINER_REGISTRY_URL}`"
-			)));
-		}
-	} else {
-		if command.deploy_on_push {
-			return Err(AppError::InvalidInput(format!(
-				"Only Patr's in-build registry (--registry {CONTAINER_REGISTRY_URL}) supports \
-				 --deploy-on-push"
-			)));
-		}
-		if command.repository.is_some() {
-			return Err(AppError::InvalidInput(format!(
-				"--repository need --registry to be `{CONTAINER_REGISTRY_URL}`"
-			)));
-		}
-		if command.image.is_none() {
-			return Err(AppError::InvalidInput(
-				"--image is needed with a registry that isn't the Patr registry".to_string(),
-			));
-		}
 	}
 
 	if let Some(key) = command
@@ -260,6 +227,49 @@ fn check(command: &CreateDeployment) -> Result<(), AppError> {
 				.to_string(),
 		)
 		.for_flag("--wait"));
+	}
+
+	Ok(())
+}
+
+/// Refuses an image that doesn't go with its registry: the Patr registry,
+/// which is `patr_registry`, takes a repository, and any other takes an image
+fn check_image(
+	patr_registry: &str,
+	registry: &str,
+	has_repository: bool,
+	has_image: bool,
+	deploy_on_push: bool,
+) -> Result<(), AppError> {
+	if registry == patr_registry {
+		if has_image {
+			return Err(AppError::InvalidInput(format!(
+				"--image can't be given with the registry `{patr_registry}`, which takes \
+				 --repository"
+			)));
+		}
+		if !has_repository {
+			return Err(AppError::InvalidInput(format!(
+				"--repository is needed with the registry `{patr_registry}`"
+			)));
+		}
+	} else {
+		if deploy_on_push {
+			return Err(AppError::InvalidInput(format!(
+				"Only Patr's in-build registry (--registry {patr_registry}) supports \
+				 --deploy-on-push"
+			)));
+		}
+		if has_repository {
+			return Err(AppError::InvalidInput(format!(
+				"--repository need --registry to be `{patr_registry}`"
+			)));
+		}
+		if !has_image {
+			return Err(AppError::InvalidInput(
+				"--image is needed with a registry that isn't the Patr registry".to_string(),
+			));
+		}
 	}
 
 	Ok(())
@@ -319,7 +329,7 @@ async fn split_image(
 	if inputs
 		.registry
 		.get()
-		.is_some_and(|registry| registry == CONTAINER_REGISTRY_URL)
+		.is_some_and(|registry| *registry == ctx.instance.registry())
 	{
 		if inputs.repository.is_given() {
 			return Err(AppError::InvalidInput(
@@ -360,7 +370,7 @@ async fn ask_image(
 	inputs: &mut Inputs<CreateDeployment>,
 	ctx: &WorkspaceContext,
 ) -> Result<bool, AppError> {
-	let patr = CONTAINER_REGISTRY_URL.to_string();
+	let patr = ctx.instance.registry();
 
 	match inputs.registry.get() {
 		Some(registry) if *registry == patr => {
@@ -520,7 +530,7 @@ impl Command for CreateDeployment {
 
 		if inputs.repository.get().is_some() {
 			if inputs.registry.get().is_none() {
-				inputs.registry.set(CONTAINER_REGISTRY_URL.to_string());
+				inputs.registry.set(ctx.instance.registry());
 			}
 		} else if inputs.image.get().is_none() {
 			tagged = ask_image(inputs, ctx).await?;
@@ -633,6 +643,14 @@ impl Command for CreateDeployment {
 			no_timeout,
 		} = self;
 
+		check_image(
+			&ctx.instance.registry(),
+			&registry,
+			repository.is_some(),
+			image.is_some(),
+			deploy_on_push,
+		)?;
+
 		let registry = match (repository, image) {
 			(Some(repository_id), _) => DeploymentRegistry::Internal { repository_id },
 			(None, Some(image_name)) => DeploymentRegistry::External {
@@ -673,6 +691,7 @@ impl Command for CreateDeployment {
 			.collect::<Result<BTreeMap<_, _>, AppError>>()?;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateDeploymentRequest>::builder()
 				.path(CreateDeploymentPath {
 					workspace_id: ctx.workspace_id,

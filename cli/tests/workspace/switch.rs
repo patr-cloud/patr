@@ -62,3 +62,33 @@ async fn saves_nothing_for_a_workspace_the_api_refuses() {
 	);
 	assert!(setup::saved_state().is_none());
 }
+
+/// The saved login is for the server it was saved with, so a workspace of
+/// another server is never saved into it.
+#[tokio::test]
+async fn saves_nothing_for_a_workspace_of_another_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	let result = setup::run(
+		setup::state(ids.current),
+		&[
+			"workspace",
+			"switch",
+			&ids.other.to_string(),
+			"--server",
+			&address,
+			"--token",
+			"patrv1.given-token",
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(&result, Err(AppError::LoggedInElsewhere { .. })),
+		"{result:?}"
+	);
+	assert!(setup::requests(server).await.is_empty());
+	assert!(setup::saved_state().is_none());
+}

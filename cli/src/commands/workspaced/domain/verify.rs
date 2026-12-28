@@ -21,6 +21,7 @@ impl Command for VerifyDomain {
 		let Self { domain: domain_id } = self;
 
 		let domain = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 				.path(GetDomainInfoInWorkspacePath {
 					workspace_id: ctx.workspace_id,
@@ -38,6 +39,7 @@ impl Command for VerifyDomain {
 		.data;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<VerifyDomainInWorkspaceRequest>::builder()
 				.path(VerifyDomainInWorkspacePath {
 					workspace_id: ctx.workspace_id,

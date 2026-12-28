@@ -125,6 +125,37 @@ async fn switch_needs_a_saved_login() {
 	setup::assert_no_writes(server).await;
 }
 
+/// Nor is it switched to a workspace of another server than the one the
+/// login was saved for.
+#[tokio::test]
+async fn switch_needs_a_saved_login_for_the_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	let result = setup::run(
+		setup::state(ids.current),
+		&[
+			"workspace",
+			"create",
+			OTHER_NAME,
+			"--server",
+			&address,
+			"--token",
+			"patrv1.given-token",
+			"--switch",
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(&result, Err(AppError::LoggedInElsewhere { .. })),
+		"{result:?}"
+	);
+	assert!(setup::requests(server).await.is_empty());
+	assert!(setup::saved_state().is_none());
+}
+
 /// On a terminal, the workspace is created and then the question is asked,
 /// with yes as the answer Enter gives.
 #[tokio::test]

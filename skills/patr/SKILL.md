@@ -54,6 +54,7 @@ that applies before starting on the task:
 | `logged_in=no` | Walk the user through logging in. See "Log in". |
 | `logged_in=unknown` | Read the reason after it. A refused or expired token means logging in again; a network error means trying again. |
 | `workspace=none` | List them with `patr workspaces` and ask the user which one, then `patr workspace switch <name>`. If the list is empty, they join or create one at <https://app.patr.cloud>, which shows the invites waiting for them. If the switch is refused, see "The token can't do it" in `references/troubleshooting.md`. |
+| `server=` | The CLI is logged in to a self-hosted Patr at that address, not to Patr's cloud. See "A self-hosted Patr". |
 | `newer_than_skill=` | See "When the CLI and this skill disagree". |
 
 With none of those, the CLI is ready: go on to the task, and leave the check out of your reply. If
@@ -122,6 +123,24 @@ are done, check with `patr info`.
   `references/runners.md` for the second.
 - Logging in makes the first workspace of the account the current one. When `patr workspaces`
   lists more than one, ask which to use before changing anything.
+
+### A self-hosted Patr
+
+Someone who runs their own Patr gives its address, which is the one its dashboard opens at.
+Logging in with `--server` saves it, and every command after that talks to that server:
+
+```sh
+patr login --server https://patr.example.com
+```
+
+- The steps are the ones in "Log in", on that dashboard: the token is made at
+  `https://patr.example.com/profile/api-tokens/new`, and they run the command above in their
+  own terminal. It fails on an address that isn't a self-hosted Patr, before any token is sent.
+- From then on, wherever this skill says `app.patr.cloud`, it is that address, and `patr info`
+  shows it as `Server`. Its registry is at that address too, not at `registry.patr.cloud`.
+- A login is only used with the server it was saved for. `--server` on another command, or
+  `PATR_SERVER`, talks to another server for that one command, and needs `--token` with it.
+- `patr login --server app.patr.cloud` goes back to Patr's cloud.
 
 ### Upgrade
 
@@ -193,16 +212,12 @@ When a command fails and the message doesn't say what to do, read
 
 ## What the CLI can't do
 
-These need the dashboard at <https://app.patr.cloud>. Say so and point there; don't invent a
-command or call the API by hand.
+These need the dashboard, at <https://app.patr.cloud> or at a self-hosted Patr's own address.
+Say so and point there; don't invent a command or call the API by hand.
 
 - Signing up, and changing a password, a name or two-factor settings.
 - Creating, listing or deleting API tokens.
 - Inviting someone to a workspace, accepting an invite, or leaving a workspace.
-
-The CLI talks to Patr's cloud only. It can't be pointed at a self-hosted Patr: no flag, variable
-or build of it changes that, so say so and leave it there. That instance's own dashboard does
-what the CLI would.
 
 ## When the CLI and this skill disagree
 

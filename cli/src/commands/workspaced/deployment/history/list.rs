@@ -22,6 +22,7 @@ impl Command for ListDeployHistory {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,

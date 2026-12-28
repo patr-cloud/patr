@@ -11,6 +11,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunnerSettings<D> {
+	/// The Patr instance the runner connects to. This is `serverUrl` in the
+	/// config, the address a self-hosted instance's dashboard is opened at,
+	/// and is left out for Patr Cloud.
+	#[serde(
+		rename = "serverUrl",
+		default,
+		skip_serializing_if = "Instance::is_cloud"
+	)]
+	pub instance: Instance,
 	/// The workspace ID to connect the runner for.
 	pub workspace_id: Uuid,
 	/// The runner ID to connect the runner for.
@@ -84,6 +93,7 @@ where
 	#[instrument(skip(self))]
 	pub fn into_base(self) -> RunnerSettings<()> {
 		let RunnerSettings {
+			instance,
 			workspace_id,
 			runner_id,
 			api_token,
@@ -94,6 +104,7 @@ where
 		} = self;
 
 		RunnerSettings::<()> {
+			instance,
 			workspace_id,
 			runner_id,
 			api_token,

@@ -4,8 +4,6 @@ use inquire::InquireError;
 use models::{ApiErrorResponse, ErrorType, iaac::IaacError};
 use reqwest::Error as ReqwestError;
 
-use crate::utils::constants;
-
 /// The error type for the CLI application. This is used to handle errors that
 /// occur while executing commands, making requests to the API, and parsing
 /// data.
@@ -14,12 +12,25 @@ pub enum AppError {
 	/// The user is not logged in.
 	#[error("user is not logged in")]
 	NotLoggedIn,
-	/// The user is not in any workspace.
+	/// The saved login is for another instance than the one the command
+	/// talks to. A login is only used with the instance it was saved for, so
+	/// that its token is never sent to another one.
 	#[error(
-		"user is not in any workspace. Join or create one in the dashboard at {}",
-		constants::FRONTEND_BASE_URL
+		"user is not logged in to {instance}. The saved login is for {saved} and is only used \
+		 there: pass --token, or run `patr login --server {instance}`"
 	)]
-	NoWorkspace,
+	LoggedInElsewhere {
+		/// The address of the instance the command talks to
+		instance: String,
+		/// The address of the instance the saved login is for
+		saved: String,
+	},
+	/// The user is not in any workspace.
+	#[error("user is not in any workspace. Join or create one in the dashboard at {dashboard}")]
+	NoWorkspace {
+		/// The address of the dashboard of the instance the command talks to
+		dashboard: String,
+	},
 	/// An upstream error that occurred while making a request to the API.
 	#[error("{error}: {message}")]
 	ApiError {

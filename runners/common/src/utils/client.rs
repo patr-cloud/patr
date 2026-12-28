@@ -23,9 +23,10 @@ use crate::prelude::*;
 #[doc(hidden)]
 static REQUEST_CLIENT: OnceLock<Client> = OnceLock::new();
 
-/// Make an API request to an endpoint
+/// Make an API request to an endpoint of the API at `base_url`.
 #[instrument(skip_all, fields(route = format!("{} {}", E::METHOD, path)))]
 pub async fn make_request<E>(
+	base_url: &str,
 	ApiRequest {
 		path,
 		query,
@@ -56,15 +57,7 @@ where
 	};
 	let builder = REQUEST_CLIENT
 		.get_or_init(initialize_client)
-		.request(
-			E::METHOD,
-			format!(
-				"{}{}{}",
-				models::utils::constants::API_BASE_URL,
-				path,
-				query
-			),
-		)
+		.request(E::METHOD, format!("{}{}{}", base_url, path, query))
 		.headers(
 			headers
 				.to_header_map()
@@ -160,12 +153,16 @@ where
 }
 
 /// Send a streaming request to the API at `base_url` to listen for messages.
+/// A path in `base_url`, as a self-hosted instance's API has, goes before the
+/// endpoint's.
 #[instrument(skip(request), fields(route = format!("{} {}", E::METHOD, request.path)))]
 pub async fn stream_request<E, ServerMsg, ClientMsg>(
 	base_url: &str,
 	request: ApiRequest<E>,
 ) -> Result<
-	impl Stream<Item = Result<ServerMsg, ErrorType>> + Sink<ClientMsg, Error: Debug>,
+	impl Stream<Item = Result<ServerMsg, ErrorType>>
+	+ Sink<ClientMsg, Error: Debug>
+	+ use<E, ServerMsg, ClientMsg>,
 	ApiErrorResponse,
 >
 where
@@ -189,6 +186,12 @@ where
 		"" | "=" => String::new(),
 		query => format!("?{query}"),
 	};
+	let address = base_url
+		.trim_start_matches("https://")
+		.trim_start_matches("http://");
+	let (authority, base_path) = address
+		.find('/')
+		.map_or((address, ""), |index| address.split_at(index));
 	let mut client_request = Uri::builder()
 		.scheme(
 			if base_url.starts_with("https") {
@@ -197,12 +200,8 @@ where
 				"ws"
 			},
 		)
-		.authority(
-			base_url
-				.trim_start_matches("https://")
-				.trim_start_matches("http://"),
-		)
-		.path_and_query(format!("{}{}", request.path, query))
+		.authority(authority)
+		.path_and_query(format!("{}{}{}", base_path, request.path, query))
 		.build()
 		.map_err(|err| ApiErrorResponse {
 			status_code: StatusCode::INTERNAL_SERVER_ERROR,

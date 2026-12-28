@@ -1,6 +1,5 @@
 use std::{sync::OnceLock, time::Duration};
 
-use models::utils::constants;
 use reqwest::Client;
 
 use crate::prelude::*;
@@ -31,13 +30,15 @@ struct ReadSecretResponseValue {
 #[doc(hidden)]
 static REQUEST_CLIENT: OnceLock<Client> = OnceLock::new();
 
-/// Read a secret's value from `openbao.patr.cloud`, which proxies OpenBao.
+/// Read a secret's value from the instance's secret store proxy
+/// (`openbao.patr.cloud` on Patr Cloud), which proxies OpenBao.
 ///
 /// This talks OpenBao's own KV v2 API rather than a Patr endpoint, and
 /// authenticates the way the log and metric proxies do: Basic auth carrying
 /// `{runner_id}:{api_token}`. The value is never logged.
 #[instrument(skip_all, fields(secret_id = %secret_id))]
 pub async fn get_secret_value(
+	instance: &Instance,
 	runner_id: Uuid,
 	api_token: &BearerToken,
 	workspace_id: Uuid,
@@ -47,7 +48,7 @@ pub async fn get_secret_value(
 		.get_or_init(initialize_client)
 		.get(format!(
 			"{}/v1/secret/data/{}/{}",
-			constants::OPENBAO_BASE_URL,
+			instance.openbao(),
 			workspace_id,
 			secret_id
 		))

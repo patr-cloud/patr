@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use models::api::workspace::secret::*;
 use time::OffsetDateTime;
 
-use super::*;
+use super::{list::mount_self_hosted_deployment, *};
 use crate::apply::mount_repository_info;
 
 /// A secret a variable of the deployment comes from.
@@ -234,4 +234,28 @@ async fn shows_ids_for_what_it_cannot_view() {
 			output.text
 		);
 	}
+}
+
+/// On a self-hosted server, an image in the Patr registry is on the server's
+/// own address.
+#[tokio::test]
+async fn shows_an_image_on_the_registry_of_a_self_hosted_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	let image =
+		mount_self_hosted_deployment(server, ids.workspace, ids.runner, ids.machine_type).await;
+
+	let output = setup::run(
+		setup::self_hosted_state(ids.workspace),
+		&["deployment", "info", &list::deployment_id(0).to_string()],
+	)
+	.await
+	.expect("deployment info failed");
+
+	assert!(
+		cell(&output.text, "Image").contains(&image),
+		"{}",
+		output.text
+	);
 }

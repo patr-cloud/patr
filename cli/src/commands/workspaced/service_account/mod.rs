@@ -110,6 +110,7 @@ async fn get_service_account(
 	service_account_id: Uuid,
 ) -> Result<GetServiceAccountInfoResponse, AppError> {
 	Ok(make_request(
+		&ctx.instance,
 		ApiRequest::<GetServiceAccountInfoRequest>::builder()
 			.path(GetServiceAccountInfoPath {
 				workspace_id: ctx.workspace_id,
@@ -139,6 +140,7 @@ impl Searchable for ServiceAccount {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListServiceAccountsRequest>::builder()
 				.path(ListServiceAccountsPath {
 					workspace_id: ctx.workspace_id,

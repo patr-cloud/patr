@@ -61,6 +61,7 @@ impl Command for CreateRole {
 		} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateNewRoleRequest>::builder()
 				.path(CreateNewRolePath {
 					workspace_id: ctx.workspace_id,

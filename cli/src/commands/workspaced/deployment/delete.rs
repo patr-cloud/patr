@@ -24,6 +24,7 @@ impl Command for DeleteDeployment {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -49,6 +50,7 @@ impl Command for DeleteDeployment {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteDeploymentRequest>::builder()
 				.path(DeleteDeploymentPath {
 					workspace_id: ctx.workspace_id,

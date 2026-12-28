@@ -16,6 +16,7 @@ impl Command for ListDomains {
 
 		let domains = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
 					.path(ListDomainsInWorkspacePath {
 						workspace_id: ctx.workspace_id,

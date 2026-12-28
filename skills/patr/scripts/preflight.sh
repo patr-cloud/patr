@@ -90,6 +90,10 @@ who="$("$bin" -o json info 2>&1)"
 email="$(field "$who" email)"
 if [ -n "$email" ]; then
 	echo "logged_in=yes ($email)"
+	server="$(field "$who" serverUrl)"
+	if [ -n "$server" ]; then
+		echo "server=$server"
+	fi
 	workspace="$(field "$("$bin" -o json workspace info 2>/dev/null)" name)"
 	echo "workspace=${workspace:-none}"
 elif [ "$(field "$who" message)" = "user is not logged in" ]; then

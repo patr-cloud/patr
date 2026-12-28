@@ -24,6 +24,7 @@ impl Command for RenameWorkspace {
 		} = self;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateWorkspaceInfoRequest>::builder()
 				.path(UpdateWorkspaceInfoPath { workspace_id })
 				.headers(UpdateWorkspaceInfoRequestHeaders {

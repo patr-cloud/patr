@@ -40,6 +40,7 @@ impl Command for DeleteServiceAccount {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteServiceAccountRequest>::builder()
 				.path(DeleteServiceAccountPath {
 					workspace_id: ctx.workspace_id,

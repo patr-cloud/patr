@@ -20,6 +20,7 @@ impl Command for ListPermissions {
 		let Self {} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListAllPermissionsRequest>::builder()
 				.path(ListAllPermissionsPath {
 					workspace_id: ctx.workspace_id,

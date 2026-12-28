@@ -10,6 +10,7 @@ do, do that.
 | `Missing a required input` and a list of flags | You have no terminal, so it couldn't ask. | Run it again with those flags. For `--token` on `patr login`, see "Log in" in `SKILL.md`. For `--workspace`, `patr workspaces`, ask which, then `patr workspace switch acme`. |
 | `This needs to be confirmed. Pass -y …` | It deletes or replaces something. | Tell the user what, and add `-y` only on their say. |
 | `user is not logged in` | No saved login. | "Log in" in `SKILL.md`. |
+| `user is not logged in to` an address | The saved login is for another server than the one `--server` or `PATR_SERVER` names, and is never sent to it. | Leave the server out to use the saved one, or see "A self-hosted Patr" in `SKILL.md`. |
 | `user is not in any workspace` | The account is in none, so there is nothing to pick from. | They join or create one at <https://app.patr.cloud>, which shows the invites waiting for them, then switch it on for their token: see "The token can't do it" below. |
 | `unrecognized subcommand` or `unexpected argument` | The installed CLI doesn't have it: it is older than this skill, or the flag was guessed. | Check the command's `--help`. If it isn't there, "Upgrade" in `SKILL.md`. |
 | `no … named …` | Nothing in this workspace has that name. | List that kind of thing. It may be in another workspace: `-w`. |
@@ -69,11 +70,13 @@ The quick ones:
 
 ## Building or pushing an image
 
-- `Not logged in to registry.patr.cloud`: run `patr registry login`, then the command again.
+- `Not logged in to` the registry, which is `registry.patr.cloud` or a self-hosted Patr's own
+  address: run `patr registry login`, then the command again.
 - `docker` isn't found or can't connect: Docker has to be installed and running on this machine
   for `registry build`, `registry push` and `registry login`. That is for the user to start.
 - On macOS, `registry login` can fail on a keychain entry that already exists. Run
-  `docker logout registry.patr.cloud`, then log in again.
+  `docker logout registry.patr.cloud`, or `docker logout` with a self-hosted Patr's own address,
+  then log in again.
 
 ## The CLI itself
 

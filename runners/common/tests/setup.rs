@@ -91,6 +91,7 @@ pub async fn setup() -> TestSetup {
 	let db_path = temp_dir.path().join("test.db");
 
 	let config = RunnerSettings {
+		instance: Instance::Cloud,
 		workspace_id: Uuid::new_v4(),
 		runner_id: Uuid::new_v4(),
 		api_token: "test-token".parse().unwrap(),

@@ -1,6 +1,7 @@
 use std::io::IsTerminal;
 
 use inquire::Confirm;
+use models::api::{DeploymentType, GetApiEnvironmentRequest, GetApiEnvironmentRequestHeaders};
 
 use crate::prelude::*;
 
@@ -27,15 +28,82 @@ pub struct LocalContext {
 	pub output: OutputType,
 	/// Whether the command is run in a terminal
 	pub tty: bool,
+	/// The instance the command talks to: the one `--server` named, or else
+	/// the saved one
+	pub instance: Instance,
 }
 
 impl LocalContext {
 	/// Creates the context
-	pub fn new(state: AppState, output: OutputType) -> Self {
+	pub fn new(state: AppState, args: &GlobalArgs) -> Self {
+		let GlobalArgs { output, server } = args;
+		let instance = server.clone().unwrap_or_else(|| state.instance.clone());
+
 		Self {
 			state,
-			output,
+			output: *output,
 			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+			instance,
+		}
+	}
+
+	/// Whether there is a saved login the command can use. A login is only
+	/// used with the instance it was saved for, so that its token is never
+	/// sent to another one.
+	pub fn is_logged_in(&self) -> bool {
+		self.state.is_logged_in() && self.instance == self.state.instance
+	}
+
+	/// Why the command has no saved login to use: there is none, or it is
+	/// for another instance than the one the command talks to
+	pub fn not_logged_in(&self) -> AppError {
+		if self.state.is_logged_in() && self.instance != self.state.instance {
+			AppError::LoggedInElsewhere {
+				instance: self.instance.to_string(),
+				saved: self.state.instance.to_string(),
+			}
+		} else {
+			AppError::NotLoggedIn
+		}
+	}
+
+	/// Asks a self-hosted instance whether it is one, before a command saves
+	/// it or sends a token to it. Nothing is sent with this but the question,
+	/// and Patr Cloud isn't asked.
+	pub async fn check_server(&self) -> Result<(), AppError> {
+		let Self { instance, .. } = self;
+
+		if instance.is_cloud() {
+			return Ok(());
+		}
+
+		let deployment_type = make_request(
+			instance,
+			ApiRequest::<GetApiEnvironmentRequest>::builder()
+				.headers(GetApiEnvironmentRequestHeaders {
+					user_agent: constants::USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+		.map_err(|error| {
+			AppError::InvalidInput(format!(
+				"{instance} didn't answer as a Patr server ({}). Give the address its dashboard \
+				 is opened at",
+				error.body.message
+			))
+			.for_flag("--server")
+		})?
+		.body
+		.deployment_type;
+
+		match deployment_type {
+			DeploymentType::SelfHosted { .. } => Ok(()),
+			DeploymentType::Cloud => Err(AppError::InvalidInput(format!(
+				"{instance} answered as Patr Cloud, not as a self-hosted server. Leave --server \
+				 out to use Patr Cloud"
+			))
+			.for_flag("--server")),
 		}
 	}
 

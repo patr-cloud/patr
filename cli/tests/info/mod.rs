@@ -1,6 +1,8 @@
 //! `patr info`, and through it what every command that calls the API does
 //! with `--token` and the saved login.
 
+pub mod server;
+
 use cli::prelude::*;
 use wiremock::{
 	Mock,

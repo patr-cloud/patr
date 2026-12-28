@@ -22,6 +22,7 @@ impl Command for ListImages {
 
 		let manifests = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
 					.path(ListContainerRepositoryManifestsPath {
 						workspace_id: ctx.workspace_id,

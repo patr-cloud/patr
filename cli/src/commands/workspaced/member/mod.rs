@@ -108,6 +108,7 @@ async fn pick_member(
 async fn list_members(ctx: &WorkspaceContext) -> Result<Vec<WorkspaceMember>, AppError> {
 	every_page(async |page| {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListUsersInWorkspaceRequest>::builder()
 				.path(ListUsersInWorkspacePath {
 					workspace_id: ctx.workspace_id,

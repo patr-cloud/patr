@@ -31,6 +31,7 @@ pub struct UpdateRole {
 /// changed
 async fn get_role(ctx: &WorkspaceContext, role_id: Uuid) -> Result<GetRoleInfoResponse, AppError> {
 	let response = make_request(
+		&ctx.instance,
 		ApiRequest::<GetRoleInfoRequest>::builder()
 			.path(GetRoleInfoPath {
 				workspace_id: ctx.workspace_id,
@@ -153,6 +154,7 @@ impl Command for UpdateRole {
 		let name = name.unwrap_or(role.data.name);
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateRoleRequest>::builder()
 				.path(UpdateRolePath {
 					workspace_id: ctx.workspace_id,

@@ -63,6 +63,7 @@ impl Searchable for Permission {
 		let query = query.to_lowercase();
 
 		let permissions = make_request(
+			&ctx.instance,
 			ApiRequest::<ListAllPermissionsRequest>::builder()
 				.path(ListAllPermissionsPath {
 					workspace_id: ctx.workspace_id,

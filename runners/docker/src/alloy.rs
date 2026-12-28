@@ -25,25 +25,7 @@ pub async fn reconcile(
 	settings: &RunnerSettings<DockerSettings>,
 	hash: &str,
 ) -> Result<String, RunnerError> {
-	let RunnerSettings {
-		workspace_id,
-		runner_id,
-		api_token,
-		..
-	} = settings;
-
-	let loki_url = match settings.environment {
-		RunningEnvironment::Production => "https://loki.patr.cloud",
-		RunningEnvironment::Development => "http://host.docker.internal:3003",
-	};
-
-	let mimir_url = match settings.environment {
-		RunningEnvironment::Production => "https://mimir.patr.cloud",
-		RunningEnvironment::Development => "http://host.docker.internal:3005",
-	};
-
-	let alloy_config_text =
-		generate_alloy_config(workspace_id, runner_id, api_token, loki_url, mimir_url);
+	let alloy_config_text = generate_alloy_config(settings);
 
 	// Create or reuse the Docker config for Alloy (content-hash naming)
 	let (alloy_config_id, alloy_config_name) = crate::utils::ensure_config(
@@ -199,12 +181,35 @@ pub async fn reconcile(
 
 /// Generate the Alloy configuration string with interpolated values.
 fn generate_alloy_config(
-	workspace_id: &Uuid,
-	runner_id: &Uuid,
-	api_token: &BearerToken,
-	loki_url: &str,
-	mimir_url: &str,
+	RunnerSettings {
+		instance,
+		workspace_id,
+		runner_id,
+		api_token,
+		environment,
+		..
+	}: &RunnerSettings<DockerSettings>,
 ) -> String {
+	let loki_url = match (instance, environment) {
+		(Instance::SelfHosted(_), _) => instance.loki(),
+		(Instance::Cloud, RunningEnvironment::Production) => {
+			String::from("https://loki.patr.cloud")
+		}
+		(Instance::Cloud, RunningEnvironment::Development) => {
+			String::from("http://host.docker.internal:3003")
+		}
+	};
+
+	let mimir_url = match (instance, environment) {
+		(Instance::SelfHosted(_), _) => instance.mimir(),
+		(Instance::Cloud, RunningEnvironment::Production) => {
+			String::from("https://mimir.patr.cloud")
+		}
+		(Instance::Cloud, RunningEnvironment::Development) => {
+			String::from("http://host.docker.internal:3005")
+		}
+	};
+
 	format!(
 		r#"
 discovery.docker "patr" {{
@@ -511,4 +516,89 @@ prometheus.remote_write "mimir" {{
 		mimir_url = mimir_url,
 		api_token = api_token.0.token(),
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The Alloy config of a runner of `instance` that runs in `environment`.
+	fn alloy_config(instance: Instance, environment: RunningEnvironment) -> String {
+		generate_alloy_config(&RunnerSettings {
+			instance,
+			workspace_id: Uuid::nil(),
+			runner_id: Uuid::nil(),
+			api_token: "test-token".parse().unwrap(),
+			user_agent: "docker-tests/0.1.0".parse().unwrap(),
+			environment,
+			database: DatabaseConfig {
+				file: String::from("runner.db"),
+				connection_limit: 5,
+			},
+			data: DockerSettings {
+				docker_swarm_listen_addr: String::from("127.0.0.1:2377"),
+				ingress_http_listen_port: 80,
+				ingress_https_listen_port: 443,
+				runner_exposure_type: RunnerExposureType::Private,
+				enable_ipv6: true,
+			},
+		})
+	}
+
+	/// Where a config has Alloy push to: logs first, then metrics.
+	fn push_urls(config: &str) -> Vec<&str> {
+		config
+			.lines()
+			.filter_map(|line| line.trim().strip_prefix("url = "))
+			.collect()
+	}
+
+	/// On Patr Cloud, Alloy pushes where it did before a runner had an
+	/// instance, which the environment alone decides: to Patr Cloud in
+	/// production, and to the API on the host in development, in a debug and a
+	/// release build alike.
+	#[test]
+	fn a_cloud_runner_pushes_where_its_environment_says() {
+		assert_eq!(
+			push_urls(&alloy_config(
+				Instance::Cloud,
+				RunningEnvironment::Production
+			)),
+			[
+				r#""https://loki.patr.cloud/loki/api/v1/push""#,
+				r#""https://mimir.patr.cloud/api/v1/push""#,
+			]
+		);
+		assert_eq!(
+			push_urls(&alloy_config(
+				Instance::Cloud,
+				RunningEnvironment::Development
+			)),
+			[
+				r#""http://host.docker.internal:3003/loki/api/v1/push""#,
+				r#""http://host.docker.internal:3005/api/v1/push""#,
+			]
+		);
+	}
+
+	/// A self-hosted instance serves its log and metric proxies under `/loki`
+	/// and `/mimir`, and that is where Alloy pushes, whatever the environment.
+	#[test]
+	fn a_self_hosted_runner_pushes_to_its_instance() {
+		for environment in [
+			RunningEnvironment::Production,
+			RunningEnvironment::Development,
+		] {
+			assert_eq!(
+				push_urls(&alloy_config(
+					"https://patr.example.com".parse().unwrap(),
+					environment
+				)),
+				[
+					r#""https://patr.example.com/loki/loki/api/v1/push""#,
+					r#""https://patr.example.com/mimir/api/v1/push""#,
+				]
+			);
+		}
+	}
 }

@@ -46,4 +46,20 @@ export const useRegistryHost = () => {
 	};
 };
 
+/**
+ * The address the CLI takes as `--server`: nothing on cloud, where commands
+ * need no flag, and the instance's own address on self-hosted. A placeholder
+ * until that has loaded.
+ */
+export const useServerUrl = () => {
+	if (IS_CLOUD) return () => undefined;
+
+	const apiEnvironment = useApiEnvironmentQuery();
+	return () => {
+		// Read through `isSuccess` so a pending fetch doesn't suspend the page.
+		const data = apiEnvironment.isSuccess ? apiEnvironment.data : undefined;
+		return data?.deploymentType === "selfHosted" ? `https://${data.baseDomain}` : "<server-url>";
+	};
+};
+
 export default useApiEnvironmentQuery;

@@ -16,6 +16,7 @@ impl Command for ListRepositories {
 
 		let repositories = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListContainerRepositoriesRequest>::builder()
 					.path(ListContainerRepositoriesPath {
 						workspace_id: ctx.workspace_id,

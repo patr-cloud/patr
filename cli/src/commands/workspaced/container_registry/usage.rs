@@ -15,6 +15,7 @@ impl Command for RegistryUsage {
 		let Self {} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRegistryUsageRequest>::builder()
 				.path(GetContainerRegistryUsagePath {
 					workspace_id: ctx.workspace_id,

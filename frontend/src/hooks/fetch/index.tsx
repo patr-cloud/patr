@@ -1,4 +1,4 @@
-import useApiEnvironmentQuery, { useRegistryHost } from "./api-environment";
+import useApiEnvironmentQuery, { useRegistryHost, useServerUrl } from "./api-environment";
 import usePermissionsQuery from "./permissions";
 import useResourcesInfoQuery from "./resources";
 import useWorkspacesQuery from "./workspaces";
@@ -38,6 +38,7 @@ import { useApiVersionQuery } from "./version";
 export {
 	useApiEnvironmentQuery,
 	useRegistryHost,
+	useServerUrl,
 	useDeploymentsQuery,
 	useDeploymentInfoQuery,
 	useDeploymentMetricsQuery,

@@ -24,28 +24,6 @@ use crate::{prelude::*, tui::Input};
 pub mod constants {
 	use headers::UserAgent;
 
-	/// The base URL for the Patr API.
-	///
-	/// `PATR_TEST_API_BASE_URL` is a test-only hook: the integration suite sets
-	/// it so the CLI talks to a stub server instead of a real API. Only a debug
-	/// build reads it, so a release binary always gets `https://api.patr.cloud`,
-	/// whatever it was built with.
-	pub const API_BASE_URL: &str = if cfg!(debug_assertions) {
-		match option_env!("PATR_TEST_API_BASE_URL") {
-			Some(url) => url,
-			None => "http://localhost:3000",
-		}
-	} else {
-		"https://api.patr.cloud"
-	};
-
-	/// The base URL for the Patr Frontend
-	pub const FRONTEND_BASE_URL: &str = if cfg!(debug_assertions) {
-		"http://localhost:3001"
-	} else {
-		"https://app.patr.cloud"
-	};
-
 	/// The user agent for the CLI
 	pub const USER_AGENT: UserAgent = UserAgent::from_static(concat!(
 		"patr-cli/",
@@ -219,6 +197,7 @@ pub async fn resources_info(
 	}
 
 	let response = make_request(
+		&ctx.instance,
 		ApiRequest::<GetResourcesInfoRequest>::builder()
 			.path(GetResourcesInfoPath {
 				workspace_id: ctx.workspace_id,

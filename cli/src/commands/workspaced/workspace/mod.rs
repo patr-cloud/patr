@@ -111,6 +111,7 @@ impl Searchable for Workspace {
 		}
 
 		let workspaces = make_request(
+			&ctx.instance,
 			ApiRequest::<ListUserWorkspacesRequest>::builder()
 				.headers(ListUserWorkspacesRequestHeaders {
 					authorization: ctx.actor.token().clone(),

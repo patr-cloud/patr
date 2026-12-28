@@ -81,13 +81,10 @@ impl Context for AuthContext {
 						.for_flag("--token")
 				})?
 			}
-			None => {
-				let AuthState::LoggedIn { token, .. } = &local.state.auth else {
-					return Err(AppError::NotLoggedIn);
-				};
-
-				token.clone()
-			}
+			None => match &local.state.auth {
+				AuthState::LoggedIn { token, .. } if local.is_logged_in() => token.clone(),
+				_ => return Err(local.not_logged_in()),
+			},
 		};
 
 		Ok(Self {
