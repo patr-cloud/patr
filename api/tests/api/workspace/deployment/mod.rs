@@ -2160,7 +2160,7 @@ async fn external_deployment_on_patr_registry_host_stays_external() {
 		.id;
 
 	let registry = DeploymentRegistry::External {
-		registry: models::utils::constants::CONTAINER_REGISTRY_URL.to_string(),
+		registry: models::utils::Instance::Cloud.registry(),
 		image_name: format!("{}/{}", workspace.id, repo.name),
 	};
 	let mut body = patr_body(repo.id, runner.id, mt);
