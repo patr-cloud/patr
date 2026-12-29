@@ -23,7 +23,7 @@ export const useInvitesQuery = () => {
 			meta: { errorMessage: "Failed to fetch invites" },
 			queryFn: async () => {
 				const response = await httpRequest<ListWorkspaceInvitesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user/invite`,
+					`/api/workspace/${wsId}/rbac/user/invite`,
 					{ method: "GET" }
 				);
 
@@ -51,10 +51,9 @@ export const useUserInvitesQuery = () => {
 			// Keeps the rows in place on a refetch, so it can't swallow a click on one.
 			reconcile: "id",
 			queryFn: async () => {
-				const response = await httpRequest<ListUserWorkspaceInvitesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/workspace-invite`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListUserWorkspaceInvitesResponse>("/api/user/workspace-invite", {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);

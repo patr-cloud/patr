@@ -41,7 +41,7 @@ const UserSettingsInfoSection = () => {
 				firstName: firstName() ?? "",
 				lastName: lastName() ?? "",
 			};
-			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user`, {
+			const response = await httpRequest("/api/user", {
 				method: "PATCH",
 				body: JSON.stringify(body),
 			});

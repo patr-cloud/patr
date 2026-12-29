@@ -1,6 +1,7 @@
 import { createMiddleware } from "@solidjs/start/middleware";
 import type { RenewAccessTokenResponse } from "~/bindings";
 import type { AuthState } from "~/hooks/state-hooks";
+import { API_URL } from "~/utils/env";
 
 const AUTH_COOKIE = "authState";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days, matches the client's cookieStorage
@@ -77,7 +78,7 @@ export default createMiddleware({
 		// single-use and rotate, so the new pair is persisted via Set-Cookie.
 		let next: AuthState | null = null;
 		try {
-			const resp = await fetch(`${import.meta.env.VITE_BASE_URL}/api/auth/access-token`, {
+			const resp = await fetch(`${API_URL}/api/auth/access-token`, {
 				method: "GET",
 				headers: { Authorization: `Bearer ${auth.refreshToken}` },
 			});

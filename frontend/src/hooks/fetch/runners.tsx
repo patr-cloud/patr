@@ -26,10 +26,9 @@ export const useRunnersQuery = () => {
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch runners" },
 			queryFn: async () => {
-				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListRunnersForWorkspaceResponse>(`/api/workspace/${wsId}/runner`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -75,7 +74,7 @@ export const useRunnersInfiniteQuery = (search?: Accessor<string>) => {
 			initialPageParam: 0,
 			queryFn: async ({ pageParam }: { pageParam: number }): Promise<RunnerPage> => {
 				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner?page=${pageParam}&count=${RUNNER_PICKER_PAGE_SIZE}${searchParam}`,
+					`/api/workspace/${wsId}/runner?page=${pageParam}&count=${RUNNER_PICKER_PAGE_SIZE}${searchParam}`,
 					{ method: "GET" }
 				);
 
@@ -110,10 +109,9 @@ export const useRunnerInfoQuery = (id: Accessor<string>) => {
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!runnerId,
 			meta: { errorMessage: "Failed to fetch runner info" },
 			queryFn: async () => {
-				const response = await httpRequest<GetRunnerInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner/${runnerId}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<GetRunnerInfoResponse>(`/api/workspace/${wsId}/runner/${runnerId}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -149,7 +147,7 @@ export const useRunnersListQuery = (page: Accessor<string | undefined>, count: A
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<ListRunnersForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner${qs}`,
+					`/api/workspace/${wsId}/runner${qs}`,
 					{ method: "GET" }
 				);
 
@@ -190,7 +188,7 @@ export const useRunnerDeploymentsQuery = (
 			meta: { errorMessage: "Failed to fetch deployments for runner" },
 			queryFn: async () => {
 				const response = await httpRequest<ListDeploymentResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment?search[runner]=${rid}&page=${p}&count=${c}`,
+					`/api/workspace/${wsId}/deployment?search[runner]=${rid}&page=${p}&count=${c}`,
 					{ method: "GET" }
 				);
 

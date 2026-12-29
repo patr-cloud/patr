@@ -61,12 +61,9 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 				: "Loading...";
 
 	const { execute: deleteUrl, isLoading: isDeleting } = createAuthenticatedAction(async ({ workspaceId }) => {
-		const response = await httpRequest<void>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url/${props.managedUrl.id}`,
-			{
-				method: "DELETE",
-			}
-		);
+		const response = await httpRequest<void>(`/api/workspace/${workspaceId}/managed-url/${props.managedUrl.id}`, {
+			method: "DELETE",
+		});
 
 		if (!response.ok) {
 			console.error("Failed to delete managed URL:", response.data.error);
@@ -251,7 +248,7 @@ const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
 			};
 
 			const response = await httpRequest<UpdateManagedURLResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url/${props.managedUrl.id}`,
+				`/api/workspace/${workspaceId}/managed-url/${props.managedUrl.id}`,
 				{
 					method: "POST",
 					body: JSON.stringify(requestBody),

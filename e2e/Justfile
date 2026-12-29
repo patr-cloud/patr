@@ -59,7 +59,7 @@ export PATR__OPEN_BAO__TOKEN                    := "e2e-root-token"
 
 export VINXI_PORT := "13030"
 export FRONTEND_URL := "http://localhost:13030"
-export VITE_BASE_URL := "http://localhost:3001"
+export API_URL := "http://localhost:3001"
 # Build the frontend in cloud mode so it matches the cloud-feature API the suite
 # spawns. Without this IS_CLOUD is false (self-hosted) and the cloud-only parts
 # the suite drives — GitHub login, workspace creation, the workspace switcher —

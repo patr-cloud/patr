@@ -36,10 +36,9 @@ export const useDeploymentsQuery = (page: Accessor<string | undefined>, count: A
 				if (c) params.set("count", c);
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
-				const response = await httpRequest<ListDeploymentResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment${qs}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListDeploymentResponse>(`/api/workspace/${wsId}/deployment${qs}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -72,7 +71,7 @@ export const useDeploymentInfoQuery = (id: Accessor<string>) => {
 					: false,
 			queryFn: async () => {
 				const response = await httpRequest<GetDeploymentInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment/${deploymentId}`,
+					`/api/workspace/${wsId}/deployment/${deploymentId}`,
 					{ method: "GET" }
 				);
 

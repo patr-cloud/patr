@@ -36,7 +36,7 @@ export const useManagedUrlsQuery = (
 				const qs = params.size > 0 ? `&${params.toString()}` : "";
 
 				const response = await httpRequest<ListManagedURLResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/managed-url?search[domainId]=${dId}${qs}`,
+					`/api/workspace/${wsId}/managed-url?search[domainId]=${dId}${qs}`,
 					{ method: "GET" }
 				);
 

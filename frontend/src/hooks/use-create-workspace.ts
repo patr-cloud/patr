@@ -53,7 +53,7 @@ export function useCreateWorkspace(options: UseCreateWorkspaceOptions = {}) {
 			return;
 		}
 
-		const response = await httpRequest<CreateWorkspaceResponse>(`${import.meta.env.VITE_BASE_URL}/api/workspace`, {
+		const response = await httpRequest<CreateWorkspaceResponse>("/api/workspace", {
 			method: "POST",
 			body: JSON.stringify({ name }),
 		});

@@ -34,10 +34,9 @@ export const useRolesQuery = (page: Accessor<string | undefined>, count: Accesso
 				if (c) params.set("count", c);
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
-				const response = await httpRequest<ListAllRolesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${qs}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListAllRolesResponse>(`/api/workspace/${wsId}/rbac/role${qs}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -77,10 +76,9 @@ export const useAllRolesQuery = (
 				if (c) params.set("count", c);
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
-				const response = await httpRequest<ListAllRolesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role${qs}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListAllRolesResponse>(`/api/workspace/${wsId}/rbac/role${qs}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -128,7 +126,7 @@ const useRolesInfiniteQuery = (search: Accessor<string>, workspaceId?: Accessor<
 			initialPageParam: 0,
 			queryFn: async ({ pageParam }: { pageParam: number }): Promise<RolePage> => {
 				const response = await httpRequest<ListAllRolesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role?page=${pageParam}&count=${ROLE_PICKER_PAGE_SIZE}${searchParam}`,
+					`/api/workspace/${wsId}/rbac/role?page=${pageParam}&count=${ROLE_PICKER_PAGE_SIZE}${searchParam}`,
 					{ method: "GET" }
 				);
 
@@ -210,10 +208,9 @@ export const useRolePicker = (boundRoleIds: Accessor<string[]>, workspaceId?: Ac
 
 /** Fetches one role, for [useRoleInfoQuery] and [useRolePicker]'s name lookups. */
 const fetchRoleInfo = async (workspaceId: string, roleId: string) => {
-	const response = await httpRequest<GetRoleInfoResponse>(
-		`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/role/${roleId}`,
-		{ method: "GET" }
-	);
+	const response = await httpRequest<GetRoleInfoResponse>(`/api/workspace/${workspaceId}/rbac/role/${roleId}`, {
+		method: "GET",
+	});
 
 	if (!response.ok) {
 		throw new Error(response.data.error);
@@ -256,7 +253,7 @@ export const useRoleBindingsQuery = (roleId: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch the role's bindings" },
 			queryFn: async () => {
 				const response = await httpRequest<ListRoleBindingsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role/${id}/bindings`,
+					`/api/workspace/${wsId}/rbac/role/${id}/bindings`,
 					{ method: "GET" }
 				);
 

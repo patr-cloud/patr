@@ -35,7 +35,7 @@ export const useSecretsQuery = (page: Accessor<string | undefined>, count: Acces
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<ListSecretsForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret${qs}`,
+					`/api/workspace/${wsId}/secret${qs}`,
 					{ method: "GET" }
 				);
 
@@ -65,10 +65,9 @@ export const useSecretInfoQuery = (id: Accessor<string>) => {
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!secretId,
 			meta: { errorMessage: "Failed to fetch secret info" },
 			queryFn: async () => {
-				const response = await httpRequest<GetSecretInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret/${secretId}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<GetSecretInfoResponse>(`/api/workspace/${wsId}/secret/${secretId}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -104,7 +103,7 @@ export const useSecretDeploymentsQuery = (id: Accessor<string>) => {
 			initialPageParam: 0,
 			queryFn: async ({ pageParam }: { pageParam: number }): Promise<SecretDeploymentPage> => {
 				const response = await httpRequest<ListSecretDeploymentsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret/${secretId}/deployment?page=${pageParam}&count=${SECRET_DEPLOYMENTS_PAGE_SIZE}`,
+					`/api/workspace/${wsId}/secret/${secretId}/deployment?page=${pageParam}&count=${SECRET_DEPLOYMENTS_PAGE_SIZE}`,
 					{ method: "GET" }
 				);
 

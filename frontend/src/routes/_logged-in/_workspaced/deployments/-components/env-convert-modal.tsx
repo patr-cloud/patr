@@ -78,10 +78,10 @@ const EnvConvertModal = (props: EnvConvertModalProps) => {
 		setError("");
 
 		const body: CreateSecretRequest = { name: name().trim(), value: value() };
-		const response = await httpRequest<CreateSecretResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret`,
-			{ method: "POST", body: JSON.stringify(body) }
-		);
+		const response = await httpRequest<CreateSecretResponse>(`/api/workspace/${wsId}/secret`, {
+			method: "POST",
+			body: JSON.stringify(body),
+		});
 
 		setSubmitting(false);
 

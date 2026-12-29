@@ -60,10 +60,10 @@ const AcceptInvite = () => {
 
 		changeStatus("loading");
 		const body: PreviewWorkspaceInviteRequest = { inviteId };
-		const response = await httpRequest<PreviewWorkspaceInviteResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/user/workspace-invite/preview`,
-			{ method: "POST", body: JSON.stringify(body) }
-		);
+		const response = await httpRequest<PreviewWorkspaceInviteResponse>("/api/user/workspace-invite/preview", {
+			method: "POST",
+			body: JSON.stringify(body),
+		});
 
 		if (response.ok) {
 			setWorkspaceName(response.data.workspaceName);

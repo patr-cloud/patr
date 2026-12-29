@@ -44,7 +44,7 @@ export const useContainerRegistriesQuery = (
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<ListContainerRepositoriesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry${qs}`,
+					`/api/workspace/${wsId}/container-registry${qs}`,
 					{ method: "GET" }
 				);
 
@@ -95,7 +95,7 @@ export const useContainerRegistriesInfiniteQuery = (search?: Accessor<string>) =
 			initialPageParam: 0,
 			queryFn: async ({ pageParam }: { pageParam: number }): Promise<RepositoryPage> => {
 				const response = await httpRequest<ListContainerRepositoriesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry?page=${pageParam}&count=${REPOSITORY_PICKER_PAGE_SIZE}${searchParam}`,
+					`/api/workspace/${wsId}/container-registry?page=${pageParam}&count=${REPOSITORY_PICKER_PAGE_SIZE}${searchParam}`,
 					{ method: "GET" }
 				);
 
@@ -131,7 +131,7 @@ export const useContainerRegistryInfoQuery = (id: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch repository info" },
 			queryFn: async () => {
 				const response = await httpRequest<GetContainerRepositoryInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${repoId}`,
+					`/api/workspace/${wsId}/container-registry/${repoId}`,
 					{ method: "GET" }
 				);
 
@@ -162,7 +162,7 @@ export const useContainerManifestsQuery = (repoId: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch manifests" },
 			queryFn: async () => {
 				const response = await httpRequest<ListContainerRepositoryManifestsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/manifest`,
+					`/api/workspace/${wsId}/container-registry/${id}/manifest`,
 					{ method: "GET" }
 				);
 
@@ -191,7 +191,7 @@ export const useContainerManifestDetailsQuery = (repoId: Accessor<string>, diges
 			meta: { errorMessage: "Failed to fetch manifest details" },
 			queryFn: async () => {
 				const response = await httpRequest<GetContainerRepositoryManifestDetailsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/manifest/${reference}`,
+					`/api/workspace/${wsId}/container-registry/${id}/manifest/${reference}`,
 					{ method: "GET" }
 				);
 
@@ -225,7 +225,7 @@ export const useContainerExposedPortsQuery = (repoId: Accessor<string>, digestOr
 			retry: false,
 			queryFn: async () => {
 				const response = await httpRequest<GetContainerRepositoryExposedPortsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${id}/manifest/${reference}/exposed-ports`,
+					`/api/workspace/${wsId}/container-registry/${id}/manifest/${reference}/exposed-ports`,
 					{ method: "GET" }
 				);
 
@@ -252,7 +252,7 @@ export const useContainerRegistryUsageQuery = () => {
 			meta: { errorMessage: "Failed to fetch registry usage" },
 			queryFn: async () => {
 				const response = await httpRequest<GetContainerRegistryUsageResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/usage`,
+					`/api/workspace/${wsId}/container-registry/usage`,
 					{ method: "GET" }
 				);
 
@@ -290,7 +290,7 @@ const fetchTagPage = async (
 	// Brackets stay literal, as the other list hooks send them.
 	const searchParam = search ? `&search[tag]=${encodeURIComponent(search)}` : "";
 	const response = await httpRequest<ListContainerRepositoryTagsResponse>(
-		`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${repoId}/tag?page=${page}&count=${count}${searchParam}`,
+		`/api/workspace/${wsId}/container-registry/${repoId}/tag?page=${page}&count=${count}${searchParam}`,
 		{ method: "GET" }
 	);
 

@@ -91,10 +91,9 @@ const DeploymentInfo = () => {
 				return;
 			}
 
-			const response = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/deployment/${deployment.id}/start`,
-				{ method: "POST" }
-			);
+			const response = await httpRequest(`/api/workspace/${workspaceId}/deployment/${deployment.id}/start`, {
+				method: "POST",
+			});
 
 			if (!response.ok) {
 				console.error("Failed to start deployment:", response.data.error);
@@ -130,10 +129,9 @@ const DeploymentInfo = () => {
 				return;
 			}
 
-			const response = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/deployment/${deployment.id}/stop`,
-				{ method: "POST" }
-			);
+			const response = await httpRequest(`/api/workspace/${workspaceId}/deployment/${deployment.id}/stop`, {
+				method: "POST",
+			});
 
 			if (!response.ok) {
 				console.error("Failed to stop deployment:", response.data.error);
@@ -172,10 +170,9 @@ const DeploymentInfo = () => {
 				return;
 			}
 
-			const resp = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/deployment/${deployment.id}`,
-				{ method: "DELETE" }
-			);
+			const resp = await httpRequest(`/api/workspace/${workspaceId}/deployment/${deployment.id}`, {
+				method: "DELETE",
+			});
 			console.log("Delete deployment response:", resp);
 			if (!resp.ok) {
 				toast("Failed to delete deployment", "error");

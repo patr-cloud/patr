@@ -66,10 +66,9 @@ const ContainerRepositoryInfo = () => {
 			return;
 		}
 
-		const resp = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/container-registry/${params().id}`,
-			{ method: "DELETE" }
-		);
+		const resp = await httpRequest(`/api/workspace/${workspaceId()}/container-registry/${params().id}`, {
+			method: "DELETE",
+		});
 		if (!resp.ok) {
 			toast("Failed to delete repository", "error");
 			return;

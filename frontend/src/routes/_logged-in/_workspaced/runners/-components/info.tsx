@@ -96,13 +96,10 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 			name: runnerName,
 		};
 
-		const response = await httpRequest<UpdateRunnerResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner/${props.runnerId}`,
-			{
-				method: "PATCH",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<UpdateRunnerResponse>(`/api/workspace/${wsId}/runner/${props.runnerId}`, {
+			method: "PATCH",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			if (response.data.error === "resourceAlreadyExists") {

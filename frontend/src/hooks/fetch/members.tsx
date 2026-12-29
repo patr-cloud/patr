@@ -47,7 +47,7 @@ export const useMembersQuery = (page: Accessor<string | undefined>, count: Acces
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<ListUsersInWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user${qs}`,
+					`/api/workspace/${wsId}/rbac/user${qs}`,
 					{ method: "GET" }
 				);
 

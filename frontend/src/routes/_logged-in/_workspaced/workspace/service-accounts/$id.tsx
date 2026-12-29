@@ -188,7 +188,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 			roleBindings: grantsToSave(),
 		};
 		const response = await httpRequest<UpdateServiceAccountResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account/${props.serviceAccountId}`,
+			`/api/workspace/${wsId}/service-account/${props.serviceAccountId}`,
 			{ method: "PATCH", body: JSON.stringify(requestBody) }
 		);
 
@@ -408,7 +408,7 @@ const ServiceAccountDetail = () => {
 	const { execute: deleteServiceAccount, isLoading: isDeleting } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {
 			const response = await httpRequest<DeleteServiceAccountResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account/${params().id}`,
+				`/api/workspace/${wsId}/service-account/${params().id}`,
 				{ method: "DELETE" }
 			);
 
@@ -430,7 +430,7 @@ const ServiceAccountDetail = () => {
 	const { execute: regenerateToken, isLoading: isRegenerating } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {
 			const response = await httpRequest<RegenerateServiceAccountTokenResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account/${params().id}/token`,
+				`/api/workspace/${wsId}/service-account/${params().id}/token`,
 				{ method: "POST" }
 			);
 

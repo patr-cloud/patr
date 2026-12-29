@@ -54,10 +54,10 @@ const extractItems = (data: Record<string, RawListItem[]>): ListedResource[] => 
  */
 const fetchResourcesInfo = async (workspaceId: string, resourceIds: string[]) => {
 	const body: GetResourcesInfoRequest = { resourceIds };
-	const response = await httpRequest<GetResourcesInfoResponse>(
-		`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/resources-info`,
-		{ method: "POST", body: JSON.stringify(body) }
-	);
+	const response = await httpRequest<GetResourcesInfoResponse>(`/api/workspace/${workspaceId}/resources-info`, {
+		method: "POST",
+		body: JSON.stringify(body),
+	});
 
 	if (!response.ok) {
 		throw new Error(response.data.error);
@@ -96,7 +96,7 @@ export const useWorkspaceResourcesQuery = (
 			initialPageParam: 0,
 			queryFn: async ({ pageParam }: { pageParam: number }): Promise<ResourcePage> => {
 				const response = await httpRequest<Record<string, RawListItem[]>>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/${endpoint}?page=${pageParam}&count=${RESOURCE_PAGE_SIZE}`,
+					`/api/workspace/${wsId}/${endpoint}?page=${pageParam}&count=${RESOURCE_PAGE_SIZE}`,
 					{ method: "GET" }
 				);
 

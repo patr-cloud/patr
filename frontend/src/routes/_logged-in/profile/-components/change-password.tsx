@@ -50,13 +50,10 @@ const ChangePasswordSection = () => {
 				body.mfaOtp = mfaOtp();
 			}
 
-			const response = await httpRequest<ChangePasswordResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/user/change-password`,
-				{
-					method: "POST",
-					body: JSON.stringify(body),
-				}
-			);
+			const response = await httpRequest<ChangePasswordResponse>("/api/user/change-password", {
+				method: "POST",
+				body: JSON.stringify(body),
+			});
 
 			if (!response.ok) {
 				console.error("Failed to change password:", response.data.error);

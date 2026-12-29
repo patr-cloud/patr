@@ -67,7 +67,7 @@ const TwoFactorAuthModal = (props: ModalContainerProps) => {
 			return;
 		}
 
-		const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user/mfa`, {
+		const response = await httpRequest("/api/user/mfa", {
 			method: isMfaEnabled ? "DELETE" : "POST",
 			body: JSON.stringify({ otp: otp() }),
 		});

@@ -135,13 +135,10 @@ const CreateDeploymentPage = () => {
 			? { ...commonFields, registryType: "internal", repositoryId: repositoryId() }
 			: { ...commonFields, registryType: "external", registry: registry(), imageName: imageName() };
 
-		const response = await httpRequest<CreateDeploymentResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/deployment`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<CreateDeploymentResponse>(`/api/workspace/${workspaceId}/deployment`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			console.error("Failed to create deployment:", response.data.error);

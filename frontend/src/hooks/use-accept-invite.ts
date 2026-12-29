@@ -25,10 +25,10 @@ export function useAcceptInvite() {
 		setJoiningId(invite.id);
 
 		const body: AcceptWorkspaceInviteRequest = { inviteId: invite.id };
-		const response = await httpRequest<AcceptWorkspaceInviteResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/user/workspace-invite/accept`,
-			{ method: "POST", body: JSON.stringify(body) }
-		);
+		const response = await httpRequest<AcceptWorkspaceInviteResponse>("/api/user/workspace-invite/accept", {
+			method: "POST",
+			body: JSON.stringify(body),
+		});
 
 		const isMember = response.ok || response.data.error === "userAlreadyMember";
 		if (isMember) {

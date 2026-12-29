@@ -140,13 +140,10 @@ const CreateApiTokens = () => {
 			permissions,
 		};
 
-		const response = await httpRequest<CreateApiTokenResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/user/api-token`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<CreateApiTokenResponse>("/api/user/api-token", {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			console.error("Failed to create API token:", response.data.error);

@@ -43,13 +43,10 @@ const CreateSecretPage = () => {
 			value: value(),
 		};
 
-		const response = await httpRequest<CreateSecretResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<CreateSecretResponse>(`/api/workspace/${wsId}/secret`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			setError("Failed to create secret. Please try again.");

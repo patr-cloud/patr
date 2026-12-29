@@ -77,13 +77,10 @@ const SecretDetailPage = () => {
 			value: editingValue() && value() ? value() : undefined,
 		};
 
-		const response = await httpRequest<UpdateSecretResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret/${params().id}`,
-			{
-				method: "PATCH",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<UpdateSecretResponse>(`/api/workspace/${wsId}/secret/${params().id}`, {
+			method: "PATCH",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			setRequestError("Failed to update secret. Please try again.");
@@ -99,10 +96,9 @@ const SecretDetailPage = () => {
 
 	const { execute: onClickDelete, isLoading: deleteLoading } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {
-			const response = await httpRequest<DeleteSecretResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/secret/${params().id}`,
-				{ method: "DELETE" }
-			);
+			const response = await httpRequest<DeleteSecretResponse>(`/api/workspace/${wsId}/secret/${params().id}`, {
+				method: "DELETE",
+			});
 
 			if (!response.ok) {
 				console.error("Failed to delete secret:", response.data.error);

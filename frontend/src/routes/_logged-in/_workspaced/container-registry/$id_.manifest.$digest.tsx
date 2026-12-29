@@ -50,7 +50,7 @@ const ContainerManifestDetail = () => {
 		}
 		setDeleting(true);
 		const response = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${params().id}/manifest/${params().digest}`,
+			`/api/workspace/${wsId}/container-registry/${params().id}/manifest/${params().digest}`,
 			{ method: "DELETE" }
 		);
 		setDeleting(false);
