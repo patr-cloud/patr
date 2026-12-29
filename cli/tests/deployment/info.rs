@@ -94,10 +94,14 @@ async fn prints_the_deployment_with_its_runner_and_what_it_runs() {
 		assert!(!output.text.contains(absent), "{}", output.text);
 	}
 	assert_eq!(output.json["name"], DEPLOYMENT_NAME);
+	assert_eq!(output.json["registryType"], "external");
+	assert_eq!(output.json["registry"], "docker.io");
+	assert_eq!(output.json["imageName"], "library/nginx");
 }
 
 /// An image in the Patr registry is shown by its path there, which holds the
-/// workspace's ID. A variable's value is shown without what could drive the
+/// workspace's ID, and is its repository's ID under `-o json`, with no
+/// registry. A variable's value is shown without what could drive the
 /// terminal, and one that comes from a secret names the secret and never
 /// holds a value.
 #[tokio::test]
@@ -107,10 +111,7 @@ async fn names_the_repository_and_the_secret_of_a_variable() {
 
 	let output = info(
 		Deployment {
-			registry: DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id,
-			},
+			registry: DeploymentRegistry::Internal { repository_id },
 			..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "v2")
 		},
 		DeploymentRunningDetails {
@@ -158,6 +159,13 @@ async fn names_the_repository_and_the_secret_of_a_variable() {
 		"{}",
 		output.text
 	);
+	assert_eq!(output.json["registryType"], "internal");
+	assert_eq!(output.json["repositoryId"], repository_id.to_string());
+	assert!(
+		output.json.get("registry").is_none() && output.json.get("imageName").is_none(),
+		"{}",
+		output.json
+	);
 
 	let variables = cell(&output.text, "Environment Variables");
 
@@ -178,10 +186,7 @@ async fn shows_ids_for_what_it_cannot_view() {
 
 	let output = info(
 		Deployment {
-			registry: DeploymentRegistry::PatrRegistry {
-				registry: PatrRegistry,
-				repository_id,
-			},
+			registry: DeploymentRegistry::Internal { repository_id },
 			..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "v2")
 		},
 		DeploymentRunningDetails {

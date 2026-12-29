@@ -10,13 +10,17 @@ use wiremock::{
 
 use super::*;
 use crate::{
-	apply::mount_runner,
+	apply::{mount_deployment_create, mount_repository_list, mount_runner},
 	setup,
 	terminal::{Key, Terminal},
 };
 
 /// A secret an environment variable is set from.
 const SECRET_ID: &str = "00000000000000000000000000000005";
+/// A repository of the workspace in the Patr registry.
+const REPOSITORY_NAME: &str = "backend";
+/// The ID of [`REPOSITORY_NAME`].
+const REPOSITORY_ID: &str = "00000000000000000000000000000006";
 
 /// Run `patr deployment create` for an image on Docker Hub that exposes port
 /// 8080, with `extra` after it.
@@ -136,6 +140,160 @@ async fn sends_everything_it_was_given() {
 			volumes: BTreeMap::from([("/data".to_string(), VolumeConfig {})]),
 		}
 	);
+}
+
+/// An image in another registry is sent as `external`, with its registry and
+/// its name.
+#[tokio::test]
+async fn sends_an_image_in_another_registry_as_external() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_deployment_create(server, ids.workspace, ids.deployment).await;
+
+	create(&["--tag", "1.27"]).await.unwrap();
+
+	let body = setup::sole_body::<serde_json::Value>(
+		server,
+		"POST",
+		&format!("/workspace/{}/deployment", ids.workspace),
+	)
+	.await;
+
+	assert_eq!(body["registryType"], "external");
+	assert_eq!(body["registry"], "docker.io");
+	assert_eq!(body["imageName"], "nginx");
+	assert_eq!(body["imageTag"], "1.27");
+	assert!(body.get("repositoryId").is_none(), "{body}");
+}
+
+/// A repository of the Patr registry is sent as `internal`, by its ID and
+/// without a registry, whether it is given with `--repository` or as an image
+/// that starts with the Patr registry, with the workspace's ID or without.
+#[tokio::test]
+async fn sends_a_repository_of_the_patr_registry_as_internal() {
+	let ids = Ids::new();
+	let runner = ids.runner.to_string();
+	let with_the_workspace = format!("registry.patr.cloud/{}/{REPOSITORY_NAME}:v2", ids.workspace);
+	let without_it = format!("registry.patr.cloud/{REPOSITORY_NAME}:v2");
+
+	for image in [
+		&[
+			"--registry",
+			"registry.patr.cloud",
+			"--repository",
+			REPOSITORY_NAME,
+			"--tag",
+			"v2",
+		][..],
+		&["--image", with_the_workspace.as_str()][..],
+		&["--image", without_it.as_str()][..],
+	] {
+		let server = setup::reset().await;
+
+		mount_deployment_create(server, ids.workspace, ids.deployment).await;
+		mount_repository_list(
+			server,
+			ids.workspace,
+			Uuid::parse_str(REPOSITORY_ID).unwrap(),
+			REPOSITORY_NAME,
+		)
+		.await;
+
+		setup::run(
+			setup::state(ids.workspace),
+			&[
+				&[
+					"deployment",
+					"create",
+					DEPLOYMENT_NAME,
+					"--runner",
+					runner.as_str(),
+				][..],
+				image,
+			]
+			.concat(),
+		)
+		.await
+		.unwrap();
+
+		let body = setup::sole_body::<serde_json::Value>(
+			server,
+			"POST",
+			&format!("/workspace/{}/deployment", ids.workspace),
+		)
+		.await;
+
+		assert_eq!(body["registryType"], "internal", "{image:?}");
+		assert_eq!(body["repositoryId"], REPOSITORY_ID, "{image:?}");
+		assert_eq!(body["imageTag"], "v2", "{image:?}");
+		assert!(
+			body.get("registry").is_none() && body.get("imageName").is_none(),
+			"{image:?} sent {body}"
+		);
+	}
+}
+
+/// The Patr registry takes a repository and never an image, and a repository
+/// is only ever in the Patr registry.
+#[tokio::test]
+async fn refuses_an_image_that_does_not_go_with_its_registry() {
+	let ids = Ids::new();
+	let runner = ids.runner.to_string();
+
+	for (image, message) in [
+		(
+			&["--registry", "registry.patr.cloud"][..],
+			"--repository is needed with the registry `registry.patr.cloud`",
+		),
+		(
+			&[
+				"--registry",
+				"docker.io",
+				"--repository",
+				REPOSITORY_ID,
+				"--image",
+				"nginx",
+			][..],
+			"--repository need --registry to be `registry.patr.cloud`",
+		),
+		(
+			&[
+				"--registry",
+				"docker.io",
+				"--image",
+				"nginx",
+				"--deploy-on-push",
+			][..],
+			"Only Patr's in-build registry (--registry registry.patr.cloud) supports \
+			 --deploy-on-push",
+		),
+	] {
+		let server = setup::reset().await;
+
+		let error = setup::run_unattended(
+			setup::state(ids.workspace),
+			&[
+				&[
+					"deployment",
+					"create",
+					DEPLOYMENT_NAME,
+					"--runner",
+					runner.as_str(),
+				][..],
+				image,
+			]
+			.concat(),
+		)
+		.await
+		.unwrap_err();
+
+		assert!(
+			matches!(&error, AppError::InvalidInput(given) if given == message),
+			"{image:?} ended with {error:?}"
+		);
+		setup::assert_no_writes(server).await;
+	}
 }
 
 #[tokio::test]
@@ -310,7 +468,7 @@ async fn asks_for_the_deployment_on_a_terminal() {
 	assert_eq!(body.name, DEPLOYMENT_NAME);
 	assert_eq!(
 		body.registry,
-		DeploymentRegistry::ExternalRegistry {
+		DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "nginx".to_string(),
 		}
@@ -330,4 +488,58 @@ async fn asks_for_the_deployment_on_a_terminal() {
 	);
 	assert!(!body.deploy_on_create);
 	assert!(!shown.contains("Monitor the deployment"), "{shown}");
+}
+
+/// On a terminal, an image in the Patr registry is a repository picked from
+/// the workspace's, and is sent as one. Its tag is asked for with `latest` to
+/// edit.
+#[tokio::test]
+async fn picks_a_repository_of_the_patr_registry_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let repository_id = Uuid::parse_str(REPOSITORY_ID).unwrap();
+
+	mount_deployment_create(server, ids.workspace, ids.deployment).await;
+	mount_runner(server, ids.workspace, ids.runner).await;
+	mount_repository_list(server, ids.workspace, repository_id, REPOSITORY_NAME).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(ids.workspace),
+		&[
+			"deployment",
+			"create",
+			DEPLOYMENT_NAME,
+			"--port",
+			"8080:http",
+			"--env",
+			"MODE=prod",
+			"--no-deploy-on-create",
+		],
+	);
+	terminal
+		.sees("Where is the image?")
+		.sees("Patr registry")
+		.presses(Key::Enter)
+		.sees("? Repository")
+		.sees(REPOSITORY_NAME)
+		.presses(Key::Enter)
+		.sees("? Tag")
+		.presses(Key::Enter)
+		.sees("? Runner")
+		.presses(Key::Enter)
+		.ends();
+
+	let body = setup::sole_body::<CreateDeploymentRequest>(
+		server,
+		"POST",
+		&format!("/workspace/{}/deployment", ids.workspace),
+	)
+	.await;
+
+	assert_eq!(
+		body.registry,
+		DeploymentRegistry::Internal { repository_id }
+	);
+	assert_eq!(body.image_tag, "latest");
+	assert_eq!(body.runner, ids.runner);
 }

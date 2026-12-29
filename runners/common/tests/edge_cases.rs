@@ -155,9 +155,10 @@ async fn stop_already_stopped_is_noop() {
 	);
 }
 
-/// A Patr registry deployment keeps its variant through SQLite: what is read
-/// back is a `PatrRegistry` with the same repository, never an external
-/// registry that would be pulled without Patr's credentials.
+/// A Patr registry deployment keeps its variant through SQLite: it is stored
+/// without a registry, and what is read back is an `Internal` with the same
+/// repository, never an external registry that would be pulled without Patr's
+/// credentials.
 #[tokio::test]
 async fn patr_registry_deployment_round_trips() {
 	let setup = setup().await;
@@ -168,10 +169,7 @@ async fn patr_registry_deployment_round_trips() {
 		.upsert_deployment(
 			id,
 			Deployment {
-				registry: DeploymentRegistry::PatrRegistry {
-					registry: PatrRegistry,
-					repository_id,
-				},
+				registry: DeploymentRegistry::Internal { repository_id },
 				current_live_digest: Some("sha256:abc".to_string()),
 				..deployment
 			},
@@ -185,10 +183,15 @@ async fn patr_registry_deployment_round_trips() {
 
 	assert_eq!(
 		stored.registry,
-		DeploymentRegistry::PatrRegistry {
-			registry: PatrRegistry,
-			repository_id,
-		}
+		DeploymentRegistry::Internal { repository_id }
 	);
 	assert_eq!(stored.current_live_digest.as_deref(), Some("sha256:abc"));
+
+	let row = sqlx::query("SELECT registry, image_name FROM deployment WHERE id = $1")
+		.bind(id)
+		.fetch_one(&setup.database)
+		.await
+		.unwrap();
+	assert_eq!(row.get::<Option<String>, _>("registry"), None);
+	assert_eq!(row.get::<Option<String>, _>("image_name"), None);
 }

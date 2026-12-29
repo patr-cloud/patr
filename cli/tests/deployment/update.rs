@@ -418,9 +418,10 @@ async fn moves_a_deployment_without_volumes_unasked() {
 
 #[tokio::test]
 async fn refuses_deploy_on_push_for_an_image_outside_the_patr_registry() {
-	let message = refused(current(), &["--deploy-on-push"]).await;
-
-	assert!(message.ends_with("supports --deploy-on-push"), "{message}");
+	assert_eq!(
+		refused(current(), &["--deploy-on-push"]).await,
+		"Only Patr's in-build registry (registry.patr.cloud) supports --deploy-on-push"
+	);
 }
 
 #[tokio::test]

@@ -1166,7 +1166,7 @@ async fn api_token_view_permission_denies_create() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},

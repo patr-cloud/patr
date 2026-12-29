@@ -5,7 +5,10 @@ use std::{
 };
 
 use inquire::{Confirm, CustomType, CustomUserError, Select, Text, validator::Validation};
-use models::api::workspace::{deployment::*, runner::*};
+use models::{
+	api::workspace::{deployment::*, runner::*},
+	utils::constants::CONTAINER_REGISTRY_URL,
+};
 
 use super::{
 	check_volume_path,
@@ -673,10 +676,10 @@ impl Command for UpdateDeployment {
 		if deploy_on_push == Some(true) &&
 			matches!(
 				deployment.data.registry,
-				DeploymentRegistry::ExternalRegistry { .. }
+				DeploymentRegistry::External { .. }
 			) {
 			return Err(AppError::InvalidInput(format!(
-				"Only Patr's in-build registry ({PatrRegistry}) supports --deploy-on-push"
+				"Only Patr's in-build registry ({CONTAINER_REGISTRY_URL}) supports --deploy-on-push"
 			)));
 		}
 

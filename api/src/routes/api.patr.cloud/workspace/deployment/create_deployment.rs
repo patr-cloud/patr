@@ -165,7 +165,7 @@ pub async fn create_deployment(
 		"#,
 		deployment_id,
 		name as _,
-		registry.registry_url(),
+		registry.registry(),
 		registry.repository_id(),
 		registry.image_name(),
 		image_tag.as_ref(),
@@ -375,7 +375,7 @@ pub async fn create_deployment(
 		err => ErrorType::server_error(err),
 	})?;
 
-	if let DeploymentRegistry::PatrRegistry { repository_id, .. } = &registry {
+	if let DeploymentRegistry::Internal { repository_id } = &registry {
 		let digest = query!(
 			r#"
 			SELECT

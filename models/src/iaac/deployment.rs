@@ -7,7 +7,12 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{api::workspace::deployment::*, iaac::MaybeExternallySourced, prelude::*};
+use crate::{
+	api::workspace::deployment::*,
+	iaac::MaybeExternallySourced,
+	prelude::*,
+	utils::constants,
+};
 
 /// The IaaC definition for a deployment. This is basically the same as the
 /// [`Deployment`] struct, but with a few fields (like status, current live
@@ -96,9 +101,6 @@ pub enum IaacDeploymentImage {
 	/// A Patr registry image, which is an image that is hosted on the Patr
 	/// registry.
 	PatrRegistry {
-		/// The Patr registry that the image is hosted on. This is always
-		/// `registry.patr.cloud`.
-		registry: PatrRegistry,
 		/// The repository of the image. This can either be a UUID or a name.
 		repository: String,
 		/// The tag of the image. This is always `latest` if not specified.
@@ -159,7 +161,6 @@ impl FromStr for IaacDeploymentImage {
 
 		Ok(match registry {
 			"registry.patr.cloud" => IaacDeploymentImage::PatrRegistry {
-				registry: PatrRegistry,
 				repository: repository.to_string(),
 				tag: tag.to_string(),
 			},
@@ -175,12 +176,13 @@ impl FromStr for IaacDeploymentImage {
 impl From<IaacDeploymentImage> for String {
 	fn from(value: IaacDeploymentImage) -> String {
 		match value {
-			IaacDeploymentImage::PatrRegistry {
-				registry,
-				repository,
-				tag,
-			} => {
-				format!("{}/{}/{}", registry, repository, tag)
+			IaacDeploymentImage::PatrRegistry { repository, tag } => {
+				format!(
+					"{}/{}/{}",
+					constants::CONTAINER_REGISTRY_URL,
+					repository,
+					tag
+				)
 			}
 			IaacDeploymentImage::ExternalRegistry {
 				registry,
@@ -383,7 +385,7 @@ impl TryFrom<Vec<String>> for IaacDeploymentEnvVars {
 mod tests {
 	use serde_test::{Token, assert_tokens};
 
-	use crate::{api::workspace::deployment::PatrRegistry, iaac::IaacDeploymentImage};
+	use crate::iaac::IaacDeploymentImage;
 
 	#[test]
 	fn assert_iaac_deployment_image_parsing_works() {
@@ -391,7 +393,6 @@ mod tests {
 			(
 				"registry.patr.cloud/workspace-id/api:stable",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "workspace-id/api".to_string(),
 					tag: "stable".to_string(),
 				},
@@ -399,7 +400,6 @@ mod tests {
 			(
 				"registry.patr.cloud/workspace-id/api",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "workspace-id/api".to_string(),
 					tag: "latest".to_string(),
 				},
@@ -407,7 +407,6 @@ mod tests {
 			(
 				"registry.patr.cloud/api:stable",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "api".to_string(),
 					tag: "stable".to_string(),
 				},
@@ -415,7 +414,6 @@ mod tests {
 			(
 				"registry.patr.cloud/api",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "api".to_string(),
 					tag: "latest".to_string(),
 				},
@@ -423,7 +421,6 @@ mod tests {
 			(
 				"registry.patr.cloud/01234567890123456789abcdefabcdef:stable",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "01234567890123456789abcdefabcdef".to_string(),
 					tag: "stable".to_string(),
 				},
@@ -431,7 +428,6 @@ mod tests {
 			(
 				"registry.patr.cloud/01234567890123456789abcdefabcdef",
 				IaacDeploymentImage::PatrRegistry {
-					registry: PatrRegistry,
 					repository: "01234567890123456789abcdefabcdef".to_string(),
 					tag: "latest".to_string(),
 				},
@@ -478,7 +474,6 @@ mod tests {
 	fn assert_serialization_of_iaac_deployment_image() {
 		assert_tokens(
 			&IaacDeploymentImage::PatrRegistry {
-				registry: PatrRegistry,
 				repository: "workspace-id/api".to_string(),
 				tag: "stable".to_string(),
 			},

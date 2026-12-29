@@ -7,3 +7,4 @@ mod m004_managed_url_table;
 mod m005_secret_table;
 mod m006_deployment_volumes;
 mod m007_deployment_should_run;
+mod m008_deployment_registry_nullable;

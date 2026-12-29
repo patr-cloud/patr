@@ -1,7 +1,7 @@
-use std::{collections::BTreeMap, convert::Infallible, fmt::Display, str::FromStr};
+use std::{collections::BTreeMap, convert::Infallible, str::FromStr};
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use ts_rs::TS;
 
@@ -45,7 +45,7 @@ pub use self::{
 	stream_deployment_logs::*,
 	update_deployment::*,
 };
-use crate::{prelude::*, utils::constants};
+use crate::prelude::*;
 
 /// The type of machine a deployment can run on.
 ///
@@ -275,57 +275,19 @@ pub struct DeploymentProbe {
 	pub path: String,
 }
 
-/// Patr registry
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, JsonSchema, TS)]
-pub struct PatrRegistry;
-
-impl Display for PatrRegistry {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		write!(f, "{}", constants::CONTAINER_REGISTRY_URL)
-	}
-}
-
-impl<'de> Deserialize<'de> for PatrRegistry {
-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-	where
-		D: Deserializer<'de>,
-	{
-		let string = String::deserialize(deserializer)?;
-		if string == constants::CONTAINER_REGISTRY_URL {
-			Ok(PatrRegistry)
-		} else {
-			Err(Error::custom(format!(
-				"str is not `{}`",
-				constants::CONTAINER_REGISTRY_URL
-			)))
-		}
-	}
-}
-
-impl Serialize for PatrRegistry {
-	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-	where
-		S: Serializer,
-	{
-		serializer.serialize_str(constants::CONTAINER_REGISTRY_URL)
-	}
-}
-
 /// Deployment registry
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema, TS)]
-#[serde(untagged)]
+#[serde(tag = "registryType", rename_all = "camelCase")]
 pub enum DeploymentRegistry {
 	/// Patr registry offered by patr
 	#[serde(rename_all = "camelCase")]
-	PatrRegistry {
-		/// Registry
-		registry: PatrRegistry,
+	Internal {
 		/// Repo ID
 		repository_id: Uuid,
 	},
 	/// Docker registry
 	#[serde(rename_all = "camelCase")]
-	ExternalRegistry {
+	External {
 		/// Registry
 		registry: String,
 		/// Image name
@@ -336,22 +298,22 @@ pub enum DeploymentRegistry {
 impl DeploymentRegistry {
 	/// Patr registry
 	#[must_use]
-	pub fn is_patr_registry(&self) -> bool {
-		matches!(self, Self::PatrRegistry { .. })
+	pub fn is_internal(&self) -> bool {
+		matches!(self, Self::Internal { .. })
 	}
 
 	/// External registry
 	#[must_use]
-	pub fn is_external_registry(&self) -> bool {
-		matches!(self, Self::ExternalRegistry { .. })
+	pub fn is_external(&self) -> bool {
+		matches!(self, Self::External { .. })
 	}
 
-	/// Get the registry URL
+	/// Get the external registry's host
 	#[must_use]
-	pub fn registry_url(&self) -> String {
+	pub fn registry(&self) -> Option<String> {
 		match self {
-			Self::PatrRegistry { registry, .. } => format!("{registry}"),
-			Self::ExternalRegistry { registry, .. } => registry.clone(),
+			Self::Internal { .. } => None,
+			Self::External { registry, .. } => Some(registry.clone()),
 		}
 	}
 
@@ -359,8 +321,8 @@ impl DeploymentRegistry {
 	#[must_use]
 	pub fn repository_id(&self) -> Option<Uuid> {
 		match self {
-			Self::PatrRegistry { repository_id, .. } => Some(*repository_id),
-			Self::ExternalRegistry { .. } => None,
+			Self::Internal { repository_id } => Some(*repository_id),
+			Self::External { .. } => None,
 		}
 	}
 
@@ -368,8 +330,8 @@ impl DeploymentRegistry {
 	#[must_use]
 	pub fn image_name(&self) -> Option<String> {
 		match self {
-			Self::PatrRegistry { .. } => None,
-			Self::ExternalRegistry { image_name, .. } => Some(image_name.clone()),
+			Self::Internal { .. } => None,
+			Self::External { image_name, .. } => Some(image_name.clone()),
 		}
 	}
 }
@@ -571,8 +533,22 @@ pub struct DeploymentLog {
 mod tests {
 	use std::collections::BTreeMap;
 
-	use super::{DeploymentRunningDetails, VolumeConfig, validate_running_details};
-	use crate::utils::Base64String;
+	use super::{
+		CreateDeploymentRequest,
+		Deployment,
+		DeploymentRegistry,
+		DeploymentRunningDetails,
+		DeploymentSearchParams,
+		DeploymentStatus,
+		GetDeploymentInfoResponse,
+		ObservedDeploymentStatus,
+		VolumeConfig,
+		validate_running_details,
+	};
+	use crate::{
+		api::{WithId, workspace::runner::StreamRunnerDataForWorkspaceServerMsg},
+		utils::{Base64String, Uuid},
+	};
 
 	/// Running details with the given volume and config-mount paths, everything
 	/// else defaulted.
@@ -593,6 +569,157 @@ mod tests {
 				.iter()
 				.map(|path| ((*path).to_string(), VolumeConfig {}))
 				.collect(),
+		}
+	}
+
+	/// A registry of each kind, with the JSON it's written as.
+	fn registries() -> [(DeploymentRegistry, serde_json::Value); 2] {
+		[
+			(
+				DeploymentRegistry::Internal {
+					repository_id: Uuid::nil(),
+				},
+				serde_json::json!({
+					"registryType": "internal",
+					"repositoryId": "00000000000000000000000000000000",
+				}),
+			),
+			(
+				DeploymentRegistry::External {
+					registry: "docker.io".to_string(),
+					image_name: "library/nginx".to_string(),
+				},
+				serde_json::json!({
+					"registryType": "external",
+					"registry": "docker.io",
+					"imageName": "library/nginx",
+				}),
+			),
+		]
+	}
+
+	/// A deployment on the given registry, everything else fixed.
+	fn deployment(registry: DeploymentRegistry) -> WithId<Deployment> {
+		WithId::new(
+			Uuid::nil(),
+			Deployment {
+				name: "api".to_string(),
+				registry,
+				image_tag: "latest".to_string(),
+				status: DeploymentStatus::Observed(ObservedDeploymentStatus::Running),
+				should_run: true,
+				runner: Uuid::nil(),
+				machine_type: Uuid::nil(),
+				current_live_digest: None,
+			},
+		)
+	}
+
+	/// Asserts that `value` is written with every key of `registry` at its top
+	/// level, and reads back as itself.
+	fn assert_flattens_registry<T>(value: &T, registry: &serde_json::Value)
+	where
+		T: std::fmt::Debug + PartialEq + serde::Serialize + serde::de::DeserializeOwned,
+	{
+		let json = serde_json::to_value(value).unwrap();
+		for (key, expected) in registry.as_object().unwrap() {
+			assert_eq!(json.get(key), Some(expected), "{key} in {json}");
+		}
+		assert_eq!(&serde_json::from_value::<T>(json).unwrap(), value);
+	}
+
+	#[test]
+	fn registry_is_tagged_with_its_type() {
+		for (registry, json) in registries() {
+			assert_eq!(serde_json::to_value(&registry).unwrap(), json);
+			assert_eq!(
+				serde_json::from_value::<DeploymentRegistry>(json).unwrap(),
+				registry
+			);
+		}
+	}
+
+	#[test]
+	fn registry_flattens_into_what_carries_it() {
+		for (registry, json) in registries() {
+			assert_flattens_registry(&deployment(registry.clone()), &json);
+			assert_flattens_registry(
+				&GetDeploymentInfoResponse {
+					deployment: deployment(registry.clone()),
+					running_details: details(&["/data"], &[]),
+				},
+				&json,
+			);
+			assert_flattens_registry(
+				&StreamRunnerDataForWorkspaceServerMsg::DeploymentUpdated {
+					deployment: deployment(registry.clone()),
+					running_details: details(&["/data"], &[]),
+				},
+				&json,
+			);
+			assert_flattens_registry(
+				&CreateDeploymentRequest {
+					name: "api".to_string(),
+					registry,
+					image_tag: "latest".to_string(),
+					runner: Uuid::nil(),
+					machine_type: Uuid::nil(),
+					running_details: details(&["/data"], &[]),
+					deploy_on_create: true,
+				},
+				&json,
+			);
+		}
+	}
+
+	#[test]
+	fn registry_without_its_type_is_refused() {
+		for json in [
+			serde_json::json!({
+				"registry": "registry.patr.cloud",
+				"repositoryId": "00000000000000000000000000000000",
+			}),
+			serde_json::json!({
+				"registry": "docker.io",
+				"imageName": "library/nginx",
+			}),
+			serde_json::json!({
+				"registryType": "patrRegistry",
+				"repositoryId": "00000000000000000000000000000000",
+			}),
+			serde_json::json!({
+				"registryType": "internal",
+				"registry": "registry.patr.cloud",
+			}),
+			serde_json::json!({
+				"registryType": "external",
+				"registry": "docker.io",
+			}),
+			serde_json::json!({
+				"registryType": "external",
+				"repositoryId": "00000000000000000000000000000000",
+			}),
+		] {
+			assert!(
+				serde_json::from_value::<DeploymentRegistry>(json.clone()).is_err(),
+				"{json}"
+			);
+		}
+	}
+
+	#[test]
+	fn registry_round_trips_in_the_list_search() {
+		for (registry, _) in registries() {
+			let search = DeploymentSearchParams {
+				registry: Some(registry),
+				..Default::default()
+			};
+			let query = serde_qs::to_string(&search).unwrap();
+			assert_eq!(
+				serde_qs::from_str::<DeploymentSearchParams>(&query).unwrap(),
+				search,
+				"{query}"
+			);
 		}
 	}
 

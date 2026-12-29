@@ -120,6 +120,7 @@ test.describe('deployment > execution @docker', () => {
 				clientIp: user.clientIp,
 				body: {
 					name: `ext-${crypto.randomUUID().slice(0, 8)}`,
+					registryType: 'external',
 					registry: 'docker.io',
 					imageName: 'traefik/whoami',
 					imageTag: 'latest',
@@ -301,6 +302,7 @@ test.describe('deployment > execution @docker', () => {
 				clientIp: user.clientIp,
 				body: {
 					name: `loop-${crypto.randomUUID().slice(0, 8)}`,
+					registryType: 'external',
 					registry: 'docker.io',
 					imageName: 'traefik/whoami',
 					imageTag: 'latest',

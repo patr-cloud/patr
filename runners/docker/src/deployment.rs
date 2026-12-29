@@ -80,11 +80,11 @@ pub(crate) async fn upsert(
 ) -> Result<ReconcileOutcome, RunnerError> {
 	let service_name = format!("patr-{}", id);
 
-	// Resolve the image path. PatrRegistry deployments only carry a
+	// Resolve the image path. Internal deployments only carry a
 	// `repository_id` locally — look up the repo name via the API to build the
 	// `{workspace_id}/{repo_name}` path the registry expects.
 	let image_path = match &registry {
-		DeploymentRegistry::PatrRegistry { repository_id, .. } => {
+		DeploymentRegistry::Internal { repository_id } => {
 			let RunnerSettings {
 				workspace_id,
 				api_token,
@@ -111,12 +111,10 @@ pub(crate) async fn upsert(
 			.repository;
 			format!(
 				"{}/{}/{}",
-				registry.registry_url(),
-				workspace_id,
-				repository.name
+				CONTAINER_REGISTRY_URL, workspace_id, repository.name
 			)
 		}
-		DeploymentRegistry::ExternalRegistry {
+		DeploymentRegistry::External {
 			registry: reg,
 			image_name,
 		} => format!("{}/{}", reg, image_name),
@@ -131,11 +129,11 @@ pub(crate) async fn upsert(
 	// Build registry credentials for both image pull and Swarm task scheduling.
 	// Patr registry images need managed-mode auth; external registries are
 	// pulled anonymously here.
-	let registry_auth = if registry.is_patr_registry() {
+	let registry_auth = if registry.is_internal() {
 		Some(DockerCredentials {
 			username: Some("patr".to_string()),
 			password: Some(settings.api_token.0.token().to_string()),
-			serveraddress: Some(registry.registry_url()),
+			serveraddress: Some(String::from(CONTAINER_REGISTRY_URL)),
 			..Default::default()
 		})
 	} else {

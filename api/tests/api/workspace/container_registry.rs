@@ -716,8 +716,7 @@ async fn delete_repository_in_use_by_deployment() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::PatrRegistry {
-						registry: PatrRegistry,
+					registry: DeploymentRegistry::Internal {
 						repository_id: repo.id,
 					},
 					image_tag: "latest".to_string(),
@@ -1188,8 +1187,7 @@ async fn delete_manifest_in_use_by_deployment() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::PatrRegistry {
-						registry: PatrRegistry,
+					registry: DeploymentRegistry::Internal {
 						repository_id: repo.id,
 					},
 					image_tag: "v1".to_string(),
@@ -1293,8 +1291,7 @@ async fn delete_manifest_in_use_through_sibling_tag() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::PatrRegistry {
-						registry: PatrRegistry,
+					registry: DeploymentRegistry::Internal {
 						repository_id: repo.id,
 					},
 					image_tag: "latest".to_string(),

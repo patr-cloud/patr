@@ -36,8 +36,7 @@ async fn first_machine_type(setup: &TestSetup, workspace_id: Uuid) -> Uuid {
 fn patr_body(repo: Uuid, runner: Uuid, machine_type: Uuid) -> CreateDeploymentRequest {
 	CreateDeploymentRequest {
 		name: random_name(8),
-		registry: DeploymentRegistry::PatrRegistry {
-			registry: PatrRegistry,
+		registry: DeploymentRegistry::Internal {
 			repository_id: repo,
 		},
 		image_tag: "latest".to_string(),
@@ -327,7 +326,7 @@ async fn create_deployment_invalid_name() {
 				})
 				.body(CreateDeploymentRequest {
 					name: "!!!".to_string(),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -1032,7 +1031,7 @@ async fn create_deployment_duplicate_name() {
 				})
 				.body(CreateDeploymentRequest {
 					name: deployment.name.clone(),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -1265,7 +1264,7 @@ async fn create_deployment_with_env_vars() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -1367,7 +1366,7 @@ async fn create_deployment_with_ports() {
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -1821,7 +1820,7 @@ async fn create_patr_deployment_stopped_shape() {
 		DeploymentStatus::Observed(ObservedDeploymentStatus::Stopped)
 	);
 	assert!(!info.deployment.should_run);
-	assert!(info.deployment.registry.is_patr_registry());
+	assert!(info.deployment.registry.is_internal());
 	assert_eq!(info.deployment.registry.repository_id(), Some(repo.id));
 	assert_eq!(info.deployment.image_tag, "latest");
 	assert!(info.deployment.current_live_digest.is_none());
@@ -1830,6 +1829,369 @@ async fn create_patr_deployment_stopped_shape() {
 	assert_eq!(
 		info.running_details.ports,
 		BTreeMap::from([(StringifiedU16::new(80), ExposedPortType::Http)])
+	);
+}
+
+/// A deployment is created on Patr's own registry or on an external one, and
+/// reads back as it was created. Only an external one stores a registry.
+#[tokio::test]
+async fn create_deployment_registry_types_round_trip() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let mt = first_machine_type(&setup, workspace.id).await;
+
+	for (registry, wire, stored) in [
+		(
+			DeploymentRegistry::Internal {
+				repository_id: repo.id,
+			},
+			serde_json::json!({
+				"registryType": "internal",
+				"repositoryId": repo.id,
+			}),
+			None,
+		),
+		(
+			DeploymentRegistry::External {
+				registry: "docker.io".to_string(),
+				image_name: "library/nginx".to_string(),
+			},
+			serde_json::json!({
+				"registryType": "external",
+				"registry": "docker.io",
+				"imageName": "library/nginx",
+			}),
+			Some("docker.io"),
+		),
+	] {
+		let mut body = patr_body(repo.id, runner.id, mt);
+		body.registry = registry.clone();
+		let name = body.name.clone();
+		let id = send_create(&setup, &user.access_token, workspace.id, body)
+			.await
+			.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
+			.response
+			.id
+			.id;
+
+		let info = setup
+			.make_web_dashboard_call(
+				ApiRequest::<GetDeploymentInfoRequest>::builder()
+					.path(GetDeploymentInfoPath {
+						workspace_id: workspace.id,
+						deployment_id: id,
+					})
+					.headers(GetDeploymentInfoRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.build(),
+			)
+			.await;
+		let raw_info = info.json::<serde_json::Value>();
+		for key in ["registryType", "repositoryId", "registry", "imageName"] {
+			assert_eq!(raw_info.get(key), wire.get(key), "{key} of {registry:?}");
+		}
+		assert_eq!(
+			info.json::<ApiSuccessResponseBody<GetDeploymentInfoResponse>>()
+				.response
+				.deployment
+				.registry,
+			registry
+		);
+
+		let listed = send_list(
+			&setup,
+			&user.access_token,
+			workspace.id,
+			DeploymentSearchParams {
+				name: Some(name),
+				..Default::default()
+			},
+			20,
+			0,
+		)
+		.await
+		.json::<ApiSuccessResponseBody<ListDeploymentResponse>>()
+		.response
+		.deployments;
+		assert_eq!(listed.len(), 1);
+		assert_eq!(listed[0].id, id);
+		assert_eq!(listed[0].registry, registry);
+
+		assert_eq!(
+			sqlx::query_scalar::<_, Option<String>>(
+				"SELECT registry FROM deployment WHERE id = $1"
+			)
+			.bind(id)
+			.fetch_one(setup.database())
+			.await
+			.unwrap()
+			.as_deref(),
+			stored,
+			"stored registry of {registry:?}"
+		);
+	}
+}
+
+/// A registry has to say which type it is. One that doesn't is refused,
+/// including the shape that marked Patr's own registry with its host.
+#[tokio::test]
+async fn create_deployment_untyped_registry_400() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let mt = first_machine_type(&setup, workspace.id).await;
+
+	for registry in [
+		serde_json::json!({
+			"registry": "registry.patr.cloud",
+			"repositoryId": repo.id,
+		}),
+		serde_json::json!({
+			"registry": "docker.io",
+			"imageName": "library/nginx",
+		}),
+	] {
+		let body = patr_body(repo.id, runner.id, mt);
+		let mut raw_body = serde_json::to_value(&body).unwrap();
+		let fields = raw_body.as_object_mut().unwrap();
+		fields.remove("registryType");
+		fields.remove("repositoryId");
+		fields.extend(registry.as_object().unwrap().clone());
+		let resp = setup
+			.make_web_dashboard_raw_call(
+				ApiRequest::<CreateDeploymentRequest>::builder()
+					.path(CreateDeploymentPath {
+						workspace_id: workspace.id,
+					})
+					.headers(CreateDeploymentRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.body(body)
+					.build(),
+				raw_body,
+			)
+			.await;
+		assert_eq!(
+			400,
+			resp.status_code().as_u16(),
+			"a registry without its type should be a bad request: {registry}"
+		);
+	}
+}
+
+/// An external registry without an image name, or Patr's own without a
+/// repository, is refused before it reaches the database.
+#[tokio::test]
+async fn create_deployment_incomplete_registry_400() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let mt = first_machine_type(&setup, workspace.id).await;
+
+	for registry in [
+		serde_json::json!({
+			"registryType": "external",
+			"registry": "docker.io",
+		}),
+		serde_json::json!({
+			"registryType": "external",
+			"imageName": "library/nginx",
+		}),
+		serde_json::json!({
+			"registryType": "external",
+			"repositoryId": repo.id,
+		}),
+		serde_json::json!({
+			"registryType": "internal",
+		}),
+		serde_json::json!({
+			"registryType": "internal",
+			"registry": "docker.io",
+			"imageName": "library/nginx",
+		}),
+	] {
+		let body = patr_body(repo.id, runner.id, mt);
+		let mut raw_body = serde_json::to_value(&body).unwrap();
+		let fields = raw_body.as_object_mut().unwrap();
+		fields.remove("registryType");
+		fields.remove("repositoryId");
+		fields.extend(registry.as_object().unwrap().clone());
+		let resp = setup
+			.make_web_dashboard_raw_call(
+				ApiRequest::<CreateDeploymentRequest>::builder()
+					.path(CreateDeploymentPath {
+						workspace_id: workspace.id,
+					})
+					.headers(CreateDeploymentRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.body(body)
+					.build(),
+				raw_body,
+			)
+			.await;
+		assert_eq!(
+			400,
+			resp.status_code().as_u16(),
+			"an incomplete registry should be a bad request: {registry}"
+		);
+	}
+}
+
+/// A deployment row has a repository, or a registry and an image name, and
+/// never a mix of the two.
+#[tokio::test]
+async fn deployment_registry_constraint_refuses_mixed_rows() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let mt = first_machine_type(&setup, workspace.id).await;
+
+	let internal = send_create(
+		&setup,
+		&user.access_token,
+		workspace.id,
+		patr_body(repo.id, runner.id, mt),
+	)
+	.await
+	.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
+	.response
+	.id
+	.id;
+	let external = setup
+		.create_test_deployment(&user.access_token, workspace.id, runner.id)
+		.await
+		.id;
+
+	for (id, set) in [
+		(internal, "registry = 'registry.patr.cloud'".to_string()),
+		(internal, "registry = 'docker.io'".to_string()),
+		(internal, "image_name = 'library/nginx'".to_string()),
+		(
+			internal,
+			"registry = 'docker.io', image_name = 'library/nginx'".to_string(),
+		),
+		(internal, "repository_id = NULL".to_string()),
+		(external, "registry = NULL".to_string()),
+		(external, "image_name = NULL".to_string()),
+		(external, "registry = NULL, image_name = NULL".to_string()),
+		(external, format!("repository_id = '{}'", repo.id)),
+		(
+			external,
+			format!("registry = NULL, repository_id = '{}'", repo.id),
+		),
+	] {
+		let error = sqlx::query(sqlx::AssertSqlSafe(format!(
+			"UPDATE deployment SET {set} WHERE id = '{id}'"
+		)))
+		.execute(setup.database())
+		.await
+		.expect_err(&format!("`{set}` should be refused"));
+		assert_eq!(
+			Some("deployment_chk_repository_id_is_valid"),
+			error
+				.as_database_error()
+				.and_then(|error| error.constraint()),
+			"{set}"
+		);
+	}
+}
+
+/// An external registry can be any host, the one Patr Cloud serves its own
+/// registry on included. The deployment stays external: it has no repository,
+/// so a push to the repository its image name spells out redeploys the
+/// deployments on that repository and leaves it alone.
+#[tokio::test]
+async fn external_deployment_on_patr_registry_host_stays_external() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let mt = first_machine_type(&setup, workspace.id).await;
+	let api_token = setup
+		.create_test_api_token(
+			&user.access_token,
+			BTreeMap::from([(workspace.id, WorkspacePermission::SuperAdmin)]),
+		)
+		.await;
+
+	let mut body = patr_body(repo.id, runner.id, mt);
+	body.running_details.deploy_on_push = true;
+	body.deploy_on_create = true;
+	let internal = send_create(&setup, &user.access_token, workspace.id, body)
+		.await
+		.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
+		.response
+		.id
+		.id;
+
+	let registry = DeploymentRegistry::External {
+		registry: models::utils::constants::CONTAINER_REGISTRY_URL.to_string(),
+		image_name: format!("{}/{}", workspace.id, repo.name),
+	};
+	let mut body = patr_body(repo.id, runner.id, mt);
+	body.registry = registry.clone();
+	body.running_details.deploy_on_push = true;
+	body.deploy_on_create = true;
+	let resp = send_create(&setup, &user.access_token, workspace.id, body).await;
+	assert_eq!(
+		201,
+		resp.status_code().as_u16(),
+		"an external registry on Patr's own host should be accepted"
+	);
+	let external = resp
+		.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
+		.response
+		.id
+		.id;
+
+	let image = setup
+		.push_test_image(&api_token.token, &workspace.id, &repo.name, "latest")
+		.await;
+
+	let info = get_info(&setup, &user.access_token, workspace.id, external).await;
+	assert_eq!(info.deployment.registry, registry);
+	assert_eq!(info.deployment.current_live_digest, None);
+	assert_eq!(
+		get_info(&setup, &user.access_token, workspace.id, internal)
+			.await
+			.deployment
+			.current_live_digest,
+		Some(image.manifest_digest)
 	);
 }
 

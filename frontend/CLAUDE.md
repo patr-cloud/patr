@@ -56,7 +56,7 @@ Build-time gating via `VITE_CLOUD_MODE` (default off; cloud CI sets `VITE_CLOUD_
 
 - `IS_CLOUD` — build-time boolean constant (`import.meta.env.VITE_CLOUD_MODE === "true"`).
 - `DEPLOYMENT_DOMAIN` — defaults to the SaaS domain only when `IS_CLOUD`, else read from `VITE_DEPLOYMENT_DOMAIN` or stays `undefined` (UI hides domain-dependent surfaces).
-- `PATR_REGISTRY` — what the API calls the Patr registry in a deployment's `registry` field, in both flavours. Compare and send it, but never show it as an address: `useRegistryHost` (`hooks/fetch`) gives the host, which on self-hosted is the instance's own domain.
+- `PATR_CLOUD_REGISTRY_HOST` — the host of Patr Cloud's registry, and nothing else. Read it through `useRegistryHost` (`hooks/fetch`), which gives the registry's address in either flavour: on self-hosted that's the instance's own domain. It doesn't say whether a deployment's image is in the Patr registry. The deployment's `registryType` does (`internal`, with a `repositoryId`, or `external`, with a `registry` host and an `imageName`), so narrow on that and never compare hostnames.
 - `cloudOnly<T>(config)` — wraps a TanStack route options object; on self-hosted returns a stub whose `beforeLoad` throws `notFound()`, so the route 404s. Use this for cloud-only route files, not conditional imports or regex hacks.
 
 **Tree-shaking rules** (this is the part that bites):

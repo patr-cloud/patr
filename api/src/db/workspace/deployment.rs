@@ -69,7 +69,7 @@ pub async fn initialize_deployment_tables(
 		CREATE TABLE deployment(
 			id UUID NOT NULL,
 			name CITEXT NOT NULL,
-			registry VARCHAR(255) NOT NULL DEFAULT 'registry.patr.cloud',
+			registry VARCHAR(255),
 			repository_id UUID,
 			image_name VARCHAR(512),
 			image_tag VARCHAR(255) NOT NULL,
@@ -316,11 +316,11 @@ pub async fn initialize_deployment_constraints(
 					REFERENCES container_registry_repository(id, workspace_id),
 			ADD CONSTRAINT deployment_chk_repository_id_is_valid CHECK(
 				(
-					registry = 'registry.patr.cloud' AND
+					registry IS NULL AND
 					image_name IS NULL AND
 					repository_id IS NOT NULL
 				) OR (
-					registry != 'registry.patr.cloud' AND
+					registry IS NOT NULL AND
 					image_name IS NOT NULL AND
 					repository_id IS NULL
 				)

@@ -52,10 +52,12 @@ RUNNERS = [
 	{"id": "ea29f778903549959827e36271aa07df", "name": "builder", "connected": True},
 	{"id": "1c9e5b7a3d2f4a6c8e0b2d4f6a8c0e13", "name": "old-box", "connected": False},
 ]
+REPOSITORIES = [{"id": "f2a4c6e8b0d14f3a8c5e7b9d1f3a5c70", "name": "api"}]
 DEPLOYMENTS = [
 	{
 		"id": "a3162cfd918847ca91aeeea7b1070b80",
 		"name": "web",
+		"registryType": "external",
 		"registry": "docker.io",
 		"imageName": "library/nginx",
 		"imageTag": "1.25",
@@ -66,8 +68,8 @@ DEPLOYMENTS = [
 	{
 		"id": "b7d2e4f6a8c04e1d9f3b5a7c9e1d3f52",
 		"name": "api",
-		"registry": "registry.patr.cloud",
-		"imageName": "api",
+		"registryType": "internal",
+		"repositoryId": "f2a4c6e8b0d14f3a8c5e7b9d1f3a5c70",
 		"imageTag": "v3",
 		"status": "running",
 		"runner": "builder",
@@ -76,8 +78,8 @@ DEPLOYMENTS = [
 	{
 		"id": "c4e6a8b0d2f44a6c8e0a2c4e6b8d0f24",
 		"name": "old-api",
-		"registry": "registry.patr.cloud",
-		"imageName": "api",
+		"registryType": "internal",
+		"repositoryId": "f2a4c6e8b0d14f3a8c5e7b9d1f3a5c70",
 		"imageTag": "v1",
 		"status": "stopped",
 		"runner": "builder",
@@ -86,8 +88,8 @@ DEPLOYMENTS = [
 	{
 		"id": "d1f3b5c7e9a04b2d8f6a4c2e0b9d7f35",
 		"name": "staging-api",
-		"registry": "registry.patr.cloud",
-		"imageName": "api",
+		"registryType": "internal",
+		"repositoryId": "f2a4c6e8b0d14f3a8c5e7b9d1f3a5c70",
 		"imageTag": "v4-rc1",
 		"status": "crashing",
 		"runner": "builder",
@@ -96,6 +98,7 @@ DEPLOYMENTS = [
 	{
 		"id": "e8a0c2d4f6b84c0e9a1b3d5f7c9e1a46",
 		"name": "demo",
+		"registryType": "external",
 		"registry": "docker.io",
 		"imageName": "library/httpd",
 		"imageTag": "2.4",
@@ -254,6 +257,20 @@ def roles():
 	return [*builtin, *stored("roles")]
 
 
+def repositories():
+	"""The registry's repositories, with the ones this run made a deployment from."""
+	return [*REPOSITORIES, *stored("repositories")]
+
+
+def image_of(deployment):
+	"""A deployment's image and its tag, as the tables show them."""
+	if deployment["registryType"] == "internal":
+		name = find("repository", repositories(), deployment["repositoryId"])["name"]
+	else:
+		name = deployment["imageName"]
+	return f"{name}:{deployment['imageTag']}"
+
+
 def deployments():
 	"""The workspace's deployments, with the ones this run made and without the ones it deleted."""
 	deleted = set(json.loads(read("deleted", "[]")))
@@ -312,10 +329,7 @@ def deployment_command(action, words, flags):
 	everything = deployments()
 
 	if action in ("list", "ls"):
-		rows = [
-			(d["id"], d["name"], f"{d['imageName']}:{d['imageTag']}", d["status"], d["runner"])
-			for d in everything
-		]
+		rows = [(d["id"], d["name"], image_of(d), d["status"], d["runner"]) for d in everything]
 		return table(["ID", "Name", "Image", "Status", "Runner"], rows), {"deployments": everything}
 
 	if action in ("new", "create", "add", "init"):
@@ -345,9 +359,22 @@ def deployment_command(action, words, flags):
 			reference = image if has_registry else f"{registry}/{image}"
 			registry, _, image_name = reference.partition("/")
 			image_name, _, image_tag = image_name.partition(":")
-			tag = tag or image_tag or "latest"
+			tag = tag or image_tag
+			# An image that starts with the Patr registry is a repository in it.
+			patr = registry == "registry.patr.cloud"
+			repository = image_name.removeprefix(f"{WORKSPACES[0]['id']}/") if patr else None
+		elif repository is None:
+			if registry == "registry.patr.cloud":
+				raise Refused("--repository is needed with the registry `registry.patr.cloud`")
+			raise Refused("--image is needed with a registry that isn't the Patr registry")
+		if repository is not None:
+			known = [r for r in repositories() if repository in (r["name"], r["id"])]
+			if not known:
+				known = [{"id": new_id("repository", repository), "name": repository}]
+				mark("repositories", json.dumps([*stored("repositories"), *known]))
+			source = {"registryType": "internal", "repositoryId": known[0]["id"]}
 		else:
-			registry, image_name, tag = "registry.patr.cloud", repository, tag or "latest"
+			source = {"registryType": "external", "registry": registry, "imageName": image_name}
 
 		stopped = "--no-deploy-on-create" in flags
 		status = "stopped" if stopped else ("running" if on["connected"] else "unreachable")
@@ -355,9 +382,8 @@ def deployment_command(action, words, flags):
 		created = {
 			"id": NEW_DEPLOYMENT_ID,
 			"name": name,
-			"registry": registry,
-			"imageName": image_name,
-			"imageTag": tag,
+			**source,
+			"imageTag": tag or "latest",
 			"status": status,
 			"runner": on["name"],
 			"ports": ports,
@@ -383,7 +409,7 @@ def deployment_command(action, words, flags):
 			("ID", deployment["id"]),
 			("Name", name),
 			("Status", deployment["status"]),
-			("Image", f"{deployment['imageName']}:{deployment['imageTag']}"),
+			("Image", image_of(deployment)),
 			("Runner", deployment["runner"]),
 			("Ports", ", ".join(f"{port} ({kind})" for port, kind in deployment["ports"].items())),
 			(

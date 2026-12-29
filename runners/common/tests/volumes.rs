@@ -28,7 +28,7 @@ fn running_details_with_volumes(paths: &[&str]) -> DeploymentRunningDetails {
 fn test_deployment() -> Deployment {
 	Deployment {
 		name: "volumes".to_string(),
-		registry: DeploymentRegistry::ExternalRegistry {
+		registry: DeploymentRegistry::External {
 			registry: "docker.io".to_string(),
 			image_name: "nginx".to_string(),
 		},

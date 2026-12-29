@@ -13,8 +13,8 @@ use crate::prelude::*;
 /// Insert or update a deployment and all its related data in the local SQLite
 /// database.
 ///
-/// Stores the raw `DeploymentRegistry` data (including `repository_id` for
-/// PatrRegistry) without resolving image names. Resolution happens at upsert
+/// Stores the raw `DeploymentRegistry` data (including `repository_id` for an
+/// internal one) without resolving image names. Resolution happens at upsert
 /// time in the executor.
 ///
 /// Owned child tables (`deployment_exposed_port`,
@@ -128,7 +128,7 @@ pub async fn upsert_deployment_in_database(
 		"#,
 		deployment_id,
 		name.to_string(),
-		registry.registry_url(),
+		registry.registry(),
 		registry.image_name(),
 		registry.repository_id(),
 		image_tag.to_string(),
@@ -747,7 +747,6 @@ pub async fn get_local_deployment_info(
 	let name = row.name;
 	let image_tag = row.image_tag;
 	let should_run = row.should_run;
-	let registry_url = row.registry;
 	let machine_type = row.machine_type;
 	let current_live_digest = row.current_live_digest;
 
@@ -765,18 +764,15 @@ pub async fn get_local_deployment_info(
 		.zip(row.liveness_probe_path)
 		.map(|(port, path)| DeploymentProbe { port, path });
 
-	let registry = match (row.repository_id, row.image_name) {
-		(Some(repository_id), _) => DeploymentRegistry::PatrRegistry {
-			registry: models::api::workspace::deployment::PatrRegistry,
-			repository_id,
-		},
-		(None, Some(image_name)) => DeploymentRegistry::ExternalRegistry {
-			registry: registry_url,
+	let registry = match (row.repository_id, row.registry, row.image_name) {
+		(Some(repository_id), None, None) => DeploymentRegistry::Internal { repository_id },
+		(None, Some(registry), Some(image_name)) => DeploymentRegistry::External {
+			registry,
 			image_name,
 		},
-		(None, None) => {
+		_ => {
 			return Err(ErrorType::server_error(
-				"corrupted deployment: neither repository_id nor image_name is set",
+				"corrupted deployment: its registry is neither internal nor external",
 			)
 			.into());
 		}

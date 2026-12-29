@@ -115,7 +115,7 @@ async fn create_deployment_with_port(
 				})
 				.body(CreateDeploymentRequest {
 					name: random_name(8),
-					registry: DeploymentRegistry::ExternalRegistry {
+					registry: DeploymentRegistry::External {
 						registry: "docker.io".to_string(),
 						image_name: "library/nginx".to_string(),
 					},
@@ -646,5 +646,125 @@ async fn runner_stream_forwards_its_events() {
 		forwarded,
 		"the runner should get the deployment over its stream"
 	);
+	runner_stream.close(None).await.unwrap();
+}
+
+/// A deployment reaches its runner saying which type of registry its image is
+/// in: a repository for Patr's own, and a registry and an image name for an
+/// external one.
+#[tokio::test]
+async fn runner_stream_sends_the_registry_type() {
+	let setup = setup().await.expect("failed to setup test server");
+	let user = setup.create_test_user().await;
+	let workspace = setup.create_test_workspace(&user.access_token).await;
+	let runner = setup
+		.create_test_runner(&user.access_token, workspace.id)
+		.await;
+	let repo = setup
+		.create_test_container_repo(&user.access_token, workspace.id)
+		.await;
+	let machine_type = setup
+		.make_web_dashboard_call(
+			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
+				.path(ListAllDeploymentMachineTypePath {
+					workspace_id: workspace.id,
+				})
+				.headers(ListAllDeploymentMachineTypeRequestHeaders {
+					user_agent: TEST_USER_AGENT,
+				})
+				.build(),
+		)
+		.await
+		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
+		.response
+		.machine_types[0]
+		.id;
+	let mut runner_stream = connect_runner(&setup, workspace.id, runner.id, &runner.token).await;
+
+	for (registry, wire) in [
+		(
+			DeploymentRegistry::Internal {
+				repository_id: repo.id,
+			},
+			serde_json::json!({
+				"registryType": "internal",
+				"repositoryId": repo.id,
+			}),
+		),
+		(
+			DeploymentRegistry::External {
+				registry: "docker.io".to_string(),
+				image_name: "library/nginx".to_string(),
+			},
+			serde_json::json!({
+				"registryType": "external",
+				"registry": "docker.io",
+				"imageName": "library/nginx",
+			}),
+		),
+	] {
+		let deployment_id = setup
+			.make_web_dashboard_call(
+				ApiRequest::<CreateDeploymentRequest>::builder()
+					.path(CreateDeploymentPath {
+						workspace_id: workspace.id,
+					})
+					.headers(CreateDeploymentRequestHeaders {
+						authorization: user.access_token.clone(),
+						user_agent: TEST_USER_AGENT,
+					})
+					.body(CreateDeploymentRequest {
+						name: random_name(8),
+						registry: registry.clone(),
+						image_tag: "latest".to_string(),
+						runner: runner.id,
+						machine_type,
+						running_details: DeploymentRunningDetails {
+							deploy_on_push: false,
+							min_horizontal_scale: 1,
+							max_horizontal_scale: 1,
+							ports: BTreeMap::new(),
+							environment_variables: BTreeMap::new(),
+							startup_probe: None,
+							liveness_probe: None,
+							config_mounts: BTreeMap::new(),
+							volumes: BTreeMap::new(),
+						},
+						deploy_on_create: false,
+					})
+					.build(),
+			)
+			.await
+			.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
+			.response
+			.id
+			.id;
+
+		let sent = tokio::time::timeout(ARRIVES, async {
+			while let Some(message) = runner_stream.next().await {
+				let Ok(Message::Text(text)) = message else {
+					continue;
+				};
+				if let Ok(DeploymentUpdated {
+					deployment: updated,
+					..
+				}) = serde_json::from_str::<StreamRunnerDataForWorkspaceServerMsg>(&text) &&
+					updated.id == deployment_id
+				{
+					return Some((updated, text));
+				}
+			}
+			None
+		})
+		.await
+		.ok()
+		.flatten();
+		let (updated, text) = sent.expect("the runner should get the deployment over its stream");
+		assert_eq!(updated.registry, registry);
+		let sent = serde_json::from_str::<serde_json::Value>(&text).unwrap();
+		for key in ["registryType", "repositoryId", "registry", "imageName"] {
+			assert_eq!(sent.get(key), wire.get(key), "{key} of {registry:?}");
+		}
+	}
 	runner_stream.close(None).await.unwrap();
 }
