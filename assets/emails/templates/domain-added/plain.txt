@@ -4,9 +4,9 @@ Your domain {{ domain_name }} has been added to the workspace {{ workspace_name 
 
 To start using it with Managed URLs you'll need to verify ownership.
 
-Please visit the Domains settings for instructions on how to verify your domain: https://app.patr.cloud/domains/{{ domain_id }}
+Please visit the Domains settings for instructions on how to verify your domain: {{ globals.dashboard_url }}/domains/{{ domain_id }}
 
-Verify Domain: https://app.patr.cloud/domains/{{ domain_id }}
+Verify Domain: {{ globals.dashboard_url }}/domains/{{ domain_id }}
 
 Verification usually propagates within a few minutes, but DNS changes can take up to 48 hours.
 

@@ -70,24 +70,24 @@
         <mj-column>
           <mj-text>
             &#8226;
-            <a href="https://app.patr.cloud/deployments" style="color: #f89b41"
+            <a href="{{ globals.dashboard_url }}/deployments" style="color: #f89b41"
               >Deploy</a
             >
             containerized applications<br />
             &#8226;
-            <a href="https://app.patr.cloud/runners" style="color: #f89b41"
+            <a href="{{ globals.dashboard_url }}/runners" style="color: #f89b41"
               >Set up a Runner</a
             >
             to execute your deployments<br />
             &#8226;
             <a
-              href="https://app.patr.cloud/container-registry"
+              href="{{ globals.dashboard_url }}/container-registry"
               style="color: #f89b41"
               >Push</a
             >
             to a secure, private container registry<br />
             &#8226;
-            <a href="https://app.patr.cloud/domains" style="color: #f89b41"
+            <a href="{{ globals.dashboard_url }}/domains" style="color: #f89b41"
               >Create Managed URLs</a
             >
             and manage domains
@@ -106,14 +106,14 @@
       </mj-section>
       <mj-section padding="20px 40px 0 40px">
         <mj-column>
-          <mj-button href="https://app.patr.cloud">Go to Dashboard</mj-button>
+          <mj-button href="{{ globals.dashboard_url }}">Go to Dashboard</mj-button>
           <mj-text
             font-size="11px"
             align="center"
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud
+            {{ globals.dashboard_url }}
           </mj-text>
         </mj-column>
       </mj-section>

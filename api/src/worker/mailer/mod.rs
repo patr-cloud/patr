@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{any::Any, fmt::Debug};
 
 use apalis::prelude::*;
 use derive_more::From;
@@ -120,6 +120,18 @@ pub struct Email {
 pub struct GlobalArgs {
 	/// The URL of the dashboard, without a trailing slash.
 	pub dashboard_url: String,
+	/// The URL that static assets are served from, without a trailing slash.
+	/// The `asset_url` filter reads it as the runtime value `assets_url`.
+	pub assets_url: String,
+}
+
+impl askama::Values for GlobalArgs {
+	fn get_value<'a>(&'a self, key: &str) -> Option<&'a dyn Any> {
+		match key {
+			"assets_url" => Some(&self.assets_url),
+			_ => None,
+		}
+	}
 }
 
 /// The type of email to be sent. This is used to differentiate between
@@ -325,14 +337,9 @@ impl EmailTemplateType {
 /// the worker when an email needs to be sent. It takes in the email type, and
 /// the app state, and sends the email accordingly.
 pub(super) async fn send_emails(email: Email, state: Data<AppState>) -> Result<(), WorkerError> {
-	// Cloud serves the dashboard on `app.`; self-hosted off the base domain.
-	let base_domain = &state.config.server.base_domain;
 	let globals = GlobalArgs {
-		dashboard_url: if cfg!(feature = "cloud") {
-			format!("https://app.{base_domain}")
-		} else {
-			format!("https://{base_domain}")
-		},
+		dashboard_url: state.config.server.dashboard_url(),
+		assets_url: state.config.server.assets_url(),
 	};
 	let subject = email.template.render_subject(&globals).map_err(|e| {
 		WorkerError::StateError(WorkerStateError::InvalidState(format!(

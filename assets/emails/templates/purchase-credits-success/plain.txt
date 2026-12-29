@@ -6,7 +6,7 @@ Credits are applied automatically - any billable resources will be deducted from
 
 You can check your current balance anytime from your workspace billing settings.
 
-View Billing: https://app.patr.cloud/billing
+View Billing: {{ globals.dashboard_url }}/billing
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

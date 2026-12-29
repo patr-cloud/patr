@@ -66,7 +66,7 @@
       <mj-section padding="10px 40px">
         <mj-column>
           <mj-button
-            href="https://app.patr.cloud/billing"
+            href="{{ globals.dashboard_url }}/billing"
             >View Invoice</mj-button
           >
           <mj-text
@@ -75,7 +75,7 @@
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud/billing
+            {{ globals.dashboard_url }}/billing
           </mj-text>
         </mj-column>
       </mj-section>

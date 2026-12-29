@@ -22,7 +22,7 @@ pub async fn get_mfa_secret(
 		database,
 		redis,
 		client_ip: _,
-		state: _,
+		state,
 		actor_data,
 	}: AuthenticatedAppRequest<'_, GetMfaSecretRequest>,
 ) -> Result<AppResponse<GetMfaSecretRequest>, ErrorType> {
@@ -60,7 +60,7 @@ pub async fn get_mfa_secret(
 				err.to_string()
 			);
 		})?)
-		.with_issuer(Some(constants::TOTP_ISSUER))
+		.with_issuer(Some(state.config.server.totp_issuer()))
 		.with_account_name(
 			actor_data
 				.actor

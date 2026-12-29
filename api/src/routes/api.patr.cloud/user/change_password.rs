@@ -100,7 +100,7 @@ pub async fn change_password(
 				);
 				ErrorType::server_error(err)
 			})?)
-			.with_issuer(Some(constants::TOTP_ISSUER))
+			.with_issuer(Some(state.config.server.totp_issuer()))
 			.with_account_name(
 				actor_data
 					.actor

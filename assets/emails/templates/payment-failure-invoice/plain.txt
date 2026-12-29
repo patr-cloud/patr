@@ -6,7 +6,7 @@ Your resources are still running, but continued failure to pay may result in ser
 
 We'll automatically retry the charge within 24-48 hours. In the meantime, please review your payment details in the billing section to make sure everything is up to date.
 
-Update Payment Details: https://app.patr.cloud/billing
+Update Payment Details: {{ globals.dashboard_url }}/billing
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

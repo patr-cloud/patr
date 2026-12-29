@@ -4,7 +4,7 @@ Hi {{ first_name }},
 
 {% if !fully_paid %}Please ensure the outstanding balance is settled to avoid any service interruptions.
 
-{% endif %}{% if fully_paid %}View Billing{% else %}Pay Remaining Balance{% endif %}: https://app.patr.cloud/billing
+{% endif %}{% if fully_paid %}View Billing{% else %}Pay Remaining Balance{% endif %}: {{ globals.dashboard_url }}/billing
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 
