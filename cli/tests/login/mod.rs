@@ -84,6 +84,7 @@ async fn login_saves_the_token_and_the_first_workspace() {
 				auth: AuthState::LoggedIn {
 					token,
 					current_workspace: Some(workspace),
+					session: None,
 				},
 			}) if token.0.token() == "patrv1.new-token" && workspace == first
 		),

@@ -3,7 +3,14 @@ use std::{
 	ops::Deref,
 };
 
-use crate::prelude::*;
+use time::OffsetDateTime;
+
+use crate::{prelude::*, utils::oauth};
+
+/// How much of an access token's hour has to be left for a command to run on
+/// it, which covers the questions it asks and the default `--timeout` of a
+/// wait
+const RENEWAL_MARGIN_SECS: i64 = 600;
 
 /// The flags of a command that calls the API
 #[derive(Clone, clap::Args)]
@@ -66,7 +73,7 @@ pub struct AuthContext {
 impl Context for AuthContext {
 	type Flags = AuthFlags;
 
-	async fn build(flags: Self::Flags, local: LocalContext) -> Result<Self, AppError> {
+	async fn build(flags: Self::Flags, mut local: LocalContext) -> Result<Self, AppError> {
 		let AuthFlags { token } = flags;
 
 		let token = match token {
@@ -82,6 +89,8 @@ impl Context for AuthContext {
 				})?
 			}
 			None => {
+				renew_session(&mut local.state).await?;
+
 				let AuthState::LoggedIn { token, .. } = &local.state.auth else {
 					return Err(AppError::NotLoggedIn);
 				};
@@ -109,4 +118,37 @@ impl AsRef<LocalContext> for AuthContext {
 	fn as_ref(&self) -> &LocalContext {
 		&self.local
 	}
+}
+
+/// Renews the saved login's access token when it's about to expire. A refresh
+/// the server rejects logs the user out, and any other failure leaves the
+/// login as it is.
+async fn renew_session(state: &mut AppState) -> Result<(), AppError> {
+	let AuthState::LoggedIn {
+		current_workspace,
+		session: Some(session),
+		..
+	} = &state.auth
+	else {
+		return Ok(());
+	};
+
+	if session.token_expiry - OffsetDateTime::now_utc().unix_timestamp() >= RENEWAL_MARGIN_SECS {
+		return Ok(());
+	}
+
+	state.auth = match oauth::refresh(&session.refresh_token).await {
+		Ok(oauth::RefreshOutcome::Refreshed(tokens)) => AuthState::LoggedIn {
+			token: tokens.access_token.parse()?,
+			current_workspace: *current_workspace,
+			session: Some(tokens.session),
+		},
+		Ok(oauth::RefreshOutcome::Rejected) => AuthState::LoggedOut {},
+		Err(err) => {
+			eprintln!("Couldn't renew your login: {err}");
+			return Ok(());
+		}
+	};
+
+	state.clone().save()
 }

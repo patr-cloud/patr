@@ -32,6 +32,7 @@ pub mod prelude {
 			AppState,
 			AuthState,
 			Channel,
+			OAuthSession,
 			ToJsonValue,
 			at_least_one_second,
 			check_timeout,

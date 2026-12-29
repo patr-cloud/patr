@@ -65,6 +65,7 @@ async fn forgets_the_workspace_the_saved_login_is_in() {
 				auth: AuthState::LoggedIn {
 					token,
 					current_workspace: None,
+					session: None,
 				},
 				..
 			}) if token.0.token() == "patrv1.test-token"

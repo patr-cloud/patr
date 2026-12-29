@@ -1265,6 +1265,7 @@ name = "cli"
 version = "0.18.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "comfy-table",
  "common",
@@ -1284,6 +1285,7 @@ dependencies = [
  "models",
  "open",
  "preprocess",
+ "rand 0.10.5",
  "reqwest 0.13.5",
  "rustls",
  "self-replace",

@@ -24,6 +24,7 @@ async fn saves_the_workspace_it_switches_to() {
 				auth: AuthState::LoggedIn {
 					token,
 					current_workspace: Some(workspace),
+					session: None,
 				},
 				..
 			}) if token.0.token() == "patrv1.test-token" && workspace == ids.other
