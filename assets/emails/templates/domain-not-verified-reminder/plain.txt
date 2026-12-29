@@ -4,7 +4,7 @@ The domain {{ domain_name }} added to your workspace {{ workspace_name }} hasn't
 
 Head to your domain settings and complete the DNS verification to get everything working.
 
-Verify Domain: https://app.patr.cloud/domains/{{ domain_id }}
+Verify Domain: {{ globals.dashboard_url }}/domains/{{ domain_id }}
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

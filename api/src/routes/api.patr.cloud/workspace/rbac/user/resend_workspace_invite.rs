@@ -82,13 +82,7 @@ pub async fn resend_workspace_invite(
 
 	info!("Invite `{invite_id}` refreshed. Resending invite email");
 
-	// Cloud serves the dashboard on `app.`; self-hosted off the base domain.
-	let base_domain = &state.config.server.base_domain;
-	let dashboard_url = if cfg!(feature = "cloud") {
-		format!("https://app.{base_domain}")
-	} else {
-		format!("https://{base_domain}")
-	};
+	let dashboard_url = state.config.server.dashboard_url();
 	let accept_url = reqwest::Url::parse_with_params(
 		&format!("{dashboard_url}/accept-invite"),
 		[

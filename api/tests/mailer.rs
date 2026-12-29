@@ -7,6 +7,7 @@ const DASHBOARD_URLS: [&str; 2] = ["https://app.example.com", "https://patr.exam
 fn globals(dashboard_url: &str) -> GlobalArgs {
 	GlobalArgs {
 		dashboard_url: dashboard_url.to_string(),
+		..Default::default()
 	}
 }
 
@@ -102,6 +103,21 @@ fn assert_links_to(html: &str, text: &str, url: &str) {
 	for version in [html, text] {
 		assert!(!version.contains("app.patr.cloud"), "{version}");
 	}
+}
+
+/// The pages of the dashboard that an email links to, in order: whatever
+/// follows the dashboard's URL, wherever the email names it.
+fn dashboard_paths<'a>(content: &'a str, dashboard_url: &str) -> Vec<&'a str> {
+	content
+		.match_indices(dashboard_url)
+		.map(|(index, _)| {
+			let path = &content[index + dashboard_url.len()..];
+			let end = path
+				.find(|character: char| character.is_whitespace() || "\"<".contains(character))
+				.unwrap_or(path.len());
+			&path[..end]
+		})
+		.collect()
 }
 
 #[test]
@@ -213,6 +229,221 @@ fn invite_accepted_email_links_to_the_members() {
 			],
 		);
 		assert_links_to(&html, &text, &format!("{dashboard_url}/workspace/members"));
+	}
+}
+
+/// These emails used to name Patr Cloud's dashboard themselves, so on Patr
+/// Cloud they have to link to the pages they always did, and on a self-hosted
+/// server to the same pages of its own dashboard. The HTML spells out the
+/// button's link under it, so it has the last link twice.
+#[test]
+fn emails_link_to_the_dashboard_of_their_own_server() {
+	for dashboard_url in ["https://app.patr.cloud", DASHBOARD_URLS[1]] {
+		let globals = globals(dashboard_url);
+
+		let bill_paid = _BillPaidSuccessfullyEmail {
+			first_name: "Jane".to_string(),
+			amount: "$12.00".to_string(),
+			billing_month: "January".to_string(),
+			billing_year: "2026".to_string(),
+			workspace_name: "Acme".to_string(),
+		};
+		let [bill_paid_using_credits, bill_part_paid_using_credits] =
+			[true, false].map(|fully_paid| _BillPaidUsingCreditsEmail {
+				first_name: "Jane".to_string(),
+				total_bill: "$12.00".to_string(),
+				workspace_name: "Acme".to_string(),
+				fully_paid,
+				remaining_credits: "$8.00".to_string(),
+				reduced_bill: "$4.00".to_string(),
+			});
+		let bill_payment_failed = _BillPaymentFailedReminderEmail {
+			first_name: "Jane".to_string(),
+			month: "1".to_string(),
+			year: "2026".to_string(),
+			total_charges: "$12.00".to_string(),
+			workspace_name: "Acme".to_string(),
+			deadline: "15 February 2026".to_string(),
+		};
+		let card_not_added = _CardNotAddedReminderEmail {
+			first_name: "Jane".to_string(),
+			workspace_name: "Acme".to_string(),
+			total_usage_charges: "$12.00".to_string(),
+			deletion_deadline: "15 February 2026".to_string(),
+		};
+		let domain_added = _DomainAddedEmail {
+			first_name: "Jane".to_string(),
+			domain_name: "example.com".to_string(),
+			workspace_name: "Acme".to_string(),
+			domain_id: "0123456789abcdef".to_string(),
+			deadline_limit: "30".to_string(),
+		};
+		let domain_not_verified = _DomainNotVerifiedEmail {
+			first_name: "Jane".to_string(),
+			domain_name: "example.com".to_string(),
+			deadline_days: "30".to_string(),
+			domain_id: "0123456789abcdef".to_string(),
+		};
+		let domain_not_verified_reminder = _DomainNotVerifiedReminderEmail {
+			first_name: "Jane".to_string(),
+			domain_name: "example.com".to_string(),
+			workspace_name: "Acme".to_string(),
+			domain_id: "0123456789abcdef".to_string(),
+		};
+		let domain_verified = _DomainVerifiedEmail {
+			first_name: "Jane".to_string(),
+			domain_name: "example.com".to_string(),
+		};
+		let partial_payment = _PartialPaymentSuccessEmail {
+			first_name: "Jane".to_string(),
+			amount_paid: "$8.00".to_string(),
+			workspace_name: "Acme".to_string(),
+			total_bill_amount: "$12.00".to_string(),
+			remaining_balance: "$4.00".to_string(),
+			balance_cleared: false,
+			credits_applied: "$0.00".to_string(),
+		};
+		let payment_failure = _PaymentFailureInvoiceEmail {
+			first_name: "Jane".to_string(),
+			workspace_name: "Acme".to_string(),
+			card_amount_to_be_charged_in_cents: "12.00".to_string(),
+			bill_month: "January".to_string(),
+			bill_year: "2026".to_string(),
+		};
+		let payment_success = _PaymentSuccessInvoiceEmail {
+			first_name: "Jane".to_string(),
+			workspace_name: "Acme".to_string(),
+			bill_month: "January".to_string(),
+			bill_year: "2026".to_string(),
+			total_charge: "$12.00".to_string(),
+			card_amount_deducted: "$8.00".to_string(),
+			credits_deducted: "$4.00".to_string(),
+			credits_remaining: "$0.00".to_string(),
+		};
+		let purchase_credits = _PurchaseCreditsSuccessEmail {
+			first_name: "Jane".to_string(),
+			credit_amount: "$20.00".to_string(),
+			workspace_name: "Acme".to_string(),
+		};
+		let runner_disconnected = _RunnerDisconnectedReminderEmail {
+			first_name: "Jane".to_string(),
+			runner_name: "edge".to_string(),
+			workspace_name: "Acme".to_string(),
+			runner_id: "fedcba9876543210".to_string(),
+		};
+		let sign_up_completed = SignUpCompletedEmail {
+			first_name: "Jane".to_string(),
+		};
+		let unverified_domain_delete = _UnverifiedDomainDeleteEmail {
+			first_name: "Jane".to_string(),
+			domain_name: "example.com".to_string(),
+			deadline_limit: "30 days".to_string(),
+		};
+
+		for (html, text, paths) in [
+			(
+				bill_paid.render_html(&globals).expect("html"),
+				bill_paid.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				bill_paid_using_credits.render_html(&globals).expect("html"),
+				bill_paid_using_credits.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				bill_part_paid_using_credits
+					.render_html(&globals)
+					.expect("html"),
+				bill_part_paid_using_credits
+					.render_text(&globals)
+					.expect("text"),
+				vec!["/billing"],
+			),
+			(
+				bill_payment_failed.render_html(&globals).expect("html"),
+				bill_payment_failed.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				card_not_added.render_html(&globals).expect("html"),
+				card_not_added.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				domain_added.render_html(&globals).expect("html"),
+				domain_added.render_text(&globals).expect("text"),
+				vec!["/domains/0123456789abcdef", "/domains/0123456789abcdef"],
+			),
+			(
+				domain_not_verified.render_html(&globals).expect("html"),
+				domain_not_verified.render_text(&globals).expect("text"),
+				vec!["/domains/0123456789abcdef"],
+			),
+			(
+				domain_not_verified_reminder
+					.render_html(&globals)
+					.expect("html"),
+				domain_not_verified_reminder
+					.render_text(&globals)
+					.expect("text"),
+				vec!["/domains/0123456789abcdef"],
+			),
+			(
+				domain_verified.render_html(&globals).expect("html"),
+				domain_verified.render_text(&globals).expect("text"),
+				vec!["/managed-urls"],
+			),
+			(
+				partial_payment.render_html(&globals).expect("html"),
+				partial_payment.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				payment_failure.render_html(&globals).expect("html"),
+				payment_failure.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				payment_success.render_html(&globals).expect("html"),
+				payment_success.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				purchase_credits.render_html(&globals).expect("html"),
+				purchase_credits.render_text(&globals).expect("text"),
+				vec!["/billing"],
+			),
+			(
+				runner_disconnected.render_html(&globals).expect("html"),
+				runner_disconnected.render_text(&globals).expect("text"),
+				vec!["/runners/fedcba9876543210"],
+			),
+			(
+				sign_up_completed.render_html(&globals).expect("html"),
+				sign_up_completed.render_text(&globals).expect("text"),
+				vec![
+					"/deployments",
+					"/runners",
+					"/container-registry",
+					"/domains",
+					"",
+				],
+			),
+			(
+				unverified_domain_delete
+					.render_html(&globals)
+					.expect("html"),
+				unverified_domain_delete
+					.render_text(&globals)
+					.expect("text"),
+				vec!["/domains"],
+			),
+		] {
+			let html_paths = [paths.as_slice(), &paths[paths.len() - 1..]].concat();
+			assert_eq!(dashboard_paths(&html, dashboard_url), html_paths, "{html}");
+			assert_eq!(dashboard_paths(&text, dashboard_url), paths, "{text}");
+		}
 	}
 }
 

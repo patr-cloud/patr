@@ -77,7 +77,7 @@
       </mj-section>
       <mj-section padding="20px 40px 10px 40px">
         <mj-column>
-          <mj-button href="https://app.patr.cloud/billing"
+          <mj-button href="{{ globals.dashboard_url }}/billing"
             >View Billing</mj-button
           >
           <mj-text
@@ -86,7 +86,7 @@
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud/billing
+            {{ globals.dashboard_url }}/billing
           </mj-text>
         </mj-column>
       </mj-section>

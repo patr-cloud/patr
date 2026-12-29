@@ -4,7 +4,7 @@ Your domain {{ domain_name }} has been removed because it wasn't verified for mo
 
 If you still want to use this domain, you can re-add it and complete verification at any time.
 
-Re-add domain: https://app.patr.cloud/domains
+Re-add domain: {{ globals.dashboard_url }}/domains
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

@@ -65,7 +65,7 @@
       </mj-section>
       <mj-section padding="20px 40px 10px 40px">
         <mj-column>
-          <mj-button href="https://app.patr.cloud/managed-urls"
+          <mj-button href="{{ globals.dashboard_url }}/managed-urls"
             >Configure Managed URLs</mj-button
           >
           <mj-text
@@ -74,7 +74,7 @@
             color="#9990a8"
             padding="5px 0 0 0"
           >
-            https://app.patr.cloud/managed-urls
+            {{ globals.dashboard_url }}/managed-urls
           </mj-text>
         </mj-column>
       </mj-section>

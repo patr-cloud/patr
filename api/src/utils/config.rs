@@ -8,6 +8,8 @@ use config::{Case, Config, Environment, File};
 use models::api::SignUpMode;
 use serde::{Deserialize, Serialize};
 
+use super::constants;
+
 /// Parses the configuration of the application and returns the parsed config.
 /// In case of any errors while parsing, this function will panic.
 ///
@@ -134,6 +136,44 @@ pub struct ServerConfig {
 	/// `api.`, `app.`, `registry.` subdomains. In self-hosted, this is the
 	/// single domain that path-routes everything.
 	pub base_domain: String,
+}
+
+impl ServerConfig {
+	/// The address the dashboard is opened at, without a trailing slash. Cloud
+	/// serves it on `app.`, and self-hosted off the base domain.
+	pub fn dashboard_url(&self) -> String {
+		let base_domain = &self.base_domain;
+		if cfg!(feature = "cloud") {
+			format!("https://app.{base_domain}")
+		} else {
+			format!("https://{base_domain}")
+		}
+	}
+
+	/// The address static assets are served from, without a trailing slash.
+	/// Cloud serves them on `assets.`, and self-hosted under `/assets` on the
+	/// base domain.
+	pub fn assets_url(&self) -> String {
+		let base_domain = &self.base_domain;
+		if cfg!(feature = "cloud") {
+			format!("https://assets.{base_domain}")
+		} else {
+			format!("https://{base_domain}/assets")
+		}
+	}
+
+	/// The issuer of a user's TOTP, which is what an authenticator app labels
+	/// the account with. Self-hosted uses the base domain without its port,
+	/// since a TOTP can't be built with a `:` in its issuer.
+	pub fn totp_issuer(&self) -> &str {
+		if cfg!(feature = "cloud") {
+			constants::TOTP_ISSUER
+		} else {
+			self.base_domain
+				.split_once(':')
+				.map_or(self.base_domain.as_str(), |(host, _)| host)
+		}
+	}
 }
 
 /// The configuration for social login providers
@@ -367,4 +407,46 @@ pub struct GitHubOAuthConfig {
 	/// "Connect GitHub" flow from Profile → Connected Accounts.
 	/// In production: `https://app.patr.cloud/profile/github/callback`.
 	pub connect_callback_url: String,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The config of a server on the given base domain.
+	fn server(base_domain: &str) -> ServerConfig {
+		ServerConfig {
+			bind_address: SocketAddr::from(([127, 0, 0, 1], 3000)),
+			api_base_path: "/".to_string(),
+			base_domain: base_domain.to_string(),
+		}
+	}
+
+	#[test]
+	#[cfg(feature = "cloud")]
+	fn cloud_serves_the_dashboard_and_assets_on_subdomains() {
+		let server = server("patr.cloud");
+
+		assert_eq!(server.dashboard_url(), "https://app.patr.cloud");
+		assert_eq!(server.assets_url(), "https://assets.patr.cloud");
+		assert_eq!(server.totp_issuer(), "app.patr.cloud");
+	}
+
+	#[test]
+	#[cfg(not(feature = "cloud"))]
+	fn self_hosted_serves_the_dashboard_and_assets_off_the_base_domain() {
+		let server = server("patr.example.com");
+
+		assert_eq!(server.dashboard_url(), "https://patr.example.com");
+		assert_eq!(server.assets_url(), "https://patr.example.com/assets");
+		assert_eq!(server.totp_issuer(), "patr.example.com");
+	}
+
+	#[test]
+	#[cfg(not(feature = "cloud"))]
+	fn self_hosted_totp_issuer_leaves_out_the_port() {
+		let server = server("patr.example.com:8443");
+
+		assert_eq!(server.totp_issuer(), "patr.example.com");
+	}
 }

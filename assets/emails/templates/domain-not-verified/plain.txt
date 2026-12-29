@@ -4,7 +4,7 @@ Your domain {{ domain_name }} is no longer connected to Patr - it looks like the
 
 If this wasn't intentional, you'll need to re-verify the domain within {{ deadline_days }} days or it will be automatically removed from your account.
 
-Re-verify Domain: https://app.patr.cloud/domains/{{ domain_id }}
+Re-verify Domain: {{ globals.dashboard_url }}/domains/{{ domain_id }}
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

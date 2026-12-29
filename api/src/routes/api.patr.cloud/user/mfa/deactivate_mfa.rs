@@ -20,7 +20,7 @@ pub async fn deactivate_mfa(
 		database,
 		redis,
 		client_ip: _,
-		state: _,
+		state,
 		actor_data,
 	}: AuthenticatedAppRequest<'_, DeactivateMfaRequest>,
 ) -> Result<AppResponse<DeactivateMfaRequest>, ErrorType> {
@@ -56,7 +56,7 @@ pub async fn deactivate_mfa(
 				err.to_string()
 			);
 		})?)
-		.with_issuer(Some(constants::TOTP_ISSUER))
+		.with_issuer(Some(state.config.server.totp_issuer()))
 		.with_account_name(
 			actor_data
 				.actor

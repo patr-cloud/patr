@@ -13,7 +13,7 @@ Payment was handled automatically - no action needed. Here's how it was covered:
 
 You can view the full invoice in the billing section.
 
-View Invoice: https://app.patr.cloud/billing
+View Invoice: {{ globals.dashboard_url }}/billing
 
 Need help? Talk to us on Discord: https://patr.cloud/discord
 

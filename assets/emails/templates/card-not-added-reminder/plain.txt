@@ -4,7 +4,7 @@ Your workspace {{ workspace_name }} has {{ total_usage_charges }} in unpaid char
 
 Head to your billing settings to add a payment method and settle the balance.
 
-Add Payment Method: https://app.patr.cloud/billing
+Add Payment Method: {{ globals.dashboard_url }}/billing
 
 Please add a card by {{ deletion_deadline }} to avoid service interruption.
 

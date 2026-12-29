@@ -153,7 +153,10 @@ pub mod constants {
 	/// exists so an admin can still see it in the pending list and resend it.
 	pub const WORKSPACE_INVITE_RETENTION: time::Duration = time::Duration::days(7);
 
-	/// The issuer to be used for TOTP generation
+	/// The issuer to be used for TOTP generation on cloud. Self-hosted uses its
+	/// own address: see [`ServerConfig::totp_issuer`][1].
+	///
+	/// [1]: crate::utils::config::ServerConfig::totp_issuer
 	pub const TOTP_ISSUER: &str = "app.patr.cloud";
 
 	/// The validity duration for an IP lookup. This is the duration for which

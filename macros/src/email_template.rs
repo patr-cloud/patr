@@ -306,7 +306,7 @@ pub fn parse(input: TokenStream) -> TokenStream {
 				Ok(#subject_wrapper_name {
 					#(#field_names: &self.#field_names,)*
 					globals,
-				}.render()?)
+				}.render_with_values(globals)?)
 			}
 
 			/// Renders the pre-compiled HTML template into a string.
@@ -319,7 +319,7 @@ pub fn parse(input: TokenStream) -> TokenStream {
 				Ok(#html_wrapper_name {
 					#(#field_names: &self.#field_names,)*
 					globals,
-				}.render()?)
+				}.render_with_values(globals)?)
 			}
 
 			/// Renders the plain text template into a string.
@@ -332,7 +332,7 @@ pub fn parse(input: TokenStream) -> TokenStream {
 				Ok(#txt_wrapper_name {
 					#(#field_names: &self.#field_names,)*
 					globals,
-				}.render()?)
+				}.render_with_values(globals)?)
 			}
 		}
 
@@ -355,6 +355,39 @@ pub fn parse(input: TokenStream) -> TokenStream {
 				let path = dir.join(#preview_path);
 				std::fs::write(&path, &html).expect("failed to write preview");
 				eprintln!("Email preview written to: {}", path.display());
+			}
+
+			/// A self-hosted server's email has to stay clear of Patr Cloud's
+			/// dashboard and assets. A debug build serves every image from
+			/// `localhost`, so only a release build checks where the images
+			/// come from.
+			#[test]
+			fn self_hosted_email_names_no_patr_cloud_server() {
+				let template = #name {
+					#(#field_initializers,)*
+				};
+				let globals = crate::worker::mailer::GlobalArgs {
+					dashboard_url: "https://patr.example.org".to_string(),
+					assets_url: "https://patr.example.org/assets".to_string(),
+				};
+				for content in [
+					template
+						.render_subject(&globals)
+						.expect("failed to render email subject"),
+					template
+						.render_html(&globals)
+						.expect("failed to render email HTML"),
+					template
+						.render_text(&globals)
+						.expect("failed to render email text"),
+				] {
+					for server in ["app.patr.cloud", "assets.patr.cloud"] {
+						assert!(
+							!content.contains(server),
+							"the email names {server}: {content}"
+						);
+					}
+				}
 			}
 		}
 	}

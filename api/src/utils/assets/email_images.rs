@@ -14,21 +14,23 @@ use crate::{prelude::*, utils::config::S3Config};
 pub struct EmailImages;
 
 #[askama::filter_fn]
-/// Askama custom filter that converts an image filename into its hashed
-/// `assets.patr.cloud` URL. The hash is derived from the file's SHA-256 at
+/// Askama custom filter that converts an image filename into its hashed URL
+/// under the server's assets URL, which the template is rendered with as the
+/// runtime value `assets_url`. The hash is derived from the file's SHA-256 at
 /// compile time, ensuring cache-busting when images change.
 ///
 /// Usage in templates: `{{ "header.png"|asset_url }}`
-pub fn asset_url(filename: &str, _env: &dyn askama::Values) -> askama::Result<String> {
+pub fn asset_url(filename: &str, env: &dyn askama::Values) -> askama::Result<String> {
 	let file = EmailImages::get(filename).ok_or(askama::Error::Fmt)?;
 	let hash = hex::encode(file.metadata.sha256_hash());
 	let ext = filename.rsplit('.').next().unwrap_or("bin");
+	let assets_url = askama::get_value::<String>(env, "assets_url")?;
 	Ok(format!(
 		"{}/email/images/{hash}.{ext}",
 		if cfg!(debug_assertions) {
 			"http://localhost:3004"
 		} else {
-			"https://assets.patr.cloud"
+			assets_url.as_str()
 		}
 	))
 }
