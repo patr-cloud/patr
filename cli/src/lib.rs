@@ -25,13 +25,21 @@ pub mod prelude {
 	pub use crate::{
 		command::{Bytes, Command, CommandResult, NoJson, Output, OutputType, Stream},
 		commands::{AppArgs, GlobalArgs, GlobalCommand},
-		context::{Actor, AuthContext, Confirmation, Context, LocalContext, WorkspaceContext},
+		context::{
+			Actor,
+			AuthContext,
+			Confirmation,
+			Context,
+			LocalContext,
+			ServerContext,
+			WorkspaceContext,
+		},
 		error::{AppError, MissingFlag},
 		tui::{Inputs, ListPatch, MapPatch, Page, Patch, Searchable},
 		utils::{
 			AppState,
-			AuthState,
 			Channel,
+			Server,
 			ToJsonValue,
 			at_least_one_second,
 			check_timeout,

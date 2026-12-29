@@ -3,6 +3,7 @@ use std::{
 	ops::Deref,
 };
 
+use super::NoFlags;
 use crate::prelude::*;
 
 /// The flags of a command that calls the API
@@ -57,8 +58,8 @@ impl Actor {
 /// The context of a command that calls the API
 #[derive(Debug, Clone)]
 pub struct AuthContext {
-	/// The part every context has
-	pub local: LocalContext,
+	/// The server the command talks to, with the part every context has
+	pub server: ServerContext,
 	/// Who the command calls the API as
 	pub actor: Actor,
 }
@@ -69,6 +70,7 @@ impl Context for AuthContext {
 	async fn build(flags: Self::Flags, local: LocalContext) -> Result<Self, AppError> {
 		let AuthFlags { token } = flags;
 
+		let server = ServerContext::build(NoFlags {}, local).await?;
 		let token = match token {
 			Some(token) => {
 				if token.is_empty() {
@@ -81,29 +83,29 @@ impl Context for AuthContext {
 						.for_flag("--token")
 				})?
 			}
-			None => match &local.state.auth {
-				AuthState::LoggedIn { token, .. } if local.is_logged_in() => token.clone(),
-				_ => return Err(local.not_logged_in()),
+			None => match server.state.server(&server.instance) {
+				Some(login) => login.token.clone(),
+				None => server.not_logged_in()?,
 			},
 		};
 
 		Ok(Self {
-			local,
+			server,
 			actor: Actor::new(token),
 		})
 	}
 }
 
 impl Deref for AuthContext {
-	type Target = LocalContext;
+	type Target = ServerContext;
 
 	fn deref(&self) -> &Self::Target {
-		&self.local
+		&self.server
 	}
 }
 
 impl AsRef<LocalContext> for AuthContext {
 	fn as_ref(&self) -> &LocalContext {
-		&self.local
+		&self.server.local
 	}
 }

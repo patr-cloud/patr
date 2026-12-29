@@ -36,7 +36,7 @@ impl Command for ListRunnerDeployments {
 			workspace,
 		} = self;
 
-		let (workspace_id, runner_id, token) = if let Some(runner) = runner {
+		let (instance, workspace_id, runner_id, token) = if let Some(runner) = runner {
 			let ctx = WorkspaceContext::build(
 				WorkspaceFlags {
 					auth: AuthFlags { token: None },
@@ -50,7 +50,12 @@ impl Command for ListRunnerDeployments {
 				.await
 				.map_err(|error| error.for_flag("--runner"))?;
 
-			(ctx.workspace_id, runner_id, ctx.actor.token().clone())
+			(
+				ctx.instance.clone(),
+				ctx.workspace_id,
+				runner_id,
+				ctx.actor.token().clone(),
+			)
 		} else {
 			let config_path = config
 				.map(PathBuf::from)
@@ -68,12 +73,17 @@ impl Command for ListRunnerDeployments {
 
 			super::check_runner_instance(ctx, &config.instance)?;
 
-			(config.workspace_id, config.runner_id, config.api_token)
+			(
+				config.instance,
+				config.workspace_id,
+				config.runner_id,
+				config.api_token,
+			)
 		};
 
 		let deployments = every_page(async |page| {
 			let response = make_request(
-				&ctx.instance,
+				&instance,
 				ApiRequest::<ListDeploymentRequest>::builder()
 					.path(ListDeploymentPath { workspace_id })
 					.headers(ListDeploymentRequestHeaders {
@@ -106,7 +116,7 @@ impl Command for ListRunnerDeployments {
 				name.clone()
 			} else {
 				let name = make_request(
-					&ctx.instance,
+					&instance,
 					ApiRequest::<GetRunnerInfoRequest>::builder()
 						.path(GetRunnerInfoPath {
 							workspace_id,
@@ -132,7 +142,7 @@ impl Command for ListRunnerDeployments {
 			let image_name = match &deployment.registry {
 				DeploymentRegistry::Internal { repository_id } => {
 					let repo_name = make_request::<GetContainerRepositoryInfoRequest>(
-						&ctx.instance,
+						&instance,
 						ApiRequest::builder()
 							.path(GetContainerRepositoryInfoPath {
 								workspace_id,
@@ -151,7 +161,7 @@ impl Command for ListRunnerDeployments {
 
 					format!(
 						"{}/{}/{}:{}",
-						ctx.instance.registry(),
+						instance.registry(),
 						workspace_id,
 						repo_name,
 						deployment.image_tag

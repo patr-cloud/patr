@@ -1,7 +1,7 @@
 use config::ConfigError;
 use headers::Error as HeaderError;
 use inquire::InquireError;
-use models::{ApiErrorResponse, ErrorType, iaac::IaacError};
+use models::{ApiErrorResponse, ErrorType, iaac::IaacError, utils::Instance};
 use reqwest::Error as ReqwestError;
 
 /// The error type for the CLI application. This is used to handle errors that
@@ -9,21 +9,20 @@ use reqwest::Error as ReqwestError;
 /// data.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-	/// The user is not logged in.
-	#[error("user is not logged in")]
-	NotLoggedIn,
-	/// The saved login is for another instance than the one the command
-	/// talks to. A login is only used with the instance it was saved for, so
-	/// that its token is never sent to another one.
-	#[error(
-		"user is not logged in to {instance}. The saved login is for {saved} and is only used \
-		 there: pass --token, or run `patr login --server {instance}`"
-	)]
-	LoggedInElsewhere {
-		/// The address of the instance the command talks to
-		instance: String,
-		/// The address of the instance the saved login is for
-		saved: String,
+	/// There is no login for the server the command talks to.
+	#[error("Not logged in to {server}. Run `patr login`.{}", logged_in_to(.others))]
+	NotLoggedIn {
+		/// The server the command talks to
+		server: Instance,
+		/// The servers this machine is logged in to
+		others: Vec<Instance>,
+	},
+	/// This machine is logged in to more than one server, and the command
+	/// wasn't told which one to talk to.
+	#[error("Logged in to more than one server: {}. Pass `--server`.", list(.servers))]
+	ServerRequired {
+		/// The servers this machine is logged in to
+		servers: Vec<Instance>,
 	},
 	/// The user is not in any workspace.
 	#[error("user is not in any workspace. Join or create one in the dashboard at {dashboard}")]
@@ -127,6 +126,25 @@ fn missing_input_message(flags: &[MissingFlag]) -> String {
 			"Missing required inputs:\n{lines}\nPass them on the command line, or run this \
 			 command in a terminal to set them interactively."
 		)
+	}
+}
+
+/// Servers as a list in a message
+fn list(servers: &[Instance]) -> String {
+	servers
+		.iter()
+		.map(ToString::to_string)
+		.collect::<Vec<_>>()
+		.join(", ")
+}
+
+/// Where this machine is logged in, for the end of
+/// [`AppError::NotLoggedIn`], and nothing when that is nowhere
+fn logged_in_to(servers: &[Instance]) -> String {
+	if servers.is_empty() {
+		String::new()
+	} else {
+		format!(" Logged in to: {}.", list(servers))
 	}
 }
 

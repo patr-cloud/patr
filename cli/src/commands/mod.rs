@@ -51,12 +51,11 @@ pub struct GlobalArgs {
 	)]
 	pub output: OutputType,
 	/// The Patr server to talk to, by the address its dashboard is opened at.
-	/// Defaults to the one `patr login` saved, or to Patr Cloud.
+	/// Defaults to the one this machine is logged in to, or to Patr Cloud.
 	///
-	/// `patr login --server <URL>` saves a self-hosted server for the commands
-	/// that follow, and `patr login --server app.patr.cloud` goes back to
-	/// Patr Cloud. A saved login is only used with the server it was saved
-	/// for, so a command given another server needs `--token`.
+	/// A login is kept for each server, and a command only uses the one of
+	/// the server it talks to. Logged in to more than one, a command needs
+	/// `--server`, and `--server app.patr.cloud` is Patr Cloud.
 	// Taken as it was given and read by `LocalContext::new`, since clap quotes
 	// a value it refuses, and an address may have a password in it.
 	#[arg(
@@ -101,7 +100,7 @@ pub async fn execute(
 	state: AppState,
 ) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		GlobalCommand::Login(args) => args.run(global_args, state).await,
+		GlobalCommand::Login(args) => login::execute(args, global_args, state).await,
 		GlobalCommand::Logout(args) => args.run(global_args, state).await,
 		GlobalCommand::Info(args) => args.run(global_args, state).await,
 		GlobalCommand::Apply(args) => args.run(global_args, state).await,

@@ -52,6 +52,7 @@ that applies before starting on the task:
 | `on_path=no` | The CLI is installed where `path=` says, but that folder isn't on `PATH`. Use that full path in place of `patr`, and tell the user the folder to add to their `PATH`. |
 | `update=available` | Offer the upgrade. See "Upgrade". |
 | `logged_in=no` | Walk the user through logging in. See "Log in". |
+| `logged_in=several` | The CLI is logged in to more than one server, which it names, so a command has to say which with `--server`. Ask the user which one. See "A self-hosted Patr". |
 | `logged_in=unknown` | Read the reason after it. A refused or expired token means logging in again; a network error means trying again. |
 | `workspace=none` | List them with `patr workspaces` and ask the user which one, then `patr workspace switch <name>`. If the list is empty, they join or create one at <https://app.patr.cloud>, which shows the invites waiting for them. If the switch is refused, see "The token can't do it" in `references/troubleshooting.md`. |
 | `server=` | The CLI is logged in to a self-hosted Patr at that address, not to Patr's cloud. See "A self-hosted Patr". |
@@ -127,7 +128,7 @@ are done, check with `patr info`.
 ### A self-hosted Patr
 
 Someone who runs their own Patr gives its address, which is the one its dashboard opens at.
-Logging in with `--server` saves it, and every command after that talks to that server:
+The CLI keeps a login for each server, and `--server` says which server a command is for:
 
 ```sh
 patr login --server https://patr.example.com
@@ -143,11 +144,25 @@ patr login --server https://patr.example.com
   token is sent. That catches a mistyped address, and says nothing about whose server it is.
 - From then on, wherever this skill says `app.patr.cloud`, it is that address, and `patr info`
   shows it as `Server`. Its registry is at that address too, not at `registry.patr.cloud`.
-- A login is only used with the server it was saved for. `--server` on another command, or
-  `PATR_SERVER`, talks to another server for that one command, and needs `--token` with it.
-- `patr logout` forgets the server along with the login, so the next `patr login` without
-  `--server` is to Patr's cloud. `patr login --server app.patr.cloud` goes back there
-  without logging out first.
+- Without `--server`, `patr login` asks on the user's terminal whether it is Patr's cloud or a
+  self-hosted Patr, and then for the address. Where it can't ask, it is Patr's cloud.
+- A login is only used with its own server. A CLI that is logged in to one server talks to that
+  one, and its commands need no `--server`.
+- Logged in to more than one, the preflight prints `logged_in=several` with their names, and a
+  command without `--server` fails with `Logged in to more than one server`.
+  Ask the user which one they mean, and give it on every command from then on, with
+  `--server app.patr.cloud` for Patr's cloud. Run the preflight again with it in `PATR_SERVER`
+  for the rest of its checks:
+
+  ```sh
+  patr deployments --server https://patr.example.com
+  ```
+
+- `--server` with a server the CLI has no login for fails with `Not logged in to` it, and says
+  where the CLI is logged in. They log in to it as above, which leaves the other logins as they
+  are.
+- `patr logout` logs out of one server and keeps the others, so it needs `--server` too when
+  there is more than one.
 
 ### Upgrade
 

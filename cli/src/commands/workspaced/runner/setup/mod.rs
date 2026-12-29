@@ -293,7 +293,7 @@ pub struct SettingsFlags {
 /// given. One that wasn't is asked for, or, when the command can't prompt, is
 /// its default, and is missing if it has none.
 fn prompt_settings(
-	ctx: &LocalContext,
+	ctx: &ServerContext,
 	config_path: &Path,
 	flags: SettingsFlags,
 ) -> Result<(DatabaseConfig, DockerSettings), AppError> {

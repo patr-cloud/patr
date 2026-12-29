@@ -94,7 +94,7 @@ pub struct ReconnectRunnerSetup {
 }
 
 impl Command for ReconnectRunnerSetup {
-	type Context = LocalContext;
+	type Context = ServerContext;
 	type Output = Output<SetupOutput>;
 
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
@@ -123,23 +123,22 @@ impl Command for ReconnectRunnerSetup {
 
 		ctx.check_server().await?;
 
-		if ctx.state.is_logged_in() && !ctx.is_logged_in() {
-			eprintln!(
-				"The saved login is for {}, so it isn't used with {}.",
-				ctx.state.instance, ctx.instance
-			);
+		let logged_in = ctx.state.server(&ctx.instance).is_some();
+		if !logged_in && !ctx.state.servers.is_empty() {
+			let Err(error) = ctx.not_logged_in();
+			eprintln!("{error}");
 		}
 
 		// A runner token can't list workspaces, so without a login the
 		// workspace has to be given by ID.
-		let user = if ctx.is_logged_in() {
+		let user = if logged_in {
 			Some(
 				WorkspaceContext::build(
 					WorkspaceFlags {
 						auth: AuthFlags { token: None },
 						workspace: workspace.clone(),
 					},
-					ctx.clone(),
+					ctx.local.clone(),
 				)
 				.await?,
 			)

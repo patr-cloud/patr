@@ -13,7 +13,10 @@ use wiremock::{
 	matchers::{method, path},
 };
 
-use crate::setup;
+use crate::{
+	setup,
+	terminal::{Key, Terminal},
+};
 
 /// The email of [`user_info`].
 pub const EMAIL: &str = "ada@example.com";
@@ -32,6 +35,13 @@ pub fn user_info() -> GetUserInfoResponse {
 		email: EMAIL.to_string(),
 		is_mfa_enabled: false,
 	}
+}
+
+/// The login `state` holds for `instance`.
+fn saved_login<'a>(state: &'a AppState, instance: &Instance) -> &'a Server {
+	state
+		.server(instance)
+		.unwrap_or_else(|| panic!("there is no login for {instance}: {state:?}"))
 }
 
 #[tokio::test]
@@ -64,11 +74,10 @@ async fn login_saves_the_token_and_the_first_workspace() {
 		.mount(server)
 		.await;
 
-	let output = setup::run(
+	let output = setup::run_unattended(
 		AppState {
 			target_channel: Channel::Beta,
-			instance: Instance::Cloud,
-			auth: AuthState::LoggedOut {},
+			servers: vec![],
 		},
 		&["login", "--token", "patrv1.new-token"],
 	)
@@ -79,20 +88,17 @@ async fn login_saves_the_token_and_the_first_workspace() {
 		output.text,
 		format!("Logged in as `{EMAIL}`. Hello Ada Lovelace!")
 	);
-	assert!(
-		matches!(
-			setup::saved_state(),
-			Some(AppState {
-				target_channel: Channel::Beta,
-				instance: Instance::Cloud,
-				auth: AuthState::LoggedIn {
-					token,
-					current_workspace: Some(workspace),
-				},
-			}) if token.0.token() == "patrv1.new-token" && workspace == first
-		),
-		"the login wasn't saved: {:?}",
-		setup::saved_state()
+
+	let state = setup::saved_state().expect("the login wasn't saved");
+	let login = saved_login(&state, &Instance::Cloud);
+
+	assert_eq!(state.target_channel, Channel::Beta);
+	assert_eq!(state.servers.len(), 1);
+	assert_eq!(login.token.0.token(), "patrv1.new-token");
+	assert_eq!(login.current_workspace, Some(first));
+	assert_eq!(
+		setup::saved_json().unwrap()["servers"][0]["serverUrl"],
+		Instance::Cloud.dashboard()
 	);
 
 	let requests = setup::requests(server).await;
@@ -116,7 +122,7 @@ async fn login_saves_nothing_for_a_token_the_api_refuses() {
 		.mount(server)
 		.await;
 
-	let result = setup::run(
+	let result = setup::run_unattended(
 		AppState::default(),
 		&["login", "--token", "patrv1.bad-token"],
 	)
@@ -138,14 +144,13 @@ async fn login_saves_nothing_for_a_token_the_api_refuses() {
 /// A runner's token can't log in, and is refused before anything is sent.
 #[tokio::test]
 async fn login_refuses_a_runner_token() {
-	use clap::Parser;
-
 	let server = setup::reset().await;
 
-	let AppArgs { args, command } =
-		AppArgs::try_parse_from(["patr", "login", "--token", "patr_rn_runner-token"])
-			.expect("failed to parse args");
-	let result = cli::commands::execute(command, args, AppState::default()).await;
+	let result = setup::run_unattended(
+		AppState::default(),
+		&["login", "--token", "patr_rn_runner-token"],
+	)
+	.await;
 
 	assert!(
 		matches!(
@@ -160,14 +165,13 @@ async fn login_refuses_a_runner_token() {
 /// Neither can a service account's, which only goes with `--token`.
 #[tokio::test]
 async fn login_refuses_a_service_account_token() {
-	use clap::Parser;
-
 	let server = setup::reset().await;
 
-	let AppArgs { args, command } =
-		AppArgs::try_parse_from(["patr", "login", "--token", "patr_sa_service-account-token"])
-			.expect("failed to parse args");
-	let result = cli::commands::execute(command, args, AppState::default()).await;
+	let result = setup::run_unattended(
+		AppState::default(),
+		&["login", "--token", "patr_sa_service-account-token"],
+	)
+	.await;
 
 	assert!(
 		matches!(
@@ -235,24 +239,17 @@ async fn login_to_a_server_checks_it_and_saves_it() {
 		output.text,
 		format!("Logged in to {address} as `{EMAIL}`. Hello Ada Lovelace!")
 	);
-	assert!(
-		matches!(
-			setup::saved_state(),
-			Some(AppState {
-				instance,
-				auth: AuthState::LoggedIn {
-					token,
-					current_workspace: Some(current),
-				},
-				..
-			}) if instance == setup::self_hosted()
-				&& token.0.token() == NEW_TOKEN
-				&& current == workspace
-		),
-		"the login wasn't saved: {:?}",
-		setup::saved_state()
+
+	let state = setup::saved_state().expect("the login wasn't saved");
+	let login = saved_login(&state, &setup::self_hosted());
+
+	assert_eq!(state.servers.len(), 1);
+	assert_eq!(login.token.0.token(), NEW_TOKEN);
+	assert_eq!(login.current_workspace, Some(workspace));
+	assert_eq!(
+		setup::saved_json().unwrap()["servers"][0]["serverUrl"],
+		address
 	);
-	assert_eq!(setup::saved_json().unwrap()["serverUrl"], address);
 
 	let requests = setup::requests(server).await;
 
@@ -350,51 +347,86 @@ async fn login_refuses_a_server_it_cannot_reach() {
 	assert!(setup::saved_state().is_none());
 }
 
-/// Without `--server`, the login is to the server that was saved, which is
-/// asked what it is as one that `--server` names is.
+/// Without `--server` and without a terminal to ask on, the login is to Patr
+/// Cloud, whatever this machine is logged in to. It is kept beside the login
+/// of another server, which is left as it was.
 #[tokio::test]
-async fn login_without_a_server_is_to_the_saved_one() {
+async fn login_without_a_server_is_to_patr_cloud_beside_another_login() {
 	let server = setup::reset().await;
 
 	setup::mount_server_info(server, self_hosted()).await;
+	mount_login(server, "", setup::uuid(1)).await;
 	mount_login(server, "/api", setup::uuid(1)).await;
 
-	setup::run(
-		AppState {
-			instance: setup::self_hosted(),
-			..Default::default()
-		},
+	let output = setup::run_unattended(
+		setup::self_hosted_state(setup::uuid(2)),
 		&["login", "--token", NEW_TOKEN],
 	)
 	.await
 	.expect("the login failed");
 
 	assert_eq!(
+		output.text,
+		format!("Logged in as `{EMAIL}`. Hello Ada Lovelace!")
+	);
+	assert_eq!(
 		setup::routes(server).await,
-		["GET /api/info", "GET /api/user", "GET /api/user/workspaces"]
+		["GET /user", "GET /user/workspaces"]
 	);
-	assert!(
-		matches!(
-			setup::saved_state(),
-			Some(AppState { instance, auth: AuthState::LoggedIn { .. }, .. })
-				if instance == setup::self_hosted()
-		),
-		"the server wasn't kept: {:?}",
-		setup::saved_state()
+
+	let state = setup::saved_state().expect("the login wasn't saved");
+	let (cloud, other) = (
+		saved_login(&state, &Instance::Cloud),
+		saved_login(&state, &setup::self_hosted()),
 	);
+
+	assert_eq!(state.servers.len(), 2);
+	assert_eq!(cloud.token.0.token(), NEW_TOKEN);
+	assert_eq!(cloud.current_workspace, Some(setup::uuid(1)));
+	assert_eq!(other.token.0.token(), "patrv1.test-token");
+	assert_eq!(other.current_workspace, Some(setup::uuid(2)));
 }
 
-/// `--server` with Patr Cloud's own address goes back to Patr Cloud: nothing
-/// is asked of it, its text is the one it always had, and the saved state
-/// names no server again.
+/// A login to a server this machine is already logged in to takes the place
+/// of that one, and of no other.
 #[tokio::test]
-async fn login_goes_back_to_patr_cloud() {
+async fn login_replaces_the_login_of_the_same_server() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_login(server, "/api", setup::uuid(1)).await;
+
+	setup::run(
+		setup::state_on_both(setup::uuid(2), setup::uuid(3)),
+		&["login", "--server", &address, "--token", NEW_TOKEN],
+	)
+	.await
+	.expect("the login failed");
+
+	let state = setup::saved_state().expect("the login wasn't saved");
+	let (cloud, replaced) = (
+		saved_login(&state, &Instance::Cloud),
+		saved_login(&state, &setup::self_hosted()),
+	);
+
+	assert_eq!(state.servers.len(), 2);
+	assert_eq!(replaced.token.0.token(), NEW_TOKEN);
+	assert_eq!(replaced.current_workspace, Some(setup::uuid(1)));
+	assert_eq!(cloud.token.0.token(), "patrv1.test-token");
+	assert_eq!(cloud.current_workspace, Some(setup::uuid(2)));
+}
+
+/// `--server` with Patr Cloud's own address is a login to Patr Cloud: nothing
+/// is asked of it, and its text is the one it always had.
+#[tokio::test]
+async fn login_to_patr_cloud_by_its_address() {
 	let server = setup::reset().await;
 
 	mount_login(server, "", setup::uuid(1)).await;
 
 	let output = setup::run(
-		setup::self_hosted_state(setup::uuid(2)),
+		AppState::default(),
 		&[
 			"login",
 			"--server",
@@ -414,19 +446,34 @@ async fn login_goes_back_to_patr_cloud() {
 		setup::routes(server).await,
 		["GET /user", "GET /user/workspaces"]
 	);
+
+	let state = setup::saved_state().expect("the login wasn't saved");
+
+	assert_eq!(state.servers.len(), 1);
+	assert_eq!(
+		saved_login(&state, &Instance::Cloud).token.0.token(),
+		NEW_TOKEN
+	);
+}
+
+/// Without a terminal, a login without a token is missing it, whichever
+/// server it is to.
+#[tokio::test]
+async fn login_needs_a_token_without_a_terminal() {
+	let server = setup::reset().await;
+
+	let result = setup::run_unattended(AppState::default(), &["login"]).await;
+
 	assert!(
 		matches!(
-			setup::saved_state(),
-			Some(AppState {
-				instance: Instance::Cloud,
-				auth: AuthState::LoggedIn { token, .. },
-				..
-			}) if token.0.token() == NEW_TOKEN
+			&result,
+			Err(AppError::MissingInput { flags })
+				if flags.iter().any(|missing| missing.flag == "--token")
 		),
-		"the login wasn't saved for Patr Cloud: {:?}",
-		setup::saved_state()
+		"{result:?}"
 	);
-	assert_eq!(setup::saved_json().unwrap().get("serverUrl"), None);
+	assert!(setup::requests(server).await.is_empty());
+	assert!(setup::saved_state().is_none());
 }
 
 /// A runner's token still can't log in, and what to run with it instead
@@ -462,4 +509,140 @@ async fn login_names_the_server_for_a_runner_token() {
 	);
 	assert_eq!(setup::routes(server).await, ["GET /api/info"]);
 	assert!(setup::saved_state().is_none());
+}
+
+/// On a terminal, a login that doesn't name its server asks which it is, and
+/// Patr Cloud is the first of the two.
+#[tokio::test]
+async fn asks_which_server_on_a_terminal() {
+	let server = setup::reset().await;
+
+	mount_login(server, "", setup::uuid(1)).await;
+
+	let mut terminal = Terminal::run(AppState::default(), &["login", "--token", NEW_TOKEN]);
+	let shown = terminal
+		.sees("? Log in to")
+		.sees("A self-hosted Patr")
+		.presses(Key::Enter)
+		.ends();
+
+	assert!(
+		shown.contains(&format!("Logged in as `{EMAIL}`. Hello Ada Lovelace!")),
+		"{shown}"
+	);
+	assert_eq!(
+		setup::routes(server).await,
+		["GET /user", "GET /user/workspaces"]
+	);
+
+	let state = terminal.saved_state();
+
+	assert_eq!(state.servers.len(), 1);
+	assert_eq!(
+		saved_login(&state, &Instance::Cloud).token.0.token(),
+		NEW_TOKEN
+	);
+}
+
+/// A self-hosted Patr is then asked for by its address, which is checked and
+/// saved as one that `--server` names is.
+#[tokio::test]
+async fn asks_for_the_address_of_a_self_hosted_server_on_a_terminal() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_login(server, "/api", setup::uuid(1)).await;
+
+	let mut terminal = Terminal::run(
+		setup::state(setup::uuid(2)),
+		&["login", "--token", NEW_TOKEN],
+	);
+	let shown = terminal
+		.sees("? Log in to")
+		.sees("A self-hosted Patr")
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.sees("? Address")
+		.answers(&address)
+		.ends();
+
+	assert!(
+		shown.contains(&format!(
+			"Logged in to {address} as `{EMAIL}`. Hello Ada Lovelace!"
+		)),
+		"{shown}"
+	);
+	assert_eq!(
+		setup::routes(server).await,
+		["GET /api/info", "GET /api/user", "GET /api/user/workspaces"]
+	);
+
+	let state = terminal.saved_state();
+
+	assert_eq!(state.servers.len(), 2);
+	assert_eq!(
+		saved_login(&state, &setup::self_hosted()).token.0.token(),
+		NEW_TOKEN
+	);
+	assert_eq!(
+		saved_login(&state, &Instance::Cloud).token.0.token(),
+		"patrv1.test-token"
+	);
+}
+
+/// An answer that isn't the address of a server is asked for again.
+#[tokio::test]
+async fn asks_again_for_an_address_it_cannot_read_on_a_terminal() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_login(server, "/api", setup::uuid(1)).await;
+
+	let shown = Terminal::run(AppState::default(), &["login", "--token", NEW_TOKEN])
+		.sees("? Log in to")
+		.sees("A self-hosted Patr")
+		.presses(Key::Down)
+		.presses(Key::Enter)
+		.sees("? Address")
+		.presses(Key::Enter)
+		.sees("Give only that address, such as https://patr.example.com")
+		.answers(&address)
+		.ends();
+
+	assert!(
+		shown.contains(&format!("Logged in to {address} as")),
+		"{shown}"
+	);
+	assert_eq!(
+		setup::routes(server).await,
+		["GET /api/info", "GET /api/user", "GET /api/user/workspaces"]
+	);
+}
+
+/// With `--server`, the server isn't asked for.
+#[tokio::test]
+async fn asks_nothing_with_a_server_and_a_token_on_a_terminal() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_server_info(server, self_hosted()).await;
+	mount_login(server, "/api", setup::uuid(1)).await;
+
+	let shown = Terminal::run(
+		AppState::default(),
+		&["login", "--server", &address, "--token", NEW_TOKEN],
+	)
+	.ends();
+
+	assert!(!shown.contains("Log in to"), "{shown}");
+	assert!(
+		shown.contains(&format!("Logged in to {address} as")),
+		"{shown}"
+	);
+	assert_eq!(
+		setup::routes(server).await,
+		["GET /api/info", "GET /api/user", "GET /api/user/workspaces"]
+	);
 }

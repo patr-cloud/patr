@@ -1,7 +1,6 @@
 use std::io::IsTerminal;
 
 use inquire::Confirm;
-use models::api::{DeploymentType, GetApiEnvironmentRequest, GetApiEnvironmentRequestHeaders};
 use url::Host;
 
 use crate::prelude::*;
@@ -29,25 +28,31 @@ pub struct LocalContext {
 	pub output: OutputType,
 	/// Whether the command is run in a terminal
 	pub tty: bool,
-	/// The instance the command talks to: the one `--server` named, or else
-	/// the saved one
-	pub instance: Instance,
+	/// The server that `--server` named, if it named one
+	pub server: Option<Instance>,
 }
 
 impl LocalContext {
 	/// Creates the context, which fails on a `--server` that isn't the
-	/// address of an instance, and warns of one that is over `http://` and
-	/// isn't on this machine
+	/// address of an instance, and warns of a server that is over `http://`
+	/// and isn't on this machine
 	pub fn new(state: AppState, args: &GlobalArgs) -> Result<Self, AppError> {
 		let GlobalArgs { output, server } = args;
-		let instance = match server {
-			Some(server) => server
-				.parse::<Instance>()
-				.map_err(|error| AppError::InvalidInput(error.to_string()).for_flag("--server"))?,
-			None => state.instance.clone(),
-		};
+		let server = server
+			.as_ref()
+			.map(|server| {
+				server
+					.parse::<Instance>()
+					.map_err(|error| AppError::InvalidInput(error.to_string()).for_flag("--server"))
+			})
+			.transpose()?;
 
-		if let Instance::SelfHosted(url) = &instance &&
+		// The server a command would talk to, when it is clear which
+		let instance = server.as_ref().or(match state.servers.as_slice() {
+			[only] => Some(&only.instance),
+			_ => None,
+		});
+		if let Some(instance @ Instance::SelfHosted(url)) = instance &&
 			url.scheme() == "http" &&
 			!match url.host() {
 				Some(Host::Domain(domain)) => domain == "localhost",
@@ -65,68 +70,8 @@ impl LocalContext {
 			state,
 			output: *output,
 			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
-			instance,
+			server,
 		})
-	}
-
-	/// Whether there is a saved login the command can use. A login is only
-	/// used with the instance it was saved for, so that its token is never
-	/// sent to another one.
-	pub fn is_logged_in(&self) -> bool {
-		self.state.is_logged_in() && self.instance == self.state.instance
-	}
-
-	/// Why the command has no saved login to use: there is none, or it is
-	/// for another instance than the one the command talks to
-	pub fn not_logged_in(&self) -> AppError {
-		if self.state.is_logged_in() && self.instance != self.state.instance {
-			AppError::LoggedInElsewhere {
-				instance: self.instance.to_string(),
-				saved: self.state.instance.to_string(),
-			}
-		} else {
-			AppError::NotLoggedIn
-		}
-	}
-
-	/// Asks a self-hosted instance whether it is one, before a command saves
-	/// it or sends a token to it. Nothing is sent with this but the question,
-	/// and Patr Cloud isn't asked.
-	pub async fn check_server(&self) -> Result<(), AppError> {
-		let Self { instance, .. } = self;
-
-		if instance.is_cloud() {
-			return Ok(());
-		}
-
-		let deployment_type = make_request(
-			instance,
-			ApiRequest::<GetApiEnvironmentRequest>::builder()
-				.headers(GetApiEnvironmentRequestHeaders {
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.map_err(|error| {
-			AppError::InvalidInput(format!(
-				"{instance} didn't answer as a Patr server ({}). Give the address its dashboard \
-				 is opened at",
-				sanitise(&error.body.message)
-			))
-			.for_flag("--server")
-		})?
-		.body
-		.deployment_type;
-
-		match deployment_type {
-			DeploymentType::SelfHosted { .. } => Ok(()),
-			DeploymentType::Cloud => Err(AppError::InvalidInput(format!(
-				"{instance} answered as Patr Cloud, not as a self-hosted server. Leave --server \
-				 out to use Patr Cloud"
-			))
-			.for_flag("--server")),
-		}
 	}
 
 	/// Whether the command may prompt: it's run in a terminal, it prints

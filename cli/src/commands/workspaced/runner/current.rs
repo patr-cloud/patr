@@ -52,7 +52,7 @@ impl Command for CurrentRunner {
 		super::check_runner_instance(ctx, &instance)?;
 
 		let runner = make_request(
-			&ctx.instance,
+			&instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id,
@@ -77,8 +77,8 @@ impl Command for CurrentRunner {
 		let mut table = Table::new();
 		table.add_row(["Config".to_string(), config_path.display().to_string()]);
 		table.add_row(["Type".to_string(), runner_type_str.to_string()]);
-		if !ctx.instance.is_cloud() {
-			table.add_row(["Server".to_string(), ctx.instance.to_string()]);
+		if !instance.is_cloud() {
+			table.add_row(["Server".to_string(), instance.to_string()]);
 		}
 		table.add_row(["Workspace ID".to_string(), workspace_id.to_string()]);
 		table.add_row(["Runner ID".to_string(), runner_id.to_string()]);

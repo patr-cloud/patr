@@ -8,7 +8,7 @@ use std::{
 };
 
 use config::ConfigError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 use crate::prelude::*;
 
@@ -56,38 +56,39 @@ impl fmt::Display for Channel {
 	}
 }
 
-/// Auth portion of the CLI state. Kept as an enum so that
-/// `current_workspace` can't exist without a `token`.
-///
-/// Both variants use struct syntax (including the empty `LoggedOut {}`) so
-/// that `#[serde(flatten)]` on the containing `AppState` works: flatten
-/// requires each variant to serialize as a map, and a unit variant would
-/// serialize as `null` and break round-tripping.
+/// A server this machine is logged in to, with its login there.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AuthState {
-	/// The user is logged in with an API token and (optionally) a selected
-	/// workspace.
-	#[serde(rename_all = "camelCase")]
-	LoggedIn {
-		/// The user's access token.
-		token: BearerToken,
-		/// The currently selected workspace id.
-		current_workspace: Option<Uuid>,
-	},
-	/// The user is logged out. Serializes as `{}` so it flattens cleanly.
-	LoggedOut {},
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+	/// The server, as the address its dashboard is opened at. Every entry
+	/// has one, Patr Cloud's included.
+	#[serde(
+		rename = "serverUrl",
+		serialize_with = "write_instance",
+		deserialize_with = "read_instance"
+	)]
+	pub instance: Instance,
+	/// The user's access token.
+	pub token: BearerToken,
+	/// The currently selected workspace id.
+	pub current_workspace: Option<Uuid>,
 }
 
-impl Default for AuthState {
-	fn default() -> Self {
-		Self::LoggedOut {}
-	}
+/// Writes a server's instance as its address.
+fn write_instance<S: Serializer>(instance: &Instance, serializer: S) -> Result<S::Ok, S::Error> {
+	serializer.collect_str(instance)
+}
+
+/// Reads a server's instance from its address.
+fn read_instance<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Instance, D::Error> {
+	String::deserialize(deserializer)?
+		.parse()
+		.map_err(Error::custom)
 }
 
 /// State and stored data of the CLI. Written to a single `config.json` whether
 /// or not the user is logged in; the `target_channel` field persists across
-/// login/logout, and `instance` is saved by a login and forgotten by a logout.
+/// login/logout.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
@@ -95,19 +96,9 @@ pub struct AppState {
 	/// the binary was built on.
 	#[serde(default)]
 	pub target_channel: Channel,
-	/// The Patr instance the login is for, which commands talk to unless
-	/// `--server` names another. This is `serverUrl` in the file, the address
-	/// a self-hosted instance's dashboard is opened at, and is left out for
-	/// Patr Cloud.
-	#[serde(
-		rename = "serverUrl",
-		default,
-		skip_serializing_if = "Instance::is_cloud"
-	)]
-	pub instance: Instance,
-	/// Auth state — logged in with a token, or logged out.
-	#[serde(flatten, default)]
-	pub auth: AuthState,
+	/// The servers this machine is logged in to, at most one per instance.
+	#[serde(default)]
+	pub servers: Vec<Server>,
 }
 
 impl AppState {
@@ -130,9 +121,9 @@ impl AppState {
 	/// Load the state from the config file. If the config file does not exist,
 	/// return the default state.
 	///
-	/// Only that one file is read. A login is a token and the instance it is
-	/// for, and Patr Cloud is a file without `serverUrl`, so two files laid
-	/// over each other could pair one's token with the other's instance.
+	/// Only that one file is read. A login is a token and the server it is
+	/// for, so two files laid over each other could pair one's token with the
+	/// other's server.
 	pub fn load() -> Result<Self, AppError> {
 		config::Config::builder()
 			.add_source(config::File::with_name(&Self::path().to_string_lossy()).required(false))
@@ -164,13 +155,17 @@ impl AppState {
 			.map_err(|err| AppError::ConfigWriteError(ConfigError::Message(err.to_string())))
 	}
 
-	/// Returns true if the user is logged in, false otherwise.
-	pub fn is_logged_in(&self) -> bool {
-		matches!(&self.auth, AuthState::LoggedIn { .. })
+	/// The login this machine has for `instance`, if it has one.
+	pub fn server(&self, instance: &Instance) -> Option<&Server> {
+		self.servers
+			.iter()
+			.find(|server| server.instance == *instance)
 	}
 
-	/// Returns true if the user is logged out, false otherwise.
-	pub fn is_logged_out(&self) -> bool {
-		matches!(&self.auth, AuthState::LoggedOut {})
+	/// The same login, to change it.
+	pub fn server_mut(&mut self, instance: &Instance) -> Option<&mut Server> {
+		self.servers
+			.iter_mut()
+			.find(|server| server.instance == *instance)
 	}
 }

@@ -1,4 +1,4 @@
-//! `--server`, through `patr info`: which instance a command talks to, and
+//! `--server`, through `patr info`: which server a command talks to, and
 //! which login it uses there.
 
 use std::process::Stdio;
@@ -23,6 +23,26 @@ async fn mount_self_hosted_user(server: &MockServer) {
 /// The address that `--server` reads as Patr Cloud.
 fn cloud() -> String {
 	Instance::Cloud.dashboard()
+}
+
+/// Every request the stub API saw, as its method and its path, with the token
+/// it was sent with.
+async fn sent(server: &MockServer) -> Vec<(String, String)> {
+	setup::requests(server)
+		.await
+		.iter()
+		.map(|request| {
+			(
+				format!("{} {}", request.method, request.url.path()),
+				request
+					.headers
+					.get("authorization")
+					.and_then(|token| token.to_str().ok())
+					.unwrap_or_default()
+					.to_string(),
+			)
+		})
+		.collect()
 }
 
 /// It is a root flag, so it is taken before the command and after it, and
@@ -139,82 +159,98 @@ async fn the_refusal_does_not_repeat_a_password() {
 	}
 }
 
-/// Without the flag, a command talks to the server that was saved at login,
-/// with the login that was saved for it.
+/// Without the flag, a command talks to the one server this machine is
+/// logged in to, whichever it is, with the login it has there.
 #[tokio::test]
-async fn the_saved_server_is_used_without_the_flag() {
-	let server = setup::reset().await;
+async fn the_only_server_is_used_without_the_flag() {
+	for (state, route) in [
+		(setup::state(Uuid::nil()), "GET /user"),
+		(setup::self_hosted_state(Uuid::nil()), "GET /api/user"),
+	] {
+		let server = setup::reset().await;
 
-	mount_self_hosted_user(server).await;
+		mount_user(server).await;
+		mount_self_hosted_user(server).await;
 
-	setup::run(setup::self_hosted_state(Uuid::nil()), &["info"])
-		.await
-		.expect("info failed");
+		setup::run(state, &["info"]).await.expect("info failed");
 
-	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
-	assert_eq!(token_sent(server).await, "Bearer patrv1.test-token");
+		assert_eq!(setup::routes(server).await, [route]);
+		assert_eq!(token_sent(server).await, "Bearer patrv1.test-token");
+	}
 }
 
-/// The server that was saved is read from the state file, where it is
-/// `serverUrl`, and Patr Cloud is a file without the key.
+/// Logged in to several, the flag says which one, and the command uses the
+/// login this machine has there.
 #[tokio::test]
-async fn the_saved_server_is_read_from_the_state_file() {
+async fn the_flag_picks_the_server() {
 	let server = setup::reset().await;
-	let state = setup::self_hosted_state(Uuid::nil());
+	let address = setup::self_hosted().to_string();
+	let state = setup::state_on_both(Uuid::nil(), Uuid::nil());
 
+	mount_user(server).await;
 	mount_self_hosted_user(server).await;
 
-	assert_eq!(
-		serde_json::to_value(&state).unwrap()["serverUrl"],
-		setup::self_hosted().to_string()
-	);
-	assert_eq!(
-		serde_json::to_value(setup::state(Uuid::nil()))
-			.unwrap()
-			.get("serverUrl"),
-		None
-	);
+	for given in [&cloud(), &address] {
+		setup::run(state.clone(), &["info", "--server", given])
+			.await
+			.expect("info failed");
+	}
 
-	let output = setup::run_binary(state, &["info"]).await;
-
-	assert!(
-		output.status.success(),
-		"{}",
-		String::from_utf8_lossy(&output.stderr)
+	assert_eq!(
+		sent(server).await,
+		[
+			(
+				"GET /user".to_string(),
+				"Bearer patrv1.test-token".to_string()
+			),
+			(
+				"GET /api/user".to_string(),
+				format!("Bearer {}", setup::SELF_HOSTED_TOKEN)
+			),
+		]
 	);
-	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
 }
 
-/// The flag wins over the server that was saved, in both directions.
+/// Logged in to several and not told which one, a command talks to none of
+/// them, whether it was given a token or not.
 #[tokio::test]
-async fn the_flag_wins_over_the_saved_server() {
+async fn several_servers_need_the_flag() {
 	let server = setup::reset().await;
 	let address = setup::self_hosted().to_string();
 
 	mount_user(server).await;
 	mount_self_hosted_user(server).await;
 
-	setup::run(
-		setup::self_hosted_state(Uuid::nil()),
-		&["info", "--server", &cloud(), "--token", GIVEN_TOKEN],
-	)
-	.await
-	.expect("info failed");
-	setup::run(
-		setup::state(Uuid::nil()),
-		&["info", "--server", &address, "--token", GIVEN_TOKEN],
-	)
-	.await
-	.expect("info failed");
+	for argv in [&["info"][..], &["info", "--token", GIVEN_TOKEN]] {
+		let error = setup::run(setup::state_on_both(Uuid::nil(), Uuid::nil()), argv)
+			.await
+			.unwrap_err();
 
-	assert_eq!(setup::routes(server).await, ["GET /user", "GET /api/user"]);
+		assert!(
+			matches!(
+				&error,
+				AppError::ServerRequired { servers }
+					if *servers == [Instance::Cloud, setup::self_hosted()]
+			),
+			"{error:?}"
+		);
+		assert_eq!(
+			error.to_string(),
+			format!(
+				"Logged in to more than one server: {}, {address}. Pass `--server`.",
+				cloud()
+			)
+		);
+	}
+
+	assert!(setup::requests(server).await.is_empty());
 }
 
-/// A login is for the server it was saved with, so its token is never sent
-/// to another one: a command that is told to talk to another needs a token of
-/// its own, and sends nothing without one.
+/// A login is for one server, and its token is never sent to another. So a
+/// command that is told to talk to a server this machine has no login for
+/// isn't logged in, and says where this machine is.
 #[tokio::test]
-async fn the_saved_login_is_not_used_on_another_server() {
+async fn a_server_without_a_login_is_not_logged_in() {
 	let server = setup::reset().await;
 	let self_hosted = setup::self_hosted();
 	let other = "https://patr.example.com".parse::<Instance>().unwrap();
@@ -222,57 +258,92 @@ async fn the_saved_login_is_not_used_on_another_server() {
 	mount_user(server).await;
 	mount_self_hosted_user(server).await;
 
-	for (saved, given) in [
-		(Instance::Cloud, self_hosted.clone()),
-		(self_hosted.clone(), Instance::Cloud),
-		(other, self_hosted),
+	for (state, given, logged_in_to, message) in [
+		(
+			AppState::default(),
+			self_hosted.clone(),
+			vec![],
+			format!("Not logged in to {self_hosted}. Run `patr login`."),
+		),
+		(
+			setup::state(Uuid::nil()),
+			self_hosted.clone(),
+			vec![Instance::Cloud],
+			format!(
+				"Not logged in to {self_hosted}. Run `patr login`. Logged in to: {}.",
+				cloud()
+			),
+		),
+		(
+			setup::self_hosted_state(Uuid::nil()),
+			Instance::Cloud,
+			vec![self_hosted.clone()],
+			format!(
+				"Not logged in to {}. Run `patr login`. Logged in to: {self_hosted}.",
+				cloud()
+			),
+		),
+		(
+			setup::state_on_both(Uuid::nil(), Uuid::nil()),
+			other.clone(),
+			vec![Instance::Cloud, self_hosted.clone()],
+			format!(
+				"Not logged in to {other}. Run `patr login`. Logged in to: {}, {self_hosted}.",
+				cloud()
+			),
+		),
 	] {
-		let result = setup::run(
-			AppState {
-				instance: saved.clone(),
-				..setup::state(Uuid::nil())
-			},
-			&["info", "--server", &given.to_string()],
-		)
-		.await;
+		let error = setup::run(state, &["info", "--server", &given.to_string()])
+			.await
+			.unwrap_err();
 
 		assert!(
 			matches!(
-				&result,
-				Err(AppError::LoggedInElsewhere { instance, saved: login })
-					if *instance == given.to_string() && *login == saved.to_string()
+				&error,
+				AppError::NotLoggedIn { server, others }
+					if *server == given && *others == logged_in_to
 			),
-			"the login for {saved} was used on {given}: {result:?}"
+			"{error:?}"
+		);
+		assert_eq!(error.to_string(), message);
+	}
+
+	assert!(setup::requests(server).await.is_empty());
+}
+
+/// A server that is over `http://` and isn't on this machine is warned of,
+/// once, by a command that works out which server it talks to.
+#[tokio::test]
+async fn warns_of_a_server_that_is_not_over_https() {
+	let server = setup::reset().await;
+
+	for (address, warnings) in [
+		("http://patr.example.com".to_string(), 1),
+		(setup::self_hosted().to_string(), 0),
+	] {
+		let output = setup::run_binary(AppState::default(), &["info", "--server", &address]).await;
+		let stderr = String::from_utf8_lossy(&output.stderr);
+
+		assert_eq!(
+			stderr
+				.matches(&format!("Warning: {address} isn't over HTTPS"))
+				.count(),
+			warnings,
+			"{stderr}"
+		);
+		assert!(
+			stderr.contains(&format!("Not logged in to {address}.")),
+			"{stderr}"
 		);
 	}
 
 	assert!(setup::requests(server).await.is_empty());
 }
 
+/// With a token given, a server needs no login, and that token is the one it
+/// gets, never one that was saved for another.
 #[tokio::test]
-async fn says_which_server_the_saved_login_is_for() {
-	let server = setup::reset().await;
-	let address = setup::self_hosted().to_string();
-
-	let error = setup::run(setup::state(Uuid::nil()), &["info", "--server", &address])
-		.await
-		.unwrap_err();
-
-	assert_eq!(
-		error.to_string(),
-		format!(
-			"user is not logged in to {address}. The saved login is for {} and is only used \
-			 there: pass --token, or run `patr login --server {address}`",
-			cloud()
-		)
-	);
-	assert!(setup::requests(server).await.is_empty());
-}
-
-/// With a token given, that one is what the other server gets, and never the
-/// saved one.
-#[tokio::test]
-async fn a_token_given_is_the_one_another_server_gets() {
+async fn a_token_given_needs_no_login_on_the_server() {
 	let server = setup::reset().await;
 	let address = setup::self_hosted().to_string();
 
@@ -289,36 +360,60 @@ async fn a_token_given_is_the_one_another_server_gets() {
 	assert_eq!(token_sent(server).await, format!("Bearer {GIVEN_TOKEN}"));
 }
 
-/// The flag naming the server the login was saved for changes nothing.
+/// Without the flag, a token given goes to the one server this machine is
+/// logged in to, as the login it has there would.
 #[tokio::test]
-async fn the_saved_login_is_used_on_the_server_it_is_for() {
+async fn a_token_given_goes_to_the_only_server() {
 	let server = setup::reset().await;
-	let address = setup::self_hosted().to_string();
 
+	mount_user(server).await;
 	mount_self_hosted_user(server).await;
 
 	setup::run(
 		setup::self_hosted_state(Uuid::nil()),
-		&["info", "--server", &address],
+		&["info", "--token", GIVEN_TOKEN],
 	)
 	.await
 	.expect("info failed");
 
-	assert_eq!(token_sent(server).await, "Bearer patrv1.test-token");
+	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
+	assert_eq!(token_sent(server).await, format!("Bearer {GIVEN_TOKEN}"));
 }
 
+/// Each login has a token and a current workspace of its own, and a command
+/// uses the ones of the server it talks to.
 #[tokio::test]
-async fn needs_a_login_on_a_server_without_one() {
-	let server = setup::reset().await;
-	let address = setup::self_hosted().to_string();
+async fn a_server_has_its_own_token_and_workspace() {
+	let (cloud_workspace, self_hosted_workspace) = (setup::uuid(1), setup::uuid(2));
+	let state = setup::state_on_both(cloud_workspace, self_hosted_workspace);
 
-	let result = setup::run(AppState::default(), &["info", "--server", &address]).await;
+	for (given, route, token) in [
+		(
+			cloud(),
+			format!("GET /workspace/{cloud_workspace}"),
+			"Bearer patrv1.test-token".to_string(),
+		),
+		(
+			setup::self_hosted().to_string(),
+			format!("GET /api/workspace/{self_hosted_workspace}"),
+			format!("Bearer {}", setup::SELF_HOSTED_TOKEN),
+		),
+	] {
+		let server = setup::reset().await;
 
-	assert!(
-		matches!(&result, Err(AppError::NotLoggedIn)),
-		"info ran without a login: {result:?}"
-	);
-	assert!(setup::requests(server).await.is_empty());
+		setup::run(state.clone(), &["workspace", "info", "--server", &given])
+			.await
+			.expect("workspace info failed");
+
+		let sent = sent(server).await;
+
+		assert!(!sent.is_empty());
+		assert!(
+			sent.iter()
+				.all(|request| *request == (route.clone(), token.clone())),
+			"{sent:?}"
+		);
+	}
 }
 
 #[tokio::test]
@@ -394,17 +489,60 @@ async fn run_with_state_files(
 		.expect("failed to run patr")
 }
 
-/// A login is a token and the server it is for, and Patr Cloud is a state
-/// file without a `serverUrl`. So only the one state file is read: another
-/// one's server never ends up with this one's token.
+/// In the state file, every login names its server as `serverUrl`, Patr
+/// Cloud's too, and that is where a command reads its login from.
+#[tokio::test]
+async fn every_login_in_the_state_file_names_its_server() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+	let state = setup::state_on_both(Uuid::nil(), Uuid::nil());
+	let file = serde_json::to_value(&state).unwrap();
+
+	assert_eq!(file["servers"][0]["serverUrl"], cloud());
+	assert_eq!(file["servers"][1]["serverUrl"], address);
+	for key in ["serverUrl", "token", "currentWorkspace"] {
+		assert_eq!(file.get(key), None, "{file}");
+	}
+
+	mount_user(server).await;
+	mount_self_hosted_user(server).await;
+
+	for given in [&cloud(), &address] {
+		let output = setup::run_binary(state.clone(), &["info", "--server", given]).await;
+
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+	}
+
+	assert_eq!(
+		sent(server).await,
+		[
+			(
+				"GET /user".to_string(),
+				"Bearer patrv1.test-token".to_string()
+			),
+			(
+				"GET /api/user".to_string(),
+				format!("Bearer {}", setup::SELF_HOSTED_TOKEN)
+			),
+		]
+	);
+}
+
+/// A login is a token and the server it is for. So only the one state file
+/// is read: another one's server never ends up with this one's token.
 #[tokio::test]
 async fn the_state_file_is_the_only_one_read() {
 	let server = setup::reset().await;
 	let state = AppState {
-		auth: AuthState::LoggedIn {
+		servers: vec![Server {
+			instance: Instance::Cloud,
 			token: GIVEN_TOKEN.parse().unwrap(),
 			current_workspace: None,
-		},
+		}],
 		..AppState::default()
 	};
 
@@ -446,31 +584,29 @@ async fn a_logged_out_state_file_has_no_login() {
 	assert!(setup::requests(server).await.is_empty());
 }
 
-/// A state file that can't be read doesn't say which server its commands
-/// talked to, so a token isn't sent to Patr Cloud for want of one: only a
+/// A login without a `serverUrl` isn't Patr Cloud's: the state file can't be
+/// read. One that can't be read doesn't say which server its commands talked
+/// to, so a token isn't sent to Patr Cloud for want of one, and only a
 /// command that names its server goes on.
 #[tokio::test]
 async fn a_state_file_that_cannot_be_read_needs_the_server_named() {
 	let server = setup::reset().await;
 	let address = setup::self_hosted().to_string();
-	let state_file = r#"{"serverUrl":"patr.example.com/api"}"#;
+	let state_file = r#"{"servers":[{"token":"patrv1.test-token"}]}"#;
 
 	mount_user(server).await;
 	mount_self_hosted_user(server).await;
 
-	let output = run_with_state_files(
-		state_file,
-		&AppState::default(),
-		&["info", "--token", GIVEN_TOKEN],
-	)
-	.await;
+	for argv in [&["info"][..], &["info", "--token", GIVEN_TOKEN]] {
+		let output = run_with_state_files(state_file, &AppState::default(), argv).await;
 
-	assert!(!output.status.success());
-	assert!(
-		String::from_utf8_lossy(&output.stderr).contains("error loading CLI state"),
-		"{}",
-		String::from_utf8_lossy(&output.stderr)
-	);
+		assert!(!output.status.success());
+		assert!(
+			String::from_utf8_lossy(&output.stderr).contains("error loading CLI state"),
+			"{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+	}
 	assert!(setup::requests(server).await.is_empty());
 
 	let output = run_with_state_files(
@@ -486,4 +622,24 @@ async fn a_state_file_that_cannot_be_read_needs_the_server_named() {
 		String::from_utf8_lossy(&output.stderr)
 	);
 	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
+}
+
+/// A CLI from before there were servers saved its one login at the top of
+/// the file. That isn't read, so the file is one that is logged out.
+#[tokio::test]
+async fn a_state_file_from_before_servers_is_logged_out() {
+	let server = setup::reset().await;
+	let state_file = format!(r#"{{"targetChannel":"beta","token":"{GIVEN_TOKEN}"}}"#);
+
+	mount_user(server).await;
+
+	let output = run_with_state_files(&state_file, &AppState::default(), &["info"]).await;
+
+	assert!(!output.status.success());
+	assert!(
+		String::from_utf8_lossy(&output.stderr).contains("Not logged in to"),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert!(setup::requests(server).await.is_empty());
 }

@@ -98,56 +98,59 @@ async fn reads_every_page() {
 }
 
 /// Without `--runner`, it lists as the runner this host is set up to run,
-/// with the token in that runner's config, on the server in it, which the
-/// command has to be talking to. It shows an image in the Patr registry at
-/// that server's address.
+/// with the token in that runner's config, on the server in it, whatever this
+/// machine is logged in to: Patr Cloud alone, or two servers, which would
+/// need `--server` from a command that uses a login. It shows an image in the
+/// Patr registry at that server's address.
 #[tokio::test]
 async fn lists_as_the_runner_on_the_server_in_its_config() {
 	let ids = SetupIds::new();
-	let server = setup::reset().await;
 	let dir = tempfile::tempdir().expect("failed to create a temp dir");
 	let config_path = dir.path().join("runner.json");
 
 	write_config_for(&config_path, &ids, ids.runner, setup::self_hosted());
 
-	let image =
-		mount_self_hosted_deployment(server, ids.workspace, ids.runner, setup::uuid(3)).await;
-
-	let output = setup::run(
+	for state in [
 		setup::state(ids.workspace),
-		&[
-			"runner",
-			"deployments",
-			"-c",
-			&config_path.display().to_string(),
-			"--server",
-			&setup::self_hosted().to_string(),
-		],
-	)
-	.await
-	.expect("listing the runner's deployments failed");
+		setup::state_on_both(ids.workspace, ids.workspace),
+	] {
+		let server = setup::reset().await;
+		let image =
+			mount_self_hosted_deployment(server, ids.workspace, ids.runner, setup::uuid(3)).await;
 
-	assert!(output.text.contains(&image), "{}", output.text);
+		let output = setup::run(
+			state,
+			&[
+				"runner",
+				"deployments",
+				"-c",
+				&config_path.display().to_string(),
+			],
+		)
+		.await
+		.expect("listing the runner's deployments failed");
 
-	let requests = setup::requests(server).await;
+		assert!(output.text.contains(&image), "{}", output.text);
 
-	assert!(!requests.is_empty());
-	for request in requests {
-		assert!(
-			request.url.path().starts_with("/api/"),
-			"{}",
-			request.url.path()
-		);
-		assert_eq!(
-			request.headers.get("authorization").unwrap(),
-			format!("Bearer {OLD_TOKEN}").as_str()
-		);
+		let requests = setup::requests(server).await;
+
+		assert!(!requests.is_empty());
+		for request in requests {
+			assert!(
+				request.url.path().starts_with("/api/"),
+				"{}",
+				request.url.path()
+			);
+			assert_eq!(
+				request.headers.get("authorization").unwrap(),
+				format!("Bearer {OLD_TOKEN}").as_str()
+			);
+		}
 	}
 }
 
 /// The runner's token is only used on the server in the runner's config, so
-/// a command that talks to another one is refused before anything is sent,
-/// whether `--server` named it or not.
+/// a `--server` that names another one is refused before anything is sent.
 #[tokio::test]
 async fn refuses_a_server_that_is_not_the_runners() {
 	let ids = SetupIds::new();
@@ -178,29 +181,6 @@ async fn refuses_a_server_that_is_not_the_runners() {
 			"--server: the runner on this host is set up for {cloud}, and its token is only \
 			 used there. Pass `--server {cloud}`",
 			cloud = Instance::Cloud
-		)
-	);
-	assert!(setup::requests(server).await.is_empty());
-
-	write_config_for(&config_path, &ids, ids.runner, setup::self_hosted());
-
-	let error = setup::run(
-		AppState::default(),
-		&[
-			"runner",
-			"deployments",
-			"-c",
-			&config_path.display().to_string(),
-		],
-	)
-	.await
-	.unwrap_err();
-
-	assert_eq!(
-		error.to_string(),
-		format!(
-			"--server: the runner on this host is set up for {address}, and its token is only \
-			 used there. Pass `--server {address}`"
 		)
 	);
 	assert!(setup::requests(server).await.is_empty());

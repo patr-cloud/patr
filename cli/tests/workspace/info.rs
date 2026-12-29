@@ -156,10 +156,11 @@ async fn asks_which_workspace_on_a_terminal() {
 
 	let mut terminal = Terminal::run(
 		AppState {
-			auth: AuthState::LoggedIn {
+			servers: vec![Server {
+				instance: Instance::Cloud,
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
-			},
+			}],
 			..Default::default()
 		},
 		&["workspace", "info"],
@@ -197,10 +198,11 @@ async fn says_where_to_get_a_workspace_on_a_terminal() {
 
 	let shown = Terminal::run(
 		AppState {
-			auth: AuthState::LoggedIn {
+			servers: vec![Server {
+				instance: Instance::Cloud,
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
-			},
+			}],
 			..Default::default()
 		},
 		&["workspace", "info"],
@@ -232,11 +234,11 @@ async fn says_where_to_get_a_workspace_of_a_server_on_a_terminal() {
 
 	let shown = Terminal::run(
 		AppState {
-			instance: setup::self_hosted(),
-			auth: AuthState::LoggedIn {
+			servers: vec![Server {
+				instance: setup::self_hosted(),
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
-			},
+			}],
 			..Default::default()
 		},
 		&["workspace", "info"],

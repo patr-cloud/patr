@@ -189,23 +189,54 @@ pub fn uuid(number: usize) -> Uuid {
 	Uuid::parse_str(&format!("{number:032x}")).expect("32 hex digits are an ID")
 }
 
-/// A logged-in state pointing at `workspace_id`.
+/// The token of the login to [`self_hosted`] in [`state_on_both`].
+pub const SELF_HOSTED_TOKEN: &str = "patrv1.self-hosted-token";
+
+/// A state that is logged in to Patr Cloud alone, pointing at
+/// `workspace_id`.
 pub fn state(workspace_id: Uuid) -> AppState {
 	AppState {
 		target_channel: Channel::Alpha,
-		instance: Instance::Cloud,
-		auth: AuthState::LoggedIn {
+		servers: vec![Server {
+			instance: Instance::Cloud,
 			token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
 			current_workspace: Some(workspace_id),
-		},
+		}],
 	}
 }
 
-/// A logged-in state pointing at `workspace_id` on [`self_hosted`].
+/// A state that is logged in to [`self_hosted`] alone, pointing at
+/// `workspace_id`.
 pub fn self_hosted_state(workspace_id: Uuid) -> AppState {
 	AppState {
-		instance: self_hosted(),
-		..state(workspace_id)
+		target_channel: Channel::Alpha,
+		servers: vec![Server {
+			instance: self_hosted(),
+			token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
+			current_workspace: Some(workspace_id),
+		}],
+	}
+}
+
+/// A state that is logged in to both: to Patr Cloud as [`state`] is, pointing
+/// at `cloud_workspace`, and to [`self_hosted`] with [`SELF_HOSTED_TOKEN`],
+/// pointing at `self_hosted_workspace`. The two logins share nothing, so a
+/// test can tell which one a command used.
+pub fn state_on_both(cloud_workspace: Uuid, self_hosted_workspace: Uuid) -> AppState {
+	AppState {
+		target_channel: Channel::Alpha,
+		servers: vec![
+			Server {
+				instance: Instance::Cloud,
+				token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
+				current_workspace: Some(cloud_workspace),
+			},
+			Server {
+				instance: self_hosted(),
+				token: SELF_HOSTED_TOKEN.parse::<BearerToken>().unwrap(),
+				current_workspace: Some(self_hosted_workspace),
+			},
+		],
 	}
 }
 

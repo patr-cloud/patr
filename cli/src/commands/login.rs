@@ -1,5 +1,9 @@
-use std::str::FromStr;
+use std::{
+	fmt::{self, Display, Formatter},
+	str::FromStr,
+};
 
+use inquire::{CustomType, Select};
 use models::api::user::*;
 
 use crate::prelude::*;
@@ -7,8 +11,8 @@ use crate::prelude::*;
 /// Login to your Patr account
 ///
 /// `--server` logs in to a self-hosted Patr, by the address its dashboard is
-/// opened at, and saves it for the commands that follow. `--server
-/// app.patr.cloud` goes back to Patr Cloud.
+/// opened at. Without it, a terminal is asked whether that is Patr Cloud or a
+/// self-hosted Patr, and anything else logs in to Patr Cloud.
 #[derive(Command)]
 pub struct Login {
 	/// The API token to log in with
@@ -16,8 +20,57 @@ pub struct Login {
 	pub token: String,
 }
 
+/// Where to log in to, on the list `patr login` asks with
+enum ServerChoice {
+	/// Patr Cloud
+	Cloud,
+	/// A self-hosted Patr, whose address is asked for next
+	SelfHosted,
+}
+
+impl Display for ServerChoice {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Cloud => "Patr Cloud",
+			Self::SelfHosted => "A self-hosted Patr",
+		})
+	}
+}
+
+/// Logs in to the server `--server` names. Without one, a terminal is asked
+/// which server it is, and anything else logs in to Patr Cloud.
+pub async fn execute(
+	args: LoginArgs,
+	mut global_args: GlobalArgs,
+	state: AppState,
+) -> Result<Output<serde_json::Value>, AppError> {
+	if global_args.server.is_none() {
+		let instance = if LocalContext::new(state.clone(), &global_args)?.interactable() {
+			match Select::new(
+				"Log in to",
+				vec![ServerChoice::Cloud, ServerChoice::SelfHosted],
+			)
+			.without_filtering()
+			.prompt()?
+			{
+				ServerChoice::Cloud => Instance::Cloud,
+				ServerChoice::SelfHosted => CustomType::<Instance>::new("Address")
+					.with_help_message("The address its dashboard is opened at")
+					.with_error_message("Give only that address, such as https://patr.example.com")
+					.prompt()?,
+			}
+		} else {
+			Instance::Cloud
+		};
+
+		global_args.server = Some(instance.to_string());
+	}
+
+	args.run(global_args, state).await
+}
+
 impl Command for Login {
-	type Context = LocalContext;
+	type Context = ServerContext;
 	type Output = Output<ApiSuccessResponseBody<()>>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
@@ -111,11 +164,14 @@ impl Command for Login {
 		.map(|workspace| workspace.id);
 
 		let mut state = ctx.state.clone();
-		state.instance = ctx.instance.clone();
-		state.auth = AuthState::LoggedIn {
+		state
+			.servers
+			.retain(|server| server.instance != ctx.instance);
+		state.servers.push(Server {
+			instance: ctx.instance.clone(),
 			token,
 			current_workspace,
-		};
+		});
 		state.save()?;
 
 		Ok(Output {

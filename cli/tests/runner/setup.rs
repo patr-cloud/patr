@@ -512,7 +512,7 @@ async fn new_needs_a_login() {
 	)
 	.await;
 
-	assert!(matches!(result, Err(AppError::NotLoggedIn)));
+	assert!(matches!(result, Err(AppError::NotLoggedIn { .. })));
 	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }
@@ -1064,9 +1064,9 @@ fn config_server_url(config_path: &Path) -> serde_json::Value {
 		.clone()
 }
 
-/// A server given with `--server` that isn't the saved one is asked what it
-/// is before the runner is created, and is written into the config, which is
-/// where the runner reads it from.
+/// A server given with `--server` is asked what it is before the runner is
+/// created, and is written into the config, which is where the runner reads
+/// it from.
 #[tokio::test]
 async fn new_writes_the_server_it_was_given() {
 	let ids = Ids::new();
@@ -1115,8 +1115,8 @@ async fn new_writes_the_server_it_was_given() {
 	assert_eq!(config_server_url(Path::new(&config_path)), address);
 }
 
-/// The saved server was asked what it is when it was saved, so a runner for
-/// it is set up without asking again. A config for Patr Cloud has no
+/// Without `--server`, the runner is one of the server this machine is logged
+/// in to, which is written into the config. A config for Patr Cloud has no
 /// `serverUrl` at all.
 #[tokio::test]
 async fn new_writes_the_saved_server() {
@@ -1360,16 +1360,24 @@ async fn reconnect_writes_the_server_it_was_given() {
 }
 
 /// The command the dashboard of a self-hosted server shows for a machine
-/// that is logged in to it: the saved login regenerates the token there.
+/// that is logged in to it, here beside a login to Patr Cloud: the login it
+/// has for that server regenerates the token there.
 #[tokio::test]
-async fn reconnect_regenerates_the_token_on_the_saved_server() {
+async fn reconnect_regenerates_the_token_with_the_login_of_its_server() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 	let (_dir, config_path) = config_dir();
 	let address = setup::self_hosted().to_string();
 
 	setup::mount_server_info(server, self_hosted()).await;
-	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
+	mount_self_hosted_runner_info(
+		server,
+		&ids,
+		ids.runner,
+		"test-runner",
+		setup::SELF_HOSTED_TOKEN,
+	)
+	.await;
 	Mock::given(method("POST"))
 		.and(path(format!(
 			"/api/workspace/{}/runner/{}/token",
@@ -1377,7 +1385,7 @@ async fn reconnect_regenerates_the_token_on_the_saved_server() {
 		)))
 		.and(header(
 			"authorization",
-			format!("Bearer {USER_TOKEN}").as_str(),
+			format!("Bearer {}", setup::SELF_HOSTED_TOKEN).as_str(),
 		))
 		.respond_with(setup::success(RegenerateRunnerTokenResponse {
 			token: NEW_TOKEN.to_string(),
@@ -1386,7 +1394,7 @@ async fn reconnect_regenerates_the_token_on_the_saved_server() {
 		.await;
 
 	run(
-		setup::self_hosted_state(ids.workspace),
+		setup::state_on_both(ids.workspace, ids.workspace),
 		&[
 			"runner",
 			"setup",
@@ -1535,20 +1543,21 @@ async fn reconnect_treats_a_config_for_another_server_as_another_runners() {
 	assert_eq!(config.data.ingress_http_listen_port, 80);
 }
 
-/// A login is only used with the server it was saved for. Told to set up a
-/// runner of another, `reconnect` goes on as it does without a login: it
-/// needs the runner's token, and the user's is never sent.
+/// A login is for one server. Told to set up a runner of another, `reconnect`
+/// goes on as it does without a login, and says where this machine is logged
+/// in: it needs the runner's token, and the user's is never sent.
 #[tokio::test]
 async fn reconnect_does_not_use_a_login_for_another_server() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
-	let (_dir, config_path) = config_dir();
+	let (dir, config_path) = config_dir();
 	let address = setup::self_hosted().to_string();
 
 	setup::mount_server_info(server, self_hosted()).await;
 	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", USER_TOKEN).await;
 
-	let result = setup::run_unattended(
+	let output = run_without_a_tty(
+		&dir,
 		setup::state(ids.workspace),
 		&[
 			"runner",
@@ -1565,14 +1574,19 @@ async fn reconnect_does_not_use_a_login_for_another_server() {
 		],
 	)
 	.await;
+	let stderr = String::from_utf8_lossy(&output.stderr);
 
+	assert!(!output.status.success());
 	assert!(
-		matches!(
-			&result,
-			Err(AppError::MissingInput { flags })
-				if flags.iter().any(|missing| missing.flag == "--runner-token")
-		),
-		"{result:?}"
+		stderr.contains(&format!(
+			"Not logged in to {address}. Run `patr login`. Logged in to: {}.",
+			Instance::Cloud
+		)),
+		"{stderr}"
+	);
+	assert!(
+		stderr.contains("Missing a required input") && stderr.contains("--runner-token"),
+		"{stderr}"
 	);
 	assert_eq!(setup::routes(server).await, ["GET /api/info"]);
 	assert!(
@@ -1582,5 +1596,42 @@ async fn reconnect_does_not_use_a_login_for_another_server() {
 			.all(|req| !req.headers.contains_key("authorization")),
 		"the saved login was sent to another server"
 	);
+	assert!(!Path::new(&config_path).exists());
+}
+
+/// Logged in to several servers and not told which one, `reconnect` sets up a
+/// runner of none of them.
+#[tokio::test]
+async fn reconnect_needs_the_server_when_there_are_several() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let (_dir, config_path) = config_dir();
+
+	let result = run(
+		setup::state_on_both(ids.workspace, ids.workspace),
+		&[
+			"runner",
+			"setup",
+			"reconnect",
+			&ids.runner.to_string(),
+			"-w",
+			&ids.workspace.to_string(),
+			"--runner-token",
+			NEW_TOKEN,
+			"-c",
+			&config_path,
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::ServerRequired { servers })
+				if *servers == [Instance::Cloud, setup::self_hosted()]
+		),
+		"{result:?}"
+	);
+	assert!(setup::requests(server).await.is_empty());
 	assert!(!Path::new(&config_path).exists());
 }

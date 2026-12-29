@@ -33,13 +33,13 @@ fn config_path(home: &Path) -> PathBuf {
 }
 
 /// Run `patr runner current` with `home` as the home directory, and with no
-/// login.
+/// login unless the test saved one there.
 async fn current(home: &TempDir) -> Output {
 	current_with(home, &[]).await
 }
 
 /// Run `patr runner current` with `args` after it, with `home` as the home
-/// directory, and with no login.
+/// directory, and with the login in its `cli.json`, if the test saved one.
 async fn current_with(home: &TempDir, args: &[&str]) -> Output {
 	tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
 		.args(["runner", "current"])
@@ -107,11 +107,12 @@ async fn says_when_no_runner_is_set_up_on_this_host() {
 }
 
 /// The runner's token belongs to the server in the runner's config, so that
-/// is the one the command has to be talking to.
+/// is the one it asks, whatever this machine is logged in to: here that is
+/// two servers, which would need `--server` from a command that uses a login.
+/// Naming the runner's own server changes nothing.
 #[tokio::test]
 async fn asks_the_server_in_the_runners_config() {
 	let ids = Ids::new();
-	let server = setup::reset().await;
 	let home = tempfile::tempdir().expect("failed to create a temp dir");
 	let config_path = config_path(home.path());
 	let address = setup::self_hosted().to_string();
@@ -119,33 +120,43 @@ async fn asks_the_server_in_the_runners_config() {
 	std::fs::create_dir_all(config_path.parent().expect("the config is in a directory"))
 		.expect("failed to create the config directory");
 	write_config_for(&config_path, &ids, ids.runner, setup::self_hosted());
-	mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", OLD_TOKEN).await;
+	std::fs::write(
+		home.path().join("cli.json"),
+		serde_json::to_string(&setup::state_on_both(ids.workspace, ids.workspace)).unwrap(),
+	)
+	.expect("failed to write the CLI state");
 
-	let output = current_with(&home, &["--server", &address]).await;
-	let stdout = String::from_utf8_lossy(&output.stdout);
+	for args in [&[][..], &["--server", &address]] {
+		let server = setup::reset().await;
 
-	assert!(
-		output.status.success(),
-		"runner current failed: {}",
-		String::from_utf8_lossy(&output.stderr)
-	);
-	assert!(
-		stdout
-			.lines()
-			.any(|line| line.contains("Server") && line.contains(&address)),
-		"{stdout}"
-	);
-	assert_eq!(
-		setup::routes(server).await,
-		[format!(
-			"GET /api/workspace/{}/runner/{}",
-			ids.workspace, ids.runner
-		)]
-	);
+		mount_self_hosted_runner_info(server, &ids, ids.runner, "test-runner", OLD_TOKEN).await;
+
+		let output = current_with(&home, args).await;
+		let stdout = String::from_utf8_lossy(&output.stdout);
+
+		assert!(
+			output.status.success(),
+			"runner current failed: {}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		assert!(
+			stdout
+				.lines()
+				.any(|line| line.contains("Server") && line.contains(&address)),
+			"{stdout}"
+		);
+		assert_eq!(
+			setup::routes(server).await,
+			[format!(
+				"GET /api/workspace/{}/runner/{}",
+				ids.workspace, ids.runner
+			)]
+		);
+	}
 }
 
-/// So a command that talks to another one is refused, whether `--server`
-/// named it or not, and the runner's token is sent nowhere.
+/// So a `--server` that names another one is refused, and the runner's token
+/// is sent nowhere.
 #[tokio::test]
 async fn refuses_a_server_that_is_not_the_runners() {
 	let ids = Ids::new();
@@ -168,21 +179,6 @@ async fn refuses_a_server_that_is_not_the_runners() {
 			"--server: the runner on this host is set up for {cloud}, and its token is only \
 			 used there. Pass `--server {cloud}`",
 			cloud = cli::prelude::Instance::Cloud
-		)),
-		"{}",
-		String::from_utf8_lossy(&output.stderr)
-	);
-	assert!(setup::requests(server).await.is_empty());
-
-	write_config_for(&config_path, &ids, ids.runner, setup::self_hosted());
-
-	let output = current(&home).await;
-
-	assert!(!output.status.success());
-	assert!(
-		String::from_utf8_lossy(&output.stderr).contains(&format!(
-			"--server: the runner on this host is set up for {address}, and its token is only \
-			 used there. Pass `--server {address}`"
 		)),
 		"{}",
 		String::from_utf8_lossy(&output.stderr)

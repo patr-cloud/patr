@@ -112,12 +112,12 @@ pub async fn execute(
 	}
 }
 
-/// Refuses to call the API as the runner that is set up on this host when the
-/// command talks to another instance than the one in that runner's config,
+/// Refuses to call the API as the runner that is set up on this host when
+/// `--server` names another instance than the one in that runner's config,
 /// which is `instance`. The runner's token belongs to that instance, and is
 /// never sent to another.
 fn check_runner_instance(ctx: &LocalContext, instance: &Instance) -> Result<(), AppError> {
-	if ctx.instance != *instance {
+	if ctx.server.as_ref().is_some_and(|server| server != instance) {
 		return Err(AppError::InvalidInput(format!(
 			"the runner on this host is set up for {instance}, and its token is only used \
 			 there. Pass `--server {instance}`"

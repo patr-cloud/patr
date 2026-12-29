@@ -9,8 +9,9 @@ do, do that.
 | --- | --- | --- |
 | `Missing a required input` and a list of flags | You have no terminal, so it couldn't ask. | Run it again with those flags. For `--token` on `patr login`, see "Log in" in `SKILL.md`. For `--workspace`, `patr workspaces`, ask which, then `patr workspace switch acme`. |
 | `This needs to be confirmed. Pass -y …` | It deletes or replaces something. | Tell the user what, and add `-y` only on their say. |
-| `user is not logged in` | No saved login. | "Log in" in `SKILL.md`. |
-| `user is not logged in to` an address | The saved login is for another server than the one `--server` or `PATR_SERVER` names, and is never sent to it. | Leave the server out to use the saved one, or see "A self-hosted Patr" in `SKILL.md`. |
+| `Not logged in to` a server | There is no login for the server the command talks to, which the message names. `Logged in to:` after it lists the servers there is one for. | "Log in" in `SKILL.md`. When the user meant a server on that list, see "A self-hosted Patr" there. |
+| `Logged in to more than one server` | There is a login for each server it names, and nothing says which one the command is for. | Ask the user which one, and pass it with `--server` on every command: "A self-hosted Patr" in `SKILL.md`. |
+| `error loading CLI state` | The file the logins are saved in can't be read, so the CLI can't tell which server a command is for and stops. | Show the user the message. Logging in again writes a new file: `patr login --server app.patr.cloud` for Patr's cloud, or with the self-hosted address they gave. |
 | `user is not in any workspace` | The account is in none, so there is nothing to pick from. | They join or create one at <https://app.patr.cloud>, which shows the invites waiting for them, then switch it on for their token: see "The token can't do it" below. |
 | `unrecognized subcommand` or `unexpected argument` | The installed CLI doesn't have it: it is older than this skill, or the flag was guessed. | Check the command's `--help`. If it isn't there, "Upgrade" in `SKILL.md`. |
 | `no … named …` | Nothing in this workspace has that name. | List that kind of thing. It may be in another workspace: `-w`. |

@@ -16,7 +16,7 @@ Features are usually built and tested in one flavour, in one environment. That i
 ## What you own
 
 - The flavour split: the `cloud` Cargo feature in `api` and `models` (`#[cfg(feature = "cloud")]`, `cfg_if!`), and `VITE_CLOUD_MODE` in the frontend.
-- Routing: the cloud build's `Host`-header fanout, the self-hosted path router, and the per-host debug ports.
+- Routing: the cloud build's `Host`-header fanout, the self-hosted path router, the per-host debug ports, and `Instance` (`models/src/utils/instance.rs`), which gives the CLI and the runner the same addresses.
 - `ingress/`: the Cloudflare Worker that routes requests to the right runner, and the KV types it shares in `models/src/cloudflare/`.
 - Config: `config/*.sample.json`, `AppConfig`, and the `PATR__` env overrides.
 - Environments: the test stacks (`api/tests/docker-compose.yaml`, the e2e compose and Justfile), and `.github/workflows/`.
@@ -32,7 +32,7 @@ For the feature in front of you:
 2. For each one, check:
    - The cloud flavour builds, for the API and the frontend, and the `.sqlx` cache is prepared.
    - Self-hosted is accounted for. Cloud-only code is gated, so self-hosted would never link or ship it. Just as important, nothing that should work on self-hosted got gated by accident.
-   - A new route works under both routing schemes, and on the debug ports.
+   - A new route works under both routing schemes, and on the debug ports. A new host, port or path prefix is in `Instance` too.
    - New config appears in the sample config, which stays valid for self-hosted, with cloud-only blocks kept apart. Its `PATR__` env override actually reaches it; camelCase keys are easy to get wrong.
    - A new service dependency is wired into every test stack and into CI, and your report says what alpha needs.
    - Managed URL or routing changes are reflected in the KV types and in the ingress worker.
@@ -41,7 +41,7 @@ For the feature in front of you:
    - Features that quietly assume Cloudflare, GitHub or a public hostname.
    - The e2e suite runs in cloud mode only, so self-hosted behaviour needs checking another way.
    - The CLI's skill (`skills/patr/`) quotes how the CLI ships: the installer's URL and flags, the release channels, and the names of the Homebrew formulas. A change to `assets/cli/install.sh`, to the release workflow or to the tap has to change there too. Flag it for the cli agent.
-   - The runner has no self-hosted mode of its own. A self-hosted operator runs the `api` without `cloud`, but the runner's API URLs aren't configurable yet, so self-hosted has no runner path until they are.
+   - The CLI and the runner aren't built per flavour. Each is told its instance at run time (`--server` or the server it is logged in to, `serverUrl` in `runner.json`) and takes every address from `models`' `Instance`, so an address either builds any other way sends a self-hosted install to Patr Cloud. A self-hosted instance has no tunnel: a `private` runner there serves nothing.
 
 ## Scoping mode
 

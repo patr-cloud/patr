@@ -59,10 +59,8 @@ impl Context for WorkspaceContext {
 
 		let workspace_id = match &workspace {
 			Some(workspace) => workspace.parse::<Uuid>().ok(),
-			None => match &auth.state.auth {
-				AuthState::LoggedIn {
-					current_workspace, ..
-				} if !explicit_token => *current_workspace,
+			None => match auth.state.server(&auth.instance) {
+				Some(server) if !explicit_token => server.current_workspace,
 				_ => None,
 			},
 		};
@@ -171,6 +169,6 @@ impl AsRef<AuthContext> for WorkspaceContext {
 
 impl AsRef<LocalContext> for WorkspaceContext {
 	fn as_ref(&self) -> &LocalContext {
-		&self.auth.local
+		&self.auth.server.local
 	}
 }

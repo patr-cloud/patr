@@ -50,7 +50,8 @@ For the feature in front of you:
    - the shared ingress (Caddy) config;
    - cleanup of volumes, configs and other Patr-labelled objects;
    - ordering constraints between Swarm operations;
-   - secret values, which must never be logged or stored.
+   - secret values, which must never be logged or stored;
+   - an address, a link or a logged `patr` command that only fits Patr Cloud: addresses come from `RunnerSettings.instance`, and a command the runner tells someone to run has to work as written on that host.
 5. Tests: `runners/common` tests for the reconciliation and storage changes, and the `@docker` e2e suite for behaviour on a real Docker host.
 
 ## Scoping mode
