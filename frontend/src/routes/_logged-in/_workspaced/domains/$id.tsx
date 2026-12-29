@@ -141,78 +141,75 @@ const DomainInfo = () => {
 		}
 	};
 
-	const {
-		onSubmit: onSubmitCreateManagedUrl,
-		isLoading: isCreatingManagedUrl,
-		isDone: isManagedUrlCreated,
-	} = createFormAction(async ({ workspaceId }) => {
-		const domainId = params().id;
+	const { onSubmit: onSubmitCreateManagedUrl, isLoading: isCreatingManagedUrl } = createFormAction(
+		async ({ workspaceId }) => {
+			const domainId = params().id;
 
-		if (!domainId) {
-			toast("Domain ID is missing", "error");
-			return;
-		}
-
-		const urlTypeVal = urlType();
-		const targetVal = target();
-		if (!urlTypeVal || !subDomain() || !targetVal) {
-			toast("Please fill in all required fields", "error");
-			return;
-		}
-
-		const base = {
-			domainId,
-			subDomain: subDomain(),
-			path: path(),
-		};
-
-		let requestBody: CreateManagedURLRequest;
-		switch (urlTypeVal) {
-			case "proxyDeployment":
-				requestBody = {
-					...base,
-					type: "proxyDeployment",
-					deploymentId: targetVal,
-					port: deploymentPort() || 80,
-				};
-				break;
-			case "proxyUrl":
-				requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
-				break;
-			case "redirect":
-				requestBody = {
-					...base,
-					type: "redirect",
-					url: targetVal,
-					permanentRedirect: false,
-					httpOnly: false,
-				};
-				break;
-		}
-
-		const response = await httpRequest<CreateManagedURLResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
+			if (!domainId) {
+				toast("Domain ID is missing", "error");
+				return;
 			}
-		);
 
-		if (!response.ok) {
-			console.error("Failed to create managed URL:", response.data.error);
-			toast("Failed to create managed URL", "error");
-			return;
+			const urlTypeVal = urlType();
+			const targetVal = target();
+			if (!urlTypeVal || !subDomain() || !targetVal) {
+				toast("Please fill in all required fields", "error");
+				return;
+			}
+
+			const base = {
+				domainId,
+				subDomain: subDomain(),
+				path: path(),
+			};
+
+			let requestBody: CreateManagedURLRequest;
+			switch (urlTypeVal) {
+				case "proxyDeployment":
+					requestBody = {
+						...base,
+						type: "proxyDeployment",
+						deploymentId: targetVal,
+						port: deploymentPort() || 80,
+					};
+					break;
+				case "proxyUrl":
+					requestBody = { ...base, type: "proxyUrl", url: targetVal, httpOnly: false };
+					break;
+				case "redirect":
+					requestBody = {
+						...base,
+						type: "redirect",
+						url: targetVal,
+						permanentRedirect: false,
+						httpOnly: false,
+					};
+					break;
+			}
+
+			const response = await httpRequest<CreateManagedURLResponse>(
+				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
+				{
+					method: "POST",
+					body: JSON.stringify(requestBody),
+				}
+			);
+
+			if (!response.ok) {
+				console.error("Failed to create managed URL:", response.data.error);
+				toast("Failed to create managed URL", "error");
+				return;
+			}
+
+			toast("Managed URL created successfully", "success");
+			setSubDomain("");
+			setPath("");
+			setUrlType(null);
+			setTarget(null);
+			setDeploymentPort(null);
+			refetchManagedUrls();
 		}
-
-		toast("Managed URL created successfully", "success");
-		setSubDomain("");
-		setPath("");
-		setUrlType(null);
-		setTarget(null);
-		setDeploymentPort(null);
-		refetchManagedUrls();
-		return true;
-	});
+	);
 
 	const { execute: onVerifyClick, isLoading: verifyLoading } = createAuthenticatedAction(async ({ workspaceId }) => {
 		const domainId = params().id;
@@ -406,7 +403,6 @@ const DomainInfo = () => {
 												<Button
 													loading={isCreatingManagedUrl}
 													loadingContent={() => <>Creating...</>}
-													done={isManagedUrlCreated()}
 													variant={ButtonVariant.Contained}
 												>
 													Create

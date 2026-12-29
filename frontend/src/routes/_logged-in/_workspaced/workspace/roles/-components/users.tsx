@@ -124,15 +124,11 @@ const UsersAssignedToRole = () => {
 		return response.ok;
 	};
 
-	const {
-		execute: save,
-		isLoading: isSaving,
-		isDone: isSaved,
-	} = createAsyncAction(async () => {
+	const { execute: save, isLoading: isSaving } = createAsyncAction(async () => {
 		const wsId = workspaceId();
 		if (!wsId) {
 			toast("Workspace ID is missing", "error");
-			return false;
+			return;
 		}
 
 		const roleId = params().roleId;
@@ -161,7 +157,7 @@ const UsersAssignedToRole = () => {
 
 		if (writes.length === 0) {
 			users.markSaved();
-			return true;
+			return;
 		}
 
 		const results = await Promise.all(writes.map((w) => writeMemberGrants(wsId, w.userId, w.grants)));
@@ -177,7 +173,6 @@ const UsersAssignedToRole = () => {
 
 		queryClient.invalidateQueries({ queryKey: memberKeys.all(wsId) });
 		queryClient.invalidateQueries({ queryKey: roleKeys.bindings(wsId, roleId) });
-		return failed === 0;
 	});
 
 	return (
@@ -220,7 +215,6 @@ const UsersAssignedToRole = () => {
 					<Button
 						variant={ButtonVariant.Contained}
 						loading={isSaving()}
-						done={isSaved()}
 						disabled={!users.isDirty()}
 						onClick={() => save().catch(() => {})}
 					>

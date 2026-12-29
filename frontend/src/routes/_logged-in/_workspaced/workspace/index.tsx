@@ -77,11 +77,7 @@ const General = () => {
 		}
 	};
 
-	const {
-		execute: updateName,
-		isLoading: isUpdating,
-		isDone: isUpdated,
-	} = createAsyncAction(async (id: string, newName: string) => {
+	const { execute: updateName, isLoading: isUpdating } = createAsyncAction(async (id: string, newName: string) => {
 		try {
 			const body: UpdateWorkspaceInfoRequest = { name: newName };
 			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/workspace/${id}`, {
@@ -92,7 +88,7 @@ const General = () => {
 			if (!response.ok) {
 				console.error("Failed to update workspace name:", response.data);
 				toast("Failed to update workspace name", "error");
-				return false;
+				return;
 			}
 
 			toast("Workspace name updated successfully", "success");
@@ -101,11 +97,9 @@ const General = () => {
 				prev ? { ...prev, name: newName } : prev
 			);
 			await queryClient.invalidateQueries({ queryKey: workspacesKeys.list() });
-			return true;
 		} catch (error) {
 			console.error("Failed to update workspace name:", error);
 			toast("Failed to update workspace name", "error");
-			return false;
 		}
 	});
 
@@ -167,7 +161,6 @@ const General = () => {
 									type="submit"
 									variant="contained"
 									loading={isUpdating()}
-									done={isUpdated()}
 									disabled={isUpdating() || !name.isDirty() || name.draft().trim() === ""}
 								>
 									Update

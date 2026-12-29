@@ -70,33 +70,30 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 		}
 	};
 
-	const {
-		execute: updateDeployment,
-		isLoading: isUpdating,
-		isDone: isUpdated,
-	} = createAsyncAction(async (info: GetDeploymentInfoResponse) => {
-		const response = await httpRequest<UpdateDeploymentResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/deployment/${info.id}`,
-			{
-				method: "PATCH",
-				body: JSON.stringify(toUpdateRequest(info)),
+	const { execute: updateDeployment, isLoading: isUpdating } = createAsyncAction(
+		async (info: GetDeploymentInfoResponse) => {
+			const response = await httpRequest<UpdateDeploymentResponse>(
+				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/deployment/${info.id}`,
+				{
+					method: "PATCH",
+					body: JSON.stringify(toUpdateRequest(info)),
+				}
+			);
+
+			if (!response.ok) {
+				console.error("Failed to update deployment:", response.data.error);
+				toast("Failed to update deployment", "error");
+				refetchDeploymentInfo();
+				return;
 			}
-		);
 
-		if (!response.ok) {
-			console.error("Failed to update deployment:", response.data.error);
-			toast("Failed to update deployment", "error");
-			refetchDeploymentInfo();
-			return false;
+			toast("Deployment updated successfully", "success");
+			// Re-seed from what the server now holds, so anything it normalised
+			// doesn't leave the form looking unsaved.
+			await refetchDeploymentInfo();
+			setLocalInfo(deploymentQuery.data);
 		}
-
-		toast("Deployment updated successfully", "success");
-		// Re-seed from what the server now holds, so anything it normalised
-		// doesn't leave the form looking unsaved.
-		await refetchDeploymentInfo();
-		setLocalInfo(deploymentQuery.data);
-		return true;
-	});
+	);
 
 	const onSubmitUpdate = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
 		e.preventDefault();
@@ -204,7 +201,6 @@ const DeploymentEnvironment = (props: DeploymentEnvironmentProps) => {
 					<Button
 						disabled={!isDirty() || isUpdating() || !envValid() || !configMountsValid() || !volumesValid()}
 						loading={isUpdating()}
-						done={isUpdated()}
 						loadingContent={() => <span>Updating...</span>}
 						type="submit"
 						variant="contained"

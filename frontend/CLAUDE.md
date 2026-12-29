@@ -87,7 +87,7 @@ Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/l
 |---|---|---|---|
 | Hover, input focus | 0ms | 150ms | `interactive`, `interactive-flat` (no press), `interactive-card`, plus a `hover:` class |
 | Press | scale 0.97 (cards 0.985), 100ms | 100ms | same |
-| Button while its action runs | label rolls away for a spinner, 240ms | a tick if it worked, then the label | `Button` with `loading`, `loadingContent` and `done={isDone()}`. The handler returns `true` when it worked |
+| Button while its action runs | label fades into a spinner, 120ms | same | `Button` with `loading` and `loadingContent` |
 | Menu, dropdown, tooltip | fade + scale from its trigger, 150ms | 100ms | `<Presence kind="pop">` and a `transform-origin` |
 | Dialog, toast, collapsible, inline error | 200ms | 150ms | `Modal`, `useToast`, `Collapse`, `FieldError` |
 | Icon that changes | 150ms | 150ms | `IconSwap` |

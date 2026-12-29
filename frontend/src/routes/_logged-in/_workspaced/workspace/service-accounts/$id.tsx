@@ -162,7 +162,7 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 		)
 	);
 
-	const { onSubmit, isLoading, isDone } = createFormAction(async ({ workspaceId: wsId }) => {
+	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
 		const serviceAccountName = (name() ?? "").trim();
 		const serviceAccountDescription = (description() ?? "").trim();
 
@@ -213,7 +213,6 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 		await queryClient.invalidateQueries({ queryKey: serviceAccountKeys.all(wsId) });
 		queryClient.invalidateQueries({ queryKey: roleKeys.all(wsId) });
 		toast("Service account updated successfully", "success");
-		return true;
 	});
 
 	return (
@@ -371,7 +370,6 @@ const ServiceAccountForm = (props: { serviceAccountId: string }) => {
 						type="submit"
 						disabled={!isDirty() || isLoading()}
 						loading={isLoading()}
-						done={isDone()}
 						loadingContent={() => <span>Saving...</span>}
 					>
 						Save Changes

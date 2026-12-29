@@ -39,11 +39,7 @@ const ChangePasswordSection = () => {
 		error: "",
 	});
 
-	const {
-		execute: updatePassword,
-		isLoading: isUpdating,
-		isDone: isUpdated,
-	} = createAsyncAction(async () => {
+	const { execute: updatePassword, isLoading: isUpdating } = createAsyncAction(async () => {
 		try {
 			const body: ChangePasswordRequest = {
 				currentPassword: oldPassword(),
@@ -78,7 +74,7 @@ const ChangePasswordSection = () => {
 							error: response.data.message,
 						}));
 				}
-				return false;
+				return;
 			}
 
 			toast("Password updated successfully", "success");
@@ -88,11 +84,9 @@ const ChangePasswordSection = () => {
 			setConfirmPassword("");
 			setMfaOtp("");
 			setShowMfa(false);
-			return true;
 		} catch (error) {
 			console.error("Failed to change password:", error);
 			toast("Failed to change password", "error");
-			return false;
 		}
 	});
 
@@ -203,7 +197,6 @@ const ChangePasswordSection = () => {
 					<Button
 						disabled={!oldPassword() || !newPassword() || newPassword() !== confirmPassword()}
 						loading={isUpdating()}
-						done={isUpdated()}
 						type="submit"
 						variant={ButtonVariant.Contained}
 					>

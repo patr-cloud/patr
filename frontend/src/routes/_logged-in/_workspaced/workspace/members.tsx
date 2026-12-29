@@ -224,11 +224,7 @@ const ManageWorkspace = () => {
 		setDeleteRequestedFor();
 	};
 
-	const {
-		execute: saveBindings,
-		isLoading: isSaving,
-		isDone: isSaved,
-	} = createAuthenticatedAction(async ({ workspaceId }) => {
+	const { execute: saveBindings, isLoading: isSaving } = createAuthenticatedAction(async ({ workspaceId }) => {
 		const row = selected();
 		if (!row) return;
 		const grants = bindingsToGrants(access.draft(), workspaceId);
@@ -260,7 +256,6 @@ const ManageWorkspace = () => {
 		}
 
 		access.markSaved();
-		return true;
 	});
 
 	const { execute: removePerson, isLoading: isRemoving } = createAuthenticatedAction(async ({ workspaceId }) => {
@@ -554,7 +549,6 @@ const ManageWorkspace = () => {
 																	variant={ButtonVariant.Contained}
 																	onClick={() => saveBindings().catch(() => {})}
 																	loading={isSaving()}
-																	done={isSaved()}
 																	disabled={!access.isDirty()}
 																>
 																	Save Changes

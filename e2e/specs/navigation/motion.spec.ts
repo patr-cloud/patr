@@ -640,7 +640,12 @@ test.describe('motion > logged out pages [UI]', () => {
 				while (!document.querySelector(newField)) await nextFrame();
 
 				const card = document.querySelector('form')!;
-				const animations = card.getAnimations({ subtree: true });
+				// All but the submit button's spinner, which never ends.
+				const animations = card
+					.getAnimations({ subtree: true })
+					.filter(
+						(animation) => animation.effect!.getComputedTiming().endTime !== Infinity,
+					);
 				for (const animation of animations) {
 					animation.pause();
 					animation.currentTime = 0;

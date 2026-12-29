@@ -416,7 +416,7 @@ const SignUp = () => {
 									aria-hidden="true"
 									height="20"
 									width="20"
-									class="invert"
+									class="h-5 invert"
 								/>
 								Continue with GitHub
 							</Button>

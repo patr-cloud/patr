@@ -35,11 +35,7 @@ const UserSettingsInfoSection = () => {
 
 	const refetchUserInfo = () => queryClient.invalidateQueries({ queryKey: userInfoKeys.current() });
 
-	const {
-		execute: updateName,
-		isLoading: submitting,
-		isDone: isUpdated,
-	} = createAsyncAction(async () => {
+	const { execute: updateName, isLoading: submitting } = createAsyncAction(async () => {
 		try {
 			const body: UpdateUserInfoRequest = {
 				firstName: firstName() ?? "",
@@ -53,16 +49,14 @@ const UserSettingsInfoSection = () => {
 			if (!response.ok) {
 				console.error("Failed to update user info:", response.data.error);
 				toast("Failed to update user info", "error");
-				return false;
+				return;
 			}
 
 			toast("User info updated successfully", "success");
 			refetchUserInfo();
-			return true;
 		} catch (error) {
 			console.error("Failed to update user info:", error);
 			toast("Failed to update user info", "error");
-			return false;
 		}
 	});
 
@@ -117,12 +111,7 @@ const UserSettingsInfoSection = () => {
 								setLastNameError(undefined);
 							}}
 						/>
-						<Button
-							type="submit"
-							variant={ButtonVariant.Contained}
-							loading={submitting()}
-							done={isUpdated()}
-						>
+						<Button type="submit" variant={ButtonVariant.Contained} loading={submitting()}>
 							Update
 						</Button>
 					</div>

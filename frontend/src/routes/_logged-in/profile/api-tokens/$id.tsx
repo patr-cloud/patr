@@ -206,11 +206,7 @@ const ApiTokenInfo = () => {
 
 	// Single save for the whole token: the full object (name + permissions +
 	// carried nbf/exp/allowedIps) is sent on every update.
-	const {
-		execute: saveToken,
-		isLoading: isSaving,
-		isDone: isSaved,
-	} = createAsyncAction(async () => {
+	const { execute: saveToken, isLoading: isSaving } = createAsyncAction(async () => {
 		const auth = authState();
 		if (!auth || auth.type !== "LoggedIn") {
 			toast("You must be logged in to update an API Token", "error");
@@ -265,7 +261,6 @@ const ApiTokenInfo = () => {
 			prev ? { ...prev, name, permissions: body.permissions } : prev
 		);
 		toast("API Token updated successfully", "success");
-		return true;
 	});
 
 	return (
@@ -398,7 +393,6 @@ const ApiTokenInfo = () => {
 									variant={ButtonVariant.Contained}
 									onClick={saveToken}
 									loading={isSaving()}
-									done={isSaved()}
 									disabled={
 										!isDirty() ||
 										enabledWorkspaces().size === 0 ||

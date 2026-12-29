@@ -84,7 +84,7 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 		return outdated() ? `${version} (update available)` : version;
 	};
 
-	const { onSubmit, isLoading, isDone } = createFormAction(async ({ workspaceId: wsId }) => {
+	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
 		const runnerName = (name() ?? "").trim();
 
 		if (!runnerName) {
@@ -116,7 +116,6 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 		setName(runnerName);
 		await queryClient.invalidateQueries({ queryKey: runnerKeys.all(wsId) });
 		toast("Runner updated successfully", "success");
-		return true;
 	});
 
 	return (
@@ -218,7 +217,6 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 						type="submit"
 						disabled={!isDirty() || isLoading()}
 						loading={isLoading()}
-						done={isDone()}
 						loadingContent={() => <span>Saving...</span>}
 					>
 						Save Changes

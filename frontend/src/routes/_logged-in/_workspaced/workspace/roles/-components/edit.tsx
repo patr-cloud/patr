@@ -64,11 +64,7 @@ const EditPermissions = () => {
 	const permissions = createMemo(() => form.draft().permissions);
 	const setPermissions = (next: Set<string>) => form.setDraft((draft) => ({ ...draft, permissions: next }));
 
-	const {
-		execute: handleUpdateRole,
-		isLoading: isUpdating,
-		isDone: isUpdated,
-	} = createLoggedInAction(async () => {
+	const { execute: handleUpdateRole, isLoading: isUpdating } = createLoggedInAction(async () => {
 		const nameError = validateNameField(form.draft().name);
 		const descError = validateRoleDescription(form.draft().description);
 		setRoleNameError(nameError);
@@ -106,7 +102,6 @@ const EditPermissions = () => {
 		if (wsId) {
 			queryClient.invalidateQueries({ queryKey: roleKeys.detail(wsId, params().roleId) });
 		}
-		return true;
 	});
 
 	return (
@@ -122,7 +117,6 @@ const EditPermissions = () => {
 								onClick={() => handleUpdateRole().catch(() => {})}
 								disabled={permissions().size === 0}
 								loading={isUpdating()}
-								done={isUpdated()}
 								loadingContent={() => <span>Saving Changes...</span>}
 							>
 								Save Changes

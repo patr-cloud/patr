@@ -117,7 +117,6 @@
 	--motion-dialog-scale: 0.97;
 	--motion-rise: 8px;
 	--motion-toast: 14px;
-	--motion-roll: 30px;
 	--motion-icon-scale: 0.6;
 	--motion-collapsed: 0fr;
 }
@@ -130,7 +129,6 @@
 		--motion-dialog-scale: 1;
 		--motion-rise: 0px;
 		--motion-toast: 0px;
-		--motion-roll: 0px;
 		--motion-icon-scale: 1;
 		--motion-collapsed: 1fr;
 	}
@@ -480,21 +478,14 @@ body {
 	transition: transform 200ms var(--ease-out-quint);
 }
 
-/*
- * A busy button. The label rolls out and a ring rolls in over the same spot, so
- * the button keeps its width. When the action worked, the ring closes into a
- * tick before the label returns.
- */
+/* A busy button. Its label fades into a spinner in the same spot, so it keeps its size. */
 .busy-button {
 	display: grid;
 	place-items: center;
-	overflow: clip;
 
 	> * {
 		grid-area: 1 / 1;
-		transition:
-			translate 240ms var(--ease-out-quint),
-			opacity 160ms ease;
+		transition: opacity 120ms ease;
 	}
 }
 
@@ -505,50 +496,37 @@ body {
 	gap: inherit;
 }
 
-.busy-button-ring {
-	width: 20px;
-	height: 20px;
+.busy-button-spinner {
+	width: 18px;
+	height: 18px;
 	opacity: 0;
-	translate: 0 var(--motion-roll);
+	/* Paused rather than removed, or it would jump back to its start while fading out. */
+	animation: spin 750ms linear infinite paused;
 
 	circle {
-		transform-origin: center;
-		stroke-dasharray: 57;
-		stroke-dashoffset: 40;
-		transition: stroke-dashoffset 260ms var(--ease-out-quint);
-	}
-
-	path {
-		stroke-dasharray: 15;
-		stroke-dashoffset: 15;
-		transition: stroke-dashoffset 220ms var(--ease-out-quint) 120ms;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.6;
+		stroke-linecap: round;
+		stroke-dasharray: 17 40;
 	}
 }
 
-.busy-button:is([data-state="busy"], [data-state="done"]) {
+.busy-button[data-busy="true"] {
 	> .busy-button-label {
 		opacity: 0;
-		translate: 0 calc(var(--motion-roll) * -1);
 	}
 
-	> .busy-button-ring {
+	> .busy-button-spinner {
 		opacity: 1;
-		translate: 0;
+		animation-play-state: running;
 	}
-}
-
-.busy-button[data-state="busy"] circle {
-	animation: spin 750ms linear infinite;
-}
-
-.busy-button[data-state="done"] :is(circle, path) {
-	stroke-dashoffset: 0;
 }
 
 /*
- * Opening a resource from its list, and going back. Its name and status travel
- * between the two, over the pages fading into each other. `navigation.ts` picks
- * the elements. The sidebar and top bar aren't part of it, so they stay live.
+ * Opening a resource from its list, and going back. Its name travels between the
+ * two, over the pages fading into each other. `navigation.ts` picks the elements.
+ * The sidebar and top bar aren't part of it, so they stay live.
  */
 :root:active-view-transition-type(morph) {
 	view-transition-name: none;
