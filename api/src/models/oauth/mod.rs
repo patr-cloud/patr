@@ -1,3 +1,5 @@
+/// The identity claims a grant's scopes let a client see.
+pub mod identity;
 /// The keys that sign those tokens.
 pub mod keys;
 
