@@ -41,6 +41,7 @@ impl Command for StartDeployment {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -58,6 +59,7 @@ impl Command for StartDeployment {
 		.data;
 
 		let runner = match make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -81,6 +83,7 @@ impl Command for StartDeployment {
 		};
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<StartDeploymentRequest>::builder()
 				.path(StartDeploymentPath {
 					workspace_id: ctx.workspace_id,

@@ -4,6 +4,7 @@ use crate::prelude::*;
 
 /// Apply an IaaC domain resource — registering the domain on the workspace.
 pub async fn apply(
+	instance: &Instance,
 	workspace_id: Uuid,
 	token: BearerToken,
 	dry_run: bool,
@@ -12,6 +13,7 @@ pub async fn apply(
 	let name = name.resolve_value()?;
 
 	let domains = make_request(
+		instance,
 		ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
 			.path(ListDomainsInWorkspacePath { workspace_id })
 			.headers(ListDomainsInWorkspaceRequestHeaders {
@@ -59,6 +61,7 @@ pub async fn apply(
 		eprintln!("Creating new domain `{name}`");
 
 		let response = make_request(
+			instance,
 			ApiRequest::<AddDomainToWorkspaceRequest>::builder()
 				.path(AddDomainToWorkspacePath { workspace_id })
 				.headers(AddDomainToWorkspaceRequestHeaders {

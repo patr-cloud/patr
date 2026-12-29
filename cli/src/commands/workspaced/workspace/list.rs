@@ -15,6 +15,7 @@ impl Command for ListWorkspaces {
 		let Self {} = self;
 
 		let workspaces = make_request(
+			&ctx.instance,
 			ApiRequest::<ListUserWorkspacesRequest>::builder()
 				.headers(ListUserWorkspacesRequestHeaders {
 					authorization: ctx.actor.token().clone(),
@@ -30,6 +31,7 @@ impl Command for ListWorkspaces {
 
 		for workspace in &workspaces {
 			let super_admin = make_request(
+				&ctx.instance,
 				ApiRequest::<GetUserDetailsRequest>::builder()
 					.path(GetUserDetailsPath {
 						user_id: workspace.super_admin_id,

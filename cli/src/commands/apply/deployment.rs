@@ -3,18 +3,19 @@ use std::fs;
 use models::{
 	api::workspace::{container_registry::*, deployment::*, runner::*},
 	iaac::*,
-	utils::{BearerToken, constants::CONTAINER_REGISTRY_URL},
+	utils::BearerToken,
 };
 
 use crate::prelude::*;
 
 /// Render a [`DeploymentRegistry`] as the image reference a user would write —
 /// `registry/image` for external registries, `registry/workspace/repository`
-/// for Patr's.
+/// for Patr's, on the registry host of the instance it is on.
 ///
 /// A [`DeploymentRegistry`] only carries the repository's ID, so this looks the
 /// name up.
 async fn describe_registry(
+	instance: &Instance,
 	workspace_id: Uuid,
 	token: &BearerToken,
 	registry: &DeploymentRegistry,
@@ -22,6 +23,7 @@ async fn describe_registry(
 	Ok(match registry {
 		DeploymentRegistry::Internal { repository_id } => {
 			let repository = make_request(
+				instance,
 				ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 					.path(GetContainerRepositoryInfoPath {
 						workspace_id,
@@ -38,7 +40,7 @@ async fn describe_registry(
 			.repository
 			.name;
 
-			format!("{CONTAINER_REGISTRY_URL}/{workspace_id}/{repository}")
+			format!("{}/{workspace_id}/{repository}", instance.registry())
 		}
 		DeploymentRegistry::External {
 			registry,
@@ -50,6 +52,7 @@ async fn describe_registry(
 /// Apply an IaaC deployment resource — creating the deployment on Patr and
 /// associating it with a runner + registry image.
 pub async fn apply(
+	instance: &Instance,
 	workspace_id: Uuid,
 	token: BearerToken,
 	dry_run: bool,
@@ -68,82 +71,82 @@ pub async fn apply(
 		config_mounts,
 	}: IaacDeployment,
 ) -> Result<(), AppError> {
-	let (registry, image_tag) = match image.resolve_value()? {
-		IaacDeploymentImage::PatrRegistry { repository, tag } => {
-			// A Patr image is written `registry.patr.cloud/{workspace}/{repo}`
-			// (that's the path the registry itself serves), but a repository's
-			// name is only the part after the workspace. Strip the workspace
-			// segment when there is one — leaving it in would look for a
-			// repository named `{workspace}/{repo}`, which never matches.
-			let repository = match repository.split_once('/') {
-				Some((prefix, rest)) => match Uuid::parse_str(prefix) {
-					Ok(prefix) if prefix == workspace_id => rest.to_string(),
-					// Applying a file to a workspace it wasn't written for. The
-					// image doesn't exist here, so say that rather than letting
-					// the lookup fail with a confusing name.
-					Ok(prefix) => {
-						return Err(AppError::IaacError(IaacError::ResourceNotFound(format!(
-							concat!(
-								"the image for `{}` is in workspace `{}`, ",
-								"but this is being applied to workspace `{}`"
-							),
-							rest, prefix, workspace_id
-						))));
-					}
-					// Repository names can contain slashes, so anything that
-					// isn't a workspace ID is part of the name.
-					Err(_) => repository,
-				},
-				None => repository,
-			};
+	let IaacDeploymentImage {
+		registry,
+		repository,
+		tag: image_tag,
+	} = image.resolve_value()?;
 
-			let repository_id = make_request(
-				ApiRequest::<ListContainerRepositoriesRequest>::builder()
-					.path(ListContainerRepositoriesPath { workspace_id })
-					.headers(ListContainerRepositoriesRequestHeaders {
-						authorization: token.clone(),
-						user_agent: constants::USER_AGENT,
-					})
-					.query(ListResourceQuery {
-						search: ContainerRepositorySearchParams {
-							name: Some(repository.clone()),
-							..Default::default()
-						},
-						sort: Default::default(),
-						count: ListResourceQuery::DEFAULT_PAGE_SIZE,
-						page: 0,
-						additional_query: (),
-					})
-					.build(),
-			)
-			.await?
-			.body
-			.repositories
-			.into_iter()
-			.find(|repo| repo.name == repository)
-			.map(|repo| repo.id)
-			.ok_or_else(|| {
-				AppError::IaacError(IaacError::ResourceNotFound(format!(
-					"Container repository '{repository}' not found in workspace",
-				)))
-			})?;
-			(DeploymentRegistry::Internal { repository_id }, tag)
-		}
-		IaacDeploymentImage::ExternalRegistry {
-			registry,
-			repository,
-			tag,
-		} => (
-			DeploymentRegistry::External {
-				registry,
-				image_name: repository,
+	let registry = if registry == instance.registry() {
+		// A Patr image is written `{registry}/{workspace}/{repo}` (that's
+		// the path the registry itself serves), but a repository's name
+		// is only the part after the workspace. Strip the workspace
+		// segment when there is one — leaving it in would look for a
+		// repository named `{workspace}/{repo}`, which never matches.
+		let repository = match repository.split_once('/') {
+			Some((prefix, rest)) => match Uuid::parse_str(prefix) {
+				Ok(prefix) if prefix == workspace_id => rest.to_string(),
+				// Applying a file to a workspace it wasn't written for. The
+				// image doesn't exist here, so say that rather than letting
+				// the lookup fail with a confusing name.
+				Ok(prefix) => {
+					return Err(AppError::IaacError(IaacError::ResourceNotFound(format!(
+						concat!(
+							"the image for `{}` is in workspace `{}`, ",
+							"but this is being applied to workspace `{}`"
+						),
+						rest, prefix, workspace_id
+					))));
+				}
+				// Repository names can contain slashes, so anything that
+				// isn't a workspace ID is part of the name.
+				Err(_) => repository,
 			},
-			tag,
-		),
+			None => repository,
+		};
+
+		let repository_id = make_request(
+			instance,
+			ApiRequest::<ListContainerRepositoriesRequest>::builder()
+				.path(ListContainerRepositoriesPath { workspace_id })
+				.headers(ListContainerRepositoriesRequestHeaders {
+					authorization: token.clone(),
+					user_agent: constants::USER_AGENT,
+				})
+				.query(ListResourceQuery {
+					search: ContainerRepositorySearchParams {
+						name: Some(repository.clone()),
+						..Default::default()
+					},
+					sort: Default::default(),
+					count: ListResourceQuery::DEFAULT_PAGE_SIZE,
+					page: 0,
+					additional_query: (),
+				})
+				.build(),
+		)
+		.await?
+		.body
+		.repositories
+		.into_iter()
+		.find(|repo| repo.name == repository)
+		.map(|repo| repo.id)
+		.ok_or_else(|| {
+			AppError::IaacError(IaacError::ResourceNotFound(format!(
+				"Container repository '{repository}' not found in workspace",
+			)))
+		})?;
+		DeploymentRegistry::Internal { repository_id }
+	} else {
+		DeploymentRegistry::External {
+			registry,
+			image_name: repository,
+		}
 	};
 
 	let runner = runner.resolve_value()?;
 	let runner = make_request(
+		instance,
 		ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
 			.path(ListRunnersForWorkspacePath { workspace_id })
 			.headers(ListRunnersForWorkspaceRequestHeaders {
@@ -177,6 +180,7 @@ pub async fn apply(
 	let name = name.resolve_value()?;
 
 	let deployment_id = make_request(
+		instance,
 		ApiRequest::<ListDeploymentRequest>::builder()
 			.path(ListDeploymentPath { workspace_id })
 			.headers(ListDeploymentRequestHeaders {
@@ -234,6 +238,7 @@ pub async fn apply(
 		// as-is, or applying would revert it. Machine type and volumes aren't
 		// part of the IaaC schema.
 		let existing = make_request(
+			instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id,
@@ -258,8 +263,14 @@ pub async fn apply(
 					"delete the deployment and apply again to move it."
 				),
 				name,
-				describe_registry(workspace_id, &token, &existing.deployment.registry).await?,
-				describe_registry(workspace_id, &token, &registry).await?,
+				describe_registry(
+					instance,
+					workspace_id,
+					&token,
+					&existing.deployment.registry
+				)
+				.await?,
+				describe_registry(instance, workspace_id, &token, &registry).await?,
 			))));
 		}
 
@@ -282,6 +293,7 @@ pub async fn apply(
 		eprintln!("Updating existing deployment `{name}` with ID `{deployment_id}`");
 
 		make_request(
+			instance,
 			ApiRequest::<UpdateDeploymentRequest>::builder()
 				.path(UpdateDeploymentPath {
 					workspace_id,
@@ -302,6 +314,7 @@ pub async fn apply(
 		// deployment. The machine type isn't part of the IaaC schema, so a new
 		// deployment lands on whichever one the workspace lists first.
 		let machine_type = make_request(
+			instance,
 			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
 				.path(ListAllDeploymentMachineTypePath { workspace_id })
 				.headers(ListAllDeploymentMachineTypeRequestHeaders {
@@ -329,6 +342,7 @@ pub async fn apply(
 		eprintln!("Creating new deployment `{name}`");
 
 		let response = make_request(
+			instance,
 			ApiRequest::<CreateDeploymentRequest>::builder()
 				.path(CreateDeploymentPath { workspace_id })
 				.headers(CreateDeploymentRequestHeaders {

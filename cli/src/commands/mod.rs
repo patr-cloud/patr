@@ -50,6 +50,22 @@ pub struct GlobalArgs {
 		global = true,
 	)]
 	pub output: OutputType,
+	/// The Patr server to talk to, by the address its dashboard is opened at.
+	/// Defaults to the one this machine is logged in to, or to Patr Cloud.
+	///
+	/// A login is kept for each server, and a command only uses the one of
+	/// the server it talks to. Logged in to more than one, a command needs
+	/// `--server`, and `--server app.patr.cloud` is Patr Cloud.
+	// Taken as it was given and read by `LocalContext::new`, since clap quotes
+	// a value it refuses, and an address may have a password in it.
+	#[arg(
+		long = "server",
+		env = "PATR_SERVER",
+		value_name = "URL",
+		global = true,
+		hide_env_values = true
+	)]
+	pub server: Option<String>,
 }
 
 /// A list of all the commands that can be called on the CLI.
@@ -84,7 +100,7 @@ pub async fn execute(
 	state: AppState,
 ) -> Result<Output<serde_json::Value>, AppError> {
 	match command {
-		GlobalCommand::Login(args) => args.run(global_args, state).await,
+		GlobalCommand::Login(args) => login::execute(args, global_args, state).await,
 		GlobalCommand::Logout(args) => args.run(global_args, state).await,
 		GlobalCommand::Info(args) => args.run(global_args, state).await,
 		GlobalCommand::Apply(args) => args.run(global_args, state).await,

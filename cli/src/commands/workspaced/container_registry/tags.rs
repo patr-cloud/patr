@@ -22,6 +22,7 @@ impl Command for ListRepositoryTags {
 
 		let tags = every_page(async |page| {
 			let response = make_request(
+				&ctx.instance,
 				ApiRequest::<ListContainerRepositoryTagsRequest>::builder()
 					.path(ListContainerRepositoryTagsPath {
 						workspace_id: ctx.workspace_id,

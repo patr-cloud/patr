@@ -54,6 +54,7 @@ pub mod prelude {
 			BearerToken,
 			DeduplicatedIaacResourceExt,
 			GeoLocation,
+			Instance,
 			IsEmpty,
 			ListResourceQuery,
 			Location,

@@ -9,6 +9,7 @@ use crate::prelude::*;
 /// Apply an IaaC managed-URL resource — wiring an external URL to a
 /// deployment or domain.
 pub async fn apply(
+	instance: &Instance,
 	workspace_id: Uuid,
 	token: BearerToken,
 	dry_run: bool,
@@ -26,6 +27,7 @@ pub async fn apply(
 
 	// Resolve domain name to domain ID
 	let domain_id = make_request(
+		instance,
 		ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
 			.path(ListDomainsInWorkspacePath { workspace_id })
 			.headers(ListDomainsInWorkspaceRequestHeaders {
@@ -61,6 +63,7 @@ pub async fn apply(
 		IaacManagedUrlType::ProxyDeployment { deployment, port } => {
 			// Find deployment by name
 			let deployment_id = make_request(
+				instance,
 				ApiRequest::<ListDeploymentRequest>::builder()
 					.path(ListDeploymentPath { workspace_id })
 					.headers(ListDeploymentRequestHeaders {
@@ -92,6 +95,7 @@ pub async fn apply(
 			})?;
 
 			let ports = make_request(
+				instance,
 				ApiRequest::<GetDeploymentInfoRequest>::builder()
 					.path(GetDeploymentInfoPath {
 						workspace_id,
@@ -160,6 +164,7 @@ pub async fn apply(
 
 	// Check if managed URL already exists
 	let managed_url_id = make_request(
+		instance,
 		ApiRequest::<ListManagedURLRequest>::builder()
 			.path(ListManagedURLPath { workspace_id })
 			.headers(ListManagedURLRequestHeaders {
@@ -206,6 +211,7 @@ pub async fn apply(
 		);
 
 		make_request(
+			instance,
 			ApiRequest::<UpdateManagedURLRequest>::builder()
 				.path(UpdateManagedURLPath {
 					workspace_id,
@@ -243,6 +249,7 @@ pub async fn apply(
 		);
 
 		let response = make_request(
+			instance,
 			ApiRequest::<CreateManagedURLRequest>::builder()
 				.path(CreateManagedURLPath { workspace_id })
 				.headers(CreateManagedURLRequestHeaders {

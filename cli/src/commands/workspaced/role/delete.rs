@@ -33,6 +33,7 @@ impl Command for DeleteRole {
 		} = self;
 
 		let role = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRoleInfoRequest>::builder()
 				.path(GetRoleInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -66,6 +67,7 @@ impl Command for DeleteRole {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteRoleRequest>::builder()
 				.path(DeleteRolePath {
 					workspace_id: ctx.workspace_id,

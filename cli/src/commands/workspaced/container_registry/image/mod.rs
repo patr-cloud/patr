@@ -54,6 +54,7 @@ impl Searchable for ContainerRepositoryManifestInfo {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListContainerRepositoryManifestsRequest>::builder()
 				.path(ListContainerRepositoryManifestsPath {
 					workspace_id: ctx.workspace_id,

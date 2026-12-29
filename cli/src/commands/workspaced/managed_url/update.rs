@@ -119,6 +119,7 @@ impl Command for UpdateManagedUrl {
 		let NamedManagedUrl { url, managed_url } = get_managed_url(ctx, managed_url_id).await?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateManagedURLRequest>::builder()
 				.path(UpdateManagedURLPath {
 					workspace_id: ctx.workspace_id,

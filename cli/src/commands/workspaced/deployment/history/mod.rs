@@ -48,6 +48,7 @@ impl Searchable for DeploymentDeployHistory {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
 				.path(ListDeploymentDeployHistoryPath {
 					workspace_id: ctx.workspace_id,

@@ -101,6 +101,7 @@ impl Searchable for WorkspaceDomain {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListDomainsInWorkspaceRequest>::builder()
 				.path(ListDomainsInWorkspacePath {
 					workspace_id: ctx.workspace_id,

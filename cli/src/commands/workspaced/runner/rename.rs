@@ -24,6 +24,7 @@ impl Command for RenameRunner {
 		} = self;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateRunnerRequest>::builder()
 				.path(UpdateRunnerPath {
 					workspace_id: ctx.workspace_id,

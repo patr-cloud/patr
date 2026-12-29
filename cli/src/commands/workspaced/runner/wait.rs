@@ -62,6 +62,7 @@ impl Command for WaitForRunner {
 			(!no_timeout).then_some(timeout),
 			async || {
 				let response = make_request(
+					&ctx.instance,
 					ApiRequest::<GetRunnerInfoRequest>::builder()
 						.path(GetRunnerInfoPath {
 							workspace_id: ctx.workspace_id,

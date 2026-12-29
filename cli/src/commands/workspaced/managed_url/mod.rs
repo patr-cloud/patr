@@ -188,6 +188,7 @@ async fn ask_url_type(ctx: &WorkspaceContext, inputs: &mut UrlTypeInputs) -> Res
 					deployment,
 					running_details,
 				} = make_request(
+					&ctx.instance,
 					ApiRequest::<GetDeploymentInfoRequest>::builder()
 						.path(GetDeploymentInfoPath {
 							workspace_id: ctx.workspace_id,
@@ -347,6 +348,7 @@ async fn get_managed_url(
 	managed_url_id: Uuid,
 ) -> Result<NamedManagedUrl, AppError> {
 	let managed_url = make_request(
+		&ctx.instance,
 		ApiRequest::<GetManagedURLInfoRequest>::builder()
 			.path(GetManagedURLInfoPath {
 				workspace_id: ctx.workspace_id,
@@ -380,6 +382,7 @@ async fn list_page(
 	page: usize,
 ) -> Result<(Vec<WithId<ManagedUrl>>, usize), AppError> {
 	let response = make_request(
+		&ctx.instance,
 		ApiRequest::<ListManagedURLRequest>::builder()
 			.path(ListManagedURLPath {
 				workspace_id: ctx.workspace_id,

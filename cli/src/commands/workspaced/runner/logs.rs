@@ -61,6 +61,7 @@ impl Command for RunnerLogs {
 
 		if !follow {
 			let lines = make_request(
+				&ctx.instance,
 				ApiRequest::<GetRunnerLogsRequest>::builder()
 					.path(GetRunnerLogsPath {
 						workspace_id: ctx.workspace_id,
@@ -88,6 +89,7 @@ impl Command for RunnerLogs {
 		}
 
 		let messages = make_stream_request(
+			&ctx.instance,
 			ApiRequest::<StreamRunnerLogsRequest>::builder()
 				.path(StreamRunnerLogsPath {
 					workspace_id: ctx.workspace_id,

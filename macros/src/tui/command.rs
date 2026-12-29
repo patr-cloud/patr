@@ -193,7 +193,7 @@ fn expand(input: DeriveInput) -> Result<TokenStream2, Error> {
 
 				let __ctx = <#context as crate::context::Context>::build(
 					context_flags,
-					crate::context::LocalContext::new(state, global_args.output),
+					crate::context::LocalContext::new(state, &global_args)?,
 				)
 				.await?;
 

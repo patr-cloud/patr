@@ -25,6 +25,7 @@ impl Command for ImageInfo {
 		} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRepositoryManifestDetailsRequest>::builder()
 				.path(GetContainerRepositoryManifestDetailsPath {
 					workspace_id: ctx.workspace_id,

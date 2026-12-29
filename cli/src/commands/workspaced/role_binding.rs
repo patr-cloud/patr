@@ -223,6 +223,7 @@ pub async fn pick_binding(
 pub async fn role_names(ctx: &WorkspaceContext) -> Result<BTreeMap<Uuid, String>, AppError> {
 	let roles = every_page(async |page| {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListAllRolesRequest>::builder()
 				.path(ListAllRolesPath {
 					workspace_id: ctx.workspace_id,

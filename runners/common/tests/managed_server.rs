@@ -1,7 +1,9 @@
 //! In-test server that impersonates the upstream Patr API for managed mode
 //! tests. Handles both WebSocket streams (runner data) and REST endpoints
 //! (ListDeployment, GetDeploymentInfo, ListManagedURL, GetDomainInfoInWorkspace,
-//! ListSecretsForWorkspace, GetIngressTokenForRunner) on port 3000.
+//! ListSecretsForWorkspace, GetIngressTokenForRunner) on port 3000. It serves
+//! them at the root, as Patr Cloud's API does, and under `/api`, as a
+//! self-hosted instance does.
 //!
 //! Each runner connects with a unique `runner_id` in the WS path, so
 //! multiple tests can share the same server without interference.
@@ -20,9 +22,11 @@ use axum::{
 		Path,
 		Query,
 		RawQuery,
+		Request,
 		State,
 		ws::{Message, WebSocket, WebSocketUpgrade},
 	},
+	middleware::{self, Next},
 	response::{IntoResponse, Response},
 	routing::get,
 };
@@ -83,6 +87,8 @@ pub struct ManagedServerState {
 	/// The tunnel token to return from GetIngressTokenForRunner, keyed by
 	/// runner_id.
 	pub ingress_tokens: Mutex<BTreeMap<Uuid, String>>,
+	/// The path of every request, as it was asked for.
+	pub paths: Mutex<Vec<String>>,
 }
 
 impl ManagedServerState {
@@ -99,6 +105,7 @@ impl ManagedServerState {
 			list_calls: Mutex::new(BTreeMap::new()),
 			list_errors: Mutex::new(BTreeMap::new()),
 			ingress_tokens: Mutex::new(BTreeMap::new()),
+			paths: Mutex::new(Vec::new()),
 		})
 	}
 
@@ -266,6 +273,17 @@ impl ManagedServerState {
 			.unwrap_or_default()
 	}
 
+	/// The path of every request that named a workspace, in order.
+	pub fn paths(&self, workspace_id: Uuid) -> Vec<String> {
+		self.paths
+			.lock()
+			.unwrap()
+			.iter()
+			.filter(|path| path.contains(&format!("/workspace/{workspace_id}/")))
+			.cloned()
+			.collect()
+	}
+
 	/// Counts a list call, and returns the error response it fails with, if
 	/// it's set to fail.
 	fn list_call(&self, workspace_id: Uuid, list: &'static str) -> Option<Response> {
@@ -309,7 +327,7 @@ pub async fn get_managed_server() -> Arc<ManagedServerState> {
 		.get_or_init(|| async {
 			let state = ManagedServerState::new();
 
-			let app = Router::new()
+			let routes = Router::new()
 				.route(
 					"/workspace/{workspace_id}/runner/{runner_id}/stream",
 					get(ws_handler),
@@ -337,7 +355,11 @@ pub async fn get_managed_server() -> Arc<ManagedServerState> {
 				.route(
 					"/workspace/{workspace_id}/domain/{domain_id}",
 					get(get_domain_info_handler),
-				)
+				);
+			let app = Router::new()
+				.nest("/api", routes.clone())
+				.merge(routes)
+				.layer(middleware::from_fn_with_state(state.clone(), record_path))
 				.with_state(state.clone());
 
 			let socket = tokio::net::TcpSocket::new_v4().unwrap();
@@ -358,6 +380,21 @@ pub async fn get_managed_server() -> Arc<ManagedServerState> {
 		})
 		.await
 		.clone()
+}
+
+/// Records the path a request was asked for, before the `/api` it may be
+/// nested under is taken off it.
+async fn record_path(
+	State(state): State<Arc<ManagedServerState>>,
+	request: Request,
+	next: Next,
+) -> Response {
+	state
+		.paths
+		.lock()
+		.unwrap()
+		.push(request.uri().path().to_string());
+	next.run(request).await
 }
 
 async fn ws_handler(

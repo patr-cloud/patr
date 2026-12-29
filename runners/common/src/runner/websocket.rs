@@ -58,6 +58,7 @@ where
 	E: RunnerExecutor + Send + Sync + 'static,
 {
 	let RunnerSettings {
+		instance,
 		workspace_id,
 		runner_id,
 		api_token,
@@ -67,8 +68,24 @@ where
 	// How long to wait before connecting again. It doubles up to a minute, and
 	// starts over once connected.
 	let mut backoff = constants::WEBSOCKET_INITIAL_BACKOFF;
+	// What a `patr` command logged for this host needs to reach this instance
+	let server_flag = if instance.is_cloud() {
+		String::new()
+	} else {
+		format!(" --server {instance}")
+	};
 
 	info!("Syncing local database with upstream APIs");
+
+	if E::runner_exposure_type(&config).is_private() && !instance.is_cloud() {
+		error!(
+			"Runner {runner_id} is set to the `private` exposure, which needs Patr Cloud's \
+			 tunnel, but {instance} is a self-hosted instance and has none, so nothing outside \
+			 this machine can reach this runner's deployments. Set `runnerExposureType` in the \
+			 runner's config to `publicIP` (with `ipAddresses`) or `publicDNS` (with `dnsName`), \
+			 then restart the runner service."
+		);
+	}
 
 	info!("Connecting to the server");
 	// Connect to the server infinitely until the exit signal is received
@@ -76,7 +93,7 @@ where
 		let response = time::timeout(
 			constants::WEBSOCKET_CONNECT_TIMEOUT,
 			client::stream_request(
-				models::utils::constants::API_BASE_URL,
+				&instance.api(),
 				ApiRequest::<StreamRunnerDataForWorkspaceRequest>::builder()
 					.path(StreamRunnerDataForWorkspacePath {
 						workspace_id,
@@ -122,10 +139,10 @@ where
 						"Upstream rejected the API token of runner {runner_id} in workspace \
 						 {workspace_id} ({}: {}). It was probably regenerated, or the runner was \
 						 deleted. Run `patr runner setup reconnect {runner_id} -w \
-						 {workspace_id}` on this host to write a new token to `apiToken` in the \
-						 runner's config (it regenerates the token if the CLI is logged in; \
-						 otherwise use Regenerate token on the runner's page in the dashboard and \
-						 paste it), then restart the runner service.",
+						 {workspace_id}{server_flag}` on this host to write a new token to \
+						 `apiToken` in the runner's config (it regenerates the token if the CLI is \
+						 logged in; otherwise use Regenerate token on the runner's page in the \
+						 dashboard and paste it), then restart the runner service.",
 						err.status_code, err.body.message
 					);
 				}
@@ -135,8 +152,8 @@ where
 						 within two minutes if the runner restarted abruptly. If it persists, \
 						 another machine is running this runner: stop it there, or move the \
 						 runner here with `patr runner setup reconnect {runner_id} -w \
-						 {workspace_id}`, which regenerates its token and disconnects \
-						 the other machine, then restart the runner service."
+						 {workspace_id}{server_flag}`, which regenerates its token and \
+						 disconnects the other machine, then restart the runner service."
 					);
 				}
 				_ => error!("Failed to connect to the server: {:?}", err),
@@ -183,6 +200,7 @@ where
 		// connect.
 		if E::runner_exposure_type(&config).is_private() {
 			match client::make_request(
+				&instance.api(),
 				ApiRequest::<GetIngressTokenForRunnerRequest>::builder()
 					.path(GetIngressTokenForRunnerPath {
 						workspace_id,
@@ -383,6 +401,7 @@ async fn handle_server_message<S>(
 				return Ok(());
 			};
 			let domain = client::make_request(
+				&config.instance.api(),
 				ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 					.path(GetDomainInfoInWorkspacePath {
 						workspace_id: config.workspace_id,
@@ -471,6 +490,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 	reconcile_sender: &mpsc::UnboundedSender<Key>,
 ) -> Result<(), RunnerError> {
 	let RunnerSettings {
+		instance,
 		workspace_id,
 		runner_id,
 		api_token,
@@ -497,6 +517,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 
 	loop {
 		let response = client::make_request(
+			&instance.api(),
 			ApiRequest::<ListDeploymentRequest>::builder()
 				.path(ListDeploymentPath { workspace_id })
 				.query(ListResourceQuery {
@@ -532,6 +553,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 
 		for deployment in response.body.deployments {
 			let info = client::make_request(
+				&instance.api(),
 				ApiRequest::<GetDeploymentInfoRequest>::builder()
 					.path(GetDeploymentInfoPath {
 						workspace_id,
@@ -575,6 +597,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 
 	loop {
 		let response = client::make_request(
+			&instance.api(),
 			ApiRequest::<ListManagedURLRequest>::builder()
 				.path(ListManagedURLPath { workspace_id })
 				.query(ListResourceQuery {
@@ -616,6 +639,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 				Some(domain) => domain.clone(),
 				None => {
 					let domain = client::make_request(
+						&instance.api(),
 						ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 							.path(GetDomainInfoInWorkspacePath {
 								workspace_id,
@@ -665,6 +689,7 @@ async fn resync_all_resources_with_upstream<S: Clone>(
 
 	loop {
 		let response = client::make_request(
+			&instance.api(),
 			ApiRequest::<ListSecretsForWorkspaceRequest>::builder()
 				.path(ListSecretsForWorkspacePath { workspace_id })
 				.query(ListResourceQuery {

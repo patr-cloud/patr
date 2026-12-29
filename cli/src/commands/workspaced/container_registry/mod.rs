@@ -16,7 +16,7 @@ mod image;
 mod info;
 /// List all container registry repositories
 mod list;
-/// Log the local docker CLI into registry.patr.cloud
+/// Log the local docker CLI into the Patr registry
 mod login;
 /// Tag a local image with the Patr registry URL and push it
 mod push;
@@ -90,7 +90,7 @@ pub enum RegistryActionCommand {
 	Image(ImageCommand),
 	/// Print the full registry image URL for a repository
 	Url(RepositoryUrlArgs),
-	/// Log the local docker CLI into registry.patr.cloud using your API token
+	/// Log the local docker CLI into the Patr registry using your API token
 	#[command(alias = "docker-login")]
 	Login(RegistryLoginArgs),
 	/// Tag a local image with the Patr registry URL and push it
@@ -143,6 +143,7 @@ impl Searchable for ContainerRepository {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListContainerRepositoriesRequest>::builder()
 				.path(ListContainerRepositoriesPath {
 					workspace_id: ctx.workspace_id,

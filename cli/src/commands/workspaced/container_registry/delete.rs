@@ -24,6 +24,7 @@ impl Command for DeleteRepository {
 		} = self;
 
 		let repository = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 				.path(GetContainerRepositoryInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -41,13 +42,16 @@ impl Command for DeleteRepository {
 
 		ctx.confirm(
 			&format!(
-				"Are you sure you want to delete registry.patr.cloud/{}/{}?",
-				ctx.workspace_id, repository.name
+				"Are you sure you want to delete {}/{}/{}?",
+				ctx.instance.registry(),
+				ctx.workspace_id,
+				repository.name
 			),
 			&yes,
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteContainerRepositoryRequest>::builder()
 				.path(DeleteContainerRepositoryPath {
 					workspace_id: ctx.workspace_id,

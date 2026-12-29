@@ -35,6 +35,7 @@ impl Command for DeleteManagedUrl {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteManagedURLRequest>::builder()
 				.path(DeleteManagedURLPath {
 					workspace_id: ctx.workspace_id,

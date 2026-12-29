@@ -21,6 +21,7 @@ impl Command for AddDomain {
 		let name = name.to_lowercase();
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<AddDomainToWorkspaceRequest>::builder()
 				.path(AddDomainToWorkspacePath {
 					workspace_id: ctx.workspace_id,

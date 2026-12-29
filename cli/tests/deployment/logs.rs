@@ -275,3 +275,59 @@ async fn follow_ends_with_an_error_when_the_connection_is_lost() {
 		String::from_utf8_lossy(&output.stderr)
 	);
 }
+
+/// On a self-hosted server, the stream is opened under the server's `/api`,
+/// as every other request is.
+#[tokio::test]
+async fn follow_opens_the_stream_of_a_self_hosted_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	stream::script(
+		[StreamDeploymentLogsServerMsg::LogData {
+			logs: vec![line(0, "started")],
+		}],
+		End::Closed,
+	);
+
+	let output = setup::run_binary(
+		setup::self_hosted_state(ids.workspace),
+		&[
+			"deployment",
+			"logs",
+			&ids.deployment.to_string(),
+			"--follow",
+		],
+	)
+	.await;
+
+	assert!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert_eq!(
+		String::from_utf8_lossy(&output.stdout),
+		"1970-01-01T00:00:00Z started\n"
+	);
+
+	let opened = stream::opened();
+
+	assert_eq!(opened.len(), 1, "{opened:?}");
+	assert_eq!(
+		opened[0].path,
+		format!(
+			"/api/workspace/{}/deployment/{}/logs/stream",
+			ids.workspace, ids.deployment
+		)
+	);
+	assert_eq!(opened[0].token.as_deref(), Some("Bearer patrv1.test-token"));
+	assert_eq!(
+		setup::requests(server)
+			.await
+			.iter()
+			.map(|request| request.url.path().to_string())
+			.collect::<Vec<_>>(),
+		[format!("/api/workspace/{}", ids.workspace)]
+	);
+}

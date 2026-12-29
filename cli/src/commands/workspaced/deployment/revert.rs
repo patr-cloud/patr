@@ -30,6 +30,7 @@ impl Command for RevertDeployment {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -62,6 +63,7 @@ impl Command for RevertDeployment {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<RevertDeploymentRequest>::builder()
 				.path(RevertDeploymentPath {
 					workspace_id: ctx.workspace_id,

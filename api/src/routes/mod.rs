@@ -114,7 +114,6 @@ cfg_if! {
 		pub async fn setup_routes(state: &AppState) -> Router {
 			Router::new()
 				.merge(registry_patr_cloud::setup_routes(state).await)
-				.merge(loki_patr_cloud::setup_routes(state).await)
 				// Self-hosted serves every client from this one router — the
 				// dashboard, third-party API tokens, service accounts and
 				// runners. Each endpoint's own `ALLOWED_CLIENT_TYPES` still
@@ -132,6 +131,7 @@ cfg_if! {
 					)
 					.await,
 				)
+				.nest("/loki", loki_patr_cloud::setup_routes(state).await)
 				.nest("/mimir", mimir_patr_cloud::setup_routes(state).await)
 				.nest("/openbao", openbao_patr_cloud::setup_routes(state).await)
 				.nest("/assets", assets_patr_cloud::setup_routes(state).await)

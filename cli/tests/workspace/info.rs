@@ -156,10 +156,11 @@ async fn asks_which_workspace_on_a_terminal() {
 
 	let mut terminal = Terminal::run(
 		AppState {
-			auth: AuthState::LoggedIn {
+			servers: vec![Server {
+				instance: Instance::Cloud,
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
-			},
+			}],
 			..Default::default()
 		},
 		&["workspace", "info"],
@@ -197,10 +198,11 @@ async fn says_where_to_get_a_workspace_on_a_terminal() {
 
 	let shown = Terminal::run(
 		AppState {
-			auth: AuthState::LoggedIn {
+			servers: vec![Server {
+				instance: Instance::Cloud,
 				token: "patrv1.test-token".parse().unwrap(),
 				current_workspace: None,
-			},
+			}],
 			..Default::default()
 		},
 		&["workspace", "info"],
@@ -210,9 +212,44 @@ async fn says_where_to_get_a_workspace_on_a_terminal() {
 	assert!(
 		shown.contains(&format!(
 			"user is not in any workspace. Join or create one in the dashboard at {}",
-			constants::FRONTEND_BASE_URL
+			Instance::Cloud.dashboard()
 		)),
 		"{shown}"
 	);
 	assert_eq!(routes(server).await, ["GET /user/workspaces"]);
+}
+
+/// On a self-hosted server, that is its own dashboard.
+#[tokio::test]
+async fn says_where_to_get_a_workspace_of_a_server_on_a_terminal() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	setup::mount_self_hosted(
+		server,
+		"/user/workspaces",
+		ListUserWorkspacesResponse { workspaces: vec![] },
+	)
+	.await;
+
+	let shown = Terminal::run(
+		AppState {
+			servers: vec![Server {
+				instance: setup::self_hosted(),
+				token: "patrv1.test-token".parse().unwrap(),
+				current_workspace: None,
+			}],
+			..Default::default()
+		},
+		&["workspace", "info"],
+	)
+	.ends();
+
+	assert!(
+		shown.contains(&format!(
+			"user is not in any workspace. Join or create one in the dashboard at {address}"
+		)),
+		"{shown}"
+	);
+	assert_eq!(routes(server).await, ["GET /api/user/workspaces"]);
 }

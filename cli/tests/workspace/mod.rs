@@ -85,6 +85,18 @@ async fn mount_workspaces(server: &MockServer, ids: &Ids) {
 		.await;
 }
 
+/// The workspace each login in `state` is in, in the order they are saved:
+/// Patr Cloud's and then [`setup::self_hosted`]'s, for
+/// [`setup::state_on_both`].
+fn current_workspaces(state: Option<AppState>) -> Vec<Option<Uuid>> {
+	state
+		.expect("no state was saved")
+		.servers
+		.iter()
+		.map(|server| server.current_workspace)
+		.collect()
+}
+
 /// Every request the stub API saw, as its method and its path. Unlike
 /// [`setup::routes`], it has the reads of a workspace, which are what these
 /// commands are about.

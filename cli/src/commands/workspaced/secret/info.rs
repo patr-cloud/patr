@@ -21,6 +21,7 @@ impl Command for SecretInfo {
 		let Self { secret: secret_id } = self;
 
 		let secret = make_request(
+			&ctx.instance,
 			ApiRequest::<GetSecretInfoRequest>::builder()
 				.path(GetSecretInfoPath {
 					workspace_id: ctx.workspace_id,

@@ -24,6 +24,7 @@ These are the surfaces to probe:
   
   The access-control agent checks the model is complete; you check whether it can be bypassed.
 - **Secrets.** Secret values must never reach logs, API responses, audit logs, error messages, metrics labels, runner SQLite or frontend state. In the CLI that includes what it says about its own flags: an error that quotes what a flag was given, `--help` printing an env var's value, and the `Debug` of a command's args. Check how the OpenBao proxy authenticates its callers. Credentials Patr mints for third parties, such as tunnel secrets, must be random per resource, never shared or hard-coded.
+- **The server a client is pointed at.** The CLI and the runner take their instance's address at run time (`--server`, `PATR_SERVER`, `serverUrl`), and it may be one we don't run. Look for a token that reaches an instance other than the one it was saved or issued for; an address that comes from a request header, a page or a server's reply and ends up in a command someone copies; and text a server sent (an error's message, a name) printed to a terminal as it came.
 - **Code execution on runners.** Runners turn user input into containers and proxy config: image names, env, config mount paths, volume paths, labels, managed URL hostnames that end up in Caddy config. Look for path traversal, config injection, host mounts and privilege escalation.
 - **SSRF.** Anything the server fetches on a user's behalf, such as external registries, domain verification, and the loki, mimir and openbao proxies.
 - **Injection:**

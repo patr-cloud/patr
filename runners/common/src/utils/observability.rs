@@ -33,9 +33,12 @@ where
 		..
 	} = config;
 
-	let loki_url = match config.environment {
-		RunningEnvironment::Production => "https://loki.patr.cloud",
-		RunningEnvironment::Development => "http://localhost:3003",
+	let loki_url = match (&config.instance, &config.environment) {
+		(instance @ Instance::SelfHosted(_), _) => instance.loki(),
+		(Instance::Cloud, RunningEnvironment::Production) => {
+			String::from("https://loki.patr.cloud")
+		}
+		(Instance::Cloud, RunningEnvironment::Development) => String::from("http://localhost:3003"),
 	};
 
 	// Build Basic Auth header: base64(runner_id:api_token)

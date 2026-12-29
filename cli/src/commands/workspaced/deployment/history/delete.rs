@@ -30,6 +30,7 @@ impl Command for DeleteDeployHistory {
 		} = self;
 
 		let deployment = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -66,6 +67,7 @@ impl Command for DeleteDeployHistory {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteDeploymentDeployHistoryRequest>::builder()
 				.path(DeleteDeploymentDeployHistoryPath {
 					workspace_id: ctx.workspace_id,

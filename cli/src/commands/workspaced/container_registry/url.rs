@@ -29,6 +29,7 @@ impl Command for RepositoryUrl {
 		} = self;
 
 		let repository = make_request(
+			&ctx.instance,
 			ApiRequest::<GetContainerRepositoryInfoRequest>::builder()
 				.path(GetContainerRepositoryInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -45,8 +46,10 @@ impl Command for RepositoryUrl {
 		.repository;
 
 		let url = format!(
-			"registry.patr.cloud/{}/{}",
-			ctx.workspace_id, repository.name
+			"{}/{}/{}",
+			ctx.instance.registry(),
+			ctx.workspace_id,
+			repository.name
 		);
 
 		Ok(Output {

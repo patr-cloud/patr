@@ -29,6 +29,9 @@ mod geo_location;
 /// headers are present in a struct as well as provide what headers are required
 /// for an endpoint.
 mod headers;
+/// The Patr instance that a client talks to, which is Patr Cloud or a
+/// self-hosted one, and the address of each of its services.
+mod instance;
 /// Extension traits for iterators.
 mod iterator_ext;
 /// A set of utilities to parse a query param for the list route API. This route
@@ -66,6 +69,7 @@ pub use self::{
 	ext_trait::*,
 	geo_location::*,
 	headers::*,
+	instance::*,
 	iterator_ext::*,
 	list_resource_query::*,
 	middlewares::*,
@@ -176,23 +180,6 @@ pub fn validate_password(value: Cow<'_, str>) -> Result<Cow<'_, str>, preprocess
 /// Constants are used to avoid hardcoding values, since that might introduce
 /// typos.
 pub mod constants {
-	/// Base URL for the API
-	pub const API_BASE_URL: &str = if cfg!(debug_assertions) {
-		"http://localhost:3000"
-	} else {
-		"https://api.patr.cloud"
-	};
-
-	/// Base URL for the secret store proxy, which speaks OpenBao's KV v2 API
-	pub const OPENBAO_BASE_URL: &str = if cfg!(debug_assertions) {
-		"http://localhost:3006"
-	} else {
-		"https://openbao.patr.cloud"
-	};
-
-	/// Patr's container registry URL
-	pub const CONTAINER_REGISTRY_URL: &str = "registry.patr.cloud";
-
 	/// A `NodeID` for Uuid v1.
 	/// Spells "*Patr*" in bytes
 	pub const UUID_NODE_ID: [u8; 6] = [42, 80, 97, 116, 114, 42];

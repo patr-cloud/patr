@@ -102,6 +102,7 @@ impl Command for GrantMemberRole {
 		role_bindings.push(binding);
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateUserRolesInWorkspaceRequest>::builder()
 				.path(UpdateUserRolesInWorkspacePath {
 					workspace_id: ctx.workspace_id,

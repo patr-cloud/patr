@@ -61,6 +61,7 @@ impl Command for DeploymentLogs {
 
 		if !follow {
 			let lines = make_request(
+				&ctx.instance,
 				ApiRequest::<GetDeploymentLogsRequest>::builder()
 					.path(GetDeploymentLogsPath {
 						workspace_id: ctx.workspace_id,
@@ -88,6 +89,7 @@ impl Command for DeploymentLogs {
 		}
 
 		let messages = make_stream_request(
+			&ctx.instance,
 			ApiRequest::<StreamDeploymentLogsRequest>::builder()
 				.path(StreamDeploymentLogsPath {
 					workspace_id: ctx.workspace_id,

@@ -90,12 +90,25 @@ who="$("$bin" -o json info 2>&1)"
 email="$(field "$who" email)"
 if [ -n "$email" ]; then
 	echo "logged_in=yes ($email)"
+	server="$(field "$who" serverUrl)"
+	if [ -n "$server" ]; then
+		echo "server=$server"
+	fi
 	workspace="$(field "$("$bin" -o json workspace info 2>/dev/null)" name)"
 	echo "workspace=${workspace:-none}"
-elif [ "$(field "$who" message)" = "user is not logged in" ]; then
-	echo "logged_in=no"
 else
-	echo "logged_in=unknown ($(field "$who" message))"
+	message="$(field "$who" message)"
+	case "$message" in
+		"user is not logged in" | "Not logged in to "*)
+			echo "logged_in=no"
+			;;
+		"Logged in to more than one server: "*)
+			echo "logged_in=several ($(printf '%s' "$message" | sed 's/^[^:]*: \(.*\)\. Pass .*/\1/'))"
+			;;
+		*)
+			echo "logged_in=unknown ($message)"
+			;;
+	esac
 fi
 
 newer=""

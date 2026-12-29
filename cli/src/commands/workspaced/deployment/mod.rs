@@ -589,6 +589,7 @@ async fn wait_for_status(
 
 	wait_for(ctx, &targets, timeout, async || {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -624,6 +625,7 @@ async fn list_deploy_history(
 ) -> Result<Vec<DeploymentDeployHistory>, AppError> {
 	every_page(async |page| {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListDeploymentDeployHistoryRequest>::builder()
 				.path(ListDeploymentDeployHistoryPath {
 					workspace_id: ctx.workspace_id,
@@ -734,6 +736,7 @@ impl Searchable for Deployment {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListDeploymentRequest>::builder()
 				.path(ListDeploymentPath {
 					workspace_id: ctx.workspace_id,

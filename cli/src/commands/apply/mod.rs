@@ -56,6 +56,7 @@ impl Command for Apply {
 			match resource.data {
 				IaacResourceData::Deployment(deployment) => {
 					deployment::apply(
+						&ctx.instance,
 						ctx.workspace_id,
 						ctx.actor.token().clone(),
 						dry_run,
@@ -64,11 +65,18 @@ impl Command for Apply {
 					.await?;
 				}
 				IaacResourceData::Domain(domain) => {
-					domain::apply(ctx.workspace_id, ctx.actor.token().clone(), dry_run, domain)
-						.await?;
+					domain::apply(
+						&ctx.instance,
+						ctx.workspace_id,
+						ctx.actor.token().clone(),
+						dry_run,
+						domain,
+					)
+					.await?;
 				}
 				IaacResourceData::ManagedUrl(managed_url) => {
 					managed_url::apply(
+						&ctx.instance,
 						ctx.workspace_id,
 						ctx.actor.token().clone(),
 						dry_run,

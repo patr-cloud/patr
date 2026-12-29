@@ -35,6 +35,9 @@ patr deployment create api --registry registry.patr.cloud --repository api --tag
 
 - The order matters: the repository, then the image in it, then the deployment, since the first
   start pulls that tag.
+- `--registry registry.patr.cloud` is Patr's own registry on Patr's cloud. On a self-hosted Patr,
+  give the server's own registry in its place: the first part of what `patr registry url api`
+  prints, as in `patr.example.com/<workspace ID>/api`.
 - `registry build` runs `docker build` on this machine, so Docker has to be running here. Always
   give `--tag` and `--push`: without a terminal, a build without `--push` is left on this machine.
 - When this machine and the runner have different processors (an Apple silicon laptop and an

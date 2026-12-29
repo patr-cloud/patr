@@ -102,6 +102,7 @@ impl Command for UpdateServiceAccount {
 		let name = name.unwrap_or(service_account.data.name);
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateServiceAccountRequest>::builder()
 				.path(UpdateServiceAccountPath {
 					workspace_id: ctx.workspace_id,

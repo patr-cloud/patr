@@ -110,6 +110,7 @@ impl Command for GrantServiceAccountRole {
 		let name = service_account.name.clone();
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateServiceAccountRequest>::builder()
 				.path(UpdateServiceAccountPath {
 					workspace_id: ctx.workspace_id,

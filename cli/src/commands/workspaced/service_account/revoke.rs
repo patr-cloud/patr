@@ -153,6 +153,7 @@ impl Command for RevokeServiceAccountRole {
 		} = super::get_service_account(ctx, service_account_id).await?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateServiceAccountRequest>::builder()
 				.path(UpdateServiceAccountPath {
 					workspace_id: ctx.workspace_id,

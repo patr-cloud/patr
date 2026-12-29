@@ -3,7 +3,7 @@
 //! `patr upgrade`.
 //!
 //! `PATR_TEST_API_BASE_URL` is forwarded the same way, but is a test-only hook
-//! (see `utils::constants::API_BASE_URL`), which only a debug build reads.
+//! (see `utils::client::make_request`), which only a debug build reads.
 
 use time::OffsetDateTime;
 

@@ -1,6 +1,8 @@
 //! `patr info`, and through it what every command that calls the API does
 //! with `--token` and the saved login.
 
+pub mod server;
+
 use cli::prelude::*;
 use wiremock::{
 	Mock,
@@ -99,11 +101,20 @@ async fn a_token_given_needs_no_login() {
 async fn needs_a_login_without_a_token() {
 	let server = setup::reset().await;
 
-	let result = setup::run(AppState::default(), &["info"]).await;
+	let error = setup::run(AppState::default(), &["info"])
+		.await
+		.unwrap_err();
 
 	assert!(
-		matches!(&result, Err(AppError::NotLoggedIn)),
-		"info ran without a login: {result:?}"
+		matches!(
+			&error,
+			AppError::NotLoggedIn { server, others } if server.is_cloud() && others.is_empty()
+		),
+		"{error:?}"
+	);
+	assert_eq!(
+		error.to_string(),
+		format!("Not logged in to {}. Run `patr login`.", Instance::Cloud)
 	);
 	assert!(setup::requests(server).await.is_empty());
 }

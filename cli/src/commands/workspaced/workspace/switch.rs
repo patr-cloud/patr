@@ -20,14 +20,12 @@ impl Command for SwitchWorkspace {
 		} = self;
 
 		let mut state = ctx.state.clone();
-		let AuthState::LoggedIn {
-			current_workspace, ..
-		} = &mut state.auth
-		else {
-			return Err(AppError::NotLoggedIn);
+		let Some(server) = state.server_mut(&ctx.instance) else {
+			ctx.not_logged_in()?
 		};
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetWorkspaceInfoRequest>::builder()
 				.path(GetWorkspaceInfoPath { workspace_id })
 				.headers(GetWorkspaceInfoRequestHeaders {
@@ -39,7 +37,7 @@ impl Command for SwitchWorkspace {
 		.await?
 		.body;
 
-		*current_workspace = Some(workspace_id);
+		server.current_workspace = Some(workspace_id);
 		state.save()?;
 
 		Ok(Output {

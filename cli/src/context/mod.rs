@@ -6,12 +6,15 @@ use crate::prelude::*;
 mod auth;
 /// The context of a command that needs nothing but this machine
 mod local;
+/// The context of a command that talks to a server
+mod server;
 /// The context of a command that works on a workspace
 mod workspace;
 
 pub use self::{
 	auth::{Actor, AuthContext, AuthFlags},
 	local::{Confirmation, LocalContext, NoFlags},
+	server::ServerContext,
 	workspace::{WorkspaceContext, WorkspaceFlags},
 };
 

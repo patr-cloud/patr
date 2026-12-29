@@ -24,6 +24,7 @@ impl Command for DeleteSecret {
 		} = self;
 
 		let secret = make_request(
+			&ctx.instance,
 			ApiRequest::<GetSecretInfoRequest>::builder()
 				.path(GetSecretInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -49,6 +50,7 @@ impl Command for DeleteSecret {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteSecretRequest>::builder()
 				.path(DeleteSecretPath {
 					workspace_id: ctx.workspace_id,

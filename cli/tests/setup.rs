@@ -6,12 +6,17 @@ use cli::prelude::*;
 use models::{
 	ApiErrorResponseBody,
 	ApiSuccessResponseBody,
-	api::workspace::{
-		GetResourcesInfoRequest,
-		GetResourcesInfoResponse,
-		GetWorkspaceInfoResponse,
-		ResourceInfo,
-		Workspace,
+	api::{
+		DeploymentType,
+		GetApiEnvironmentResponse,
+		SignUpMode,
+		workspace::{
+			GetResourcesInfoRequest,
+			GetResourcesInfoResponse,
+			GetWorkspaceInfoResponse,
+			ResourceInfo,
+			Workspace,
+		},
 	},
 	utils::BearerToken,
 };
@@ -32,9 +37,10 @@ pub const WORKSPACE_NAME: &str = "test-workspace";
 
 /// The stub API every test talks to.
 ///
-/// `constants::API_BASE_URL` is a compile-time constant, so the port is fixed
-/// and there can only ever be one server for the whole test binary. Tests must
-/// therefore run single-threaded and [`reset`] between cases.
+/// Where a debug build has Patr Cloud's API is set at compile time, so the
+/// port is fixed and there can only ever be one server for the whole test
+/// binary. Tests must therefore run single-threaded and [`reset`] between
+/// cases.
 ///
 /// What listens on that port is [`crate::stream`], which answers a stream
 /// itself and hands every other request to the wiremock server this returns,
@@ -48,14 +54,7 @@ pub async fn server() -> &'static MockServer {
 			// — in debug that's localhost:3000, which the suite would happily
 			// bind and then "pass" against, while also fighting a locally
 			// running API for the port.
-			let address = option_env!("PATR_TEST_API_BASE_URL")
-				.unwrap_or_else(|| {
-					panic!(
-						"the tests were built without PATR_TEST_API_BASE_URL, so the CLI points at \
-						 `{}`. Run them via `just cli::test`.",
-						constants::API_BASE_URL
-					)
-				})
+			let address = stub_address()
 				.strip_prefix("http://")
 				.expect("PATR_TEST_API_BASE_URL must be an http:// address");
 
@@ -70,11 +69,56 @@ pub async fn server() -> &'static MockServer {
 		.await
 }
 
+/// The address the stub API listens on, which is where a debug build has
+/// Patr Cloud's API when it is built with `PATR_TEST_API_BASE_URL`.
+fn stub_address() -> &'static str {
+	option_env!("PATR_TEST_API_BASE_URL").unwrap_or_else(|| {
+		panic!(
+			"the tests were built without PATR_TEST_API_BASE_URL, so the CLI points at `{}`. Run \
+			 them via `just cli::test`.",
+			Instance::Cloud.api()
+		)
+	})
+}
+
+/// The stub API as a self-hosted instance, which is what a test gives
+/// `--server` or saves in a state. Every request to it is under `/api`, on
+/// the same stub.
+pub fn self_hosted() -> Instance {
+	stub_address()
+		.parse()
+		.expect("the stub API's address isn't one an instance has")
+}
+
+/// Mount `GET /api<route>`, which is where [`self_hosted`] has `GET <route>`,
+/// answering with `body`.
+pub async fn mount_self_hosted(server: &MockServer, route: &str, body: impl Serialize) {
+	Mock::given(method("GET"))
+		.and(path(format!("/api{route}")))
+		.respond_with(success(body))
+		.mount(server)
+		.await;
+}
+
+/// Mount `GET /api/info`, which is what a server that `--server` names is
+/// asked before anything else, answering as `deployment_type`.
+pub async fn mount_server_info(server: &MockServer, deployment_type: DeploymentType) {
+	Mock::given(method("GET"))
+		.and(path("/api/info"))
+		.respond_with(success(GetApiEnvironmentResponse {
+			version: env!("CARGO_PKG_VERSION").to_string(),
+			deployment_type,
+			sign_up_mode: SignUpMode::Open,
+		}))
+		.mount(server)
+		.await;
+}
+
 /// Drop every mock and recorded request from the previous test, and the
 /// state it saved, and mount what every command that works on a workspace
-/// reads first: the workspace itself, whose name it shows. It is mounted with
-/// the lowest priority, so a test that mounts `GET /workspace/{id}` itself
-/// gets its own.
+/// reads first: the workspace itself, whose name it shows, on Patr Cloud and
+/// on [`self_hosted`]. It is mounted with the lowest priority, so a test that
+/// mounts `GET /workspace/{id}` itself gets its own.
 pub async fn reset() -> &'static MockServer {
 	let server = server().await;
 	server.reset().await;
@@ -83,11 +127,12 @@ pub async fn reset() -> &'static MockServer {
 	let _ = std::fs::remove_file(state_path());
 
 	Mock::given(method("GET"))
-		.and(path_regex("^/workspace/[0-9a-f]{32}$"))
+		.and(path_regex("^(/api)?/workspace/[0-9a-f]{32}$"))
 		.respond_with(|request: &Request| {
 			let workspace_id = request
 				.url
 				.path()
+				.trim_start_matches("/api")
 				.trim_start_matches("/workspace/")
 				.parse::<Uuid>()
 				.expect("the path holds a workspace ID");
@@ -132,19 +177,66 @@ pub fn saved_state() -> Option<AppState> {
 	Some(serde_json::from_slice(&contents).expect("the saved state isn't a valid one"))
 }
 
+/// The state a command saved since the last [`reset`], as it is in the file.
+pub fn saved_json() -> Option<serde_json::Value> {
+	let contents = std::fs::read(state_path()).ok()?;
+
+	Some(serde_json::from_slice(&contents).expect("the saved state isn't JSON"))
+}
+
 /// The ID that is `number`, for a fixture that needs one of many.
 pub fn uuid(number: usize) -> Uuid {
 	Uuid::parse_str(&format!("{number:032x}")).expect("32 hex digits are an ID")
 }
 
-/// A logged-in state pointing at `workspace_id`.
+/// The token of the login to [`self_hosted`] in [`state_on_both`].
+pub const SELF_HOSTED_TOKEN: &str = "patrv1.self-hosted-token";
+
+/// A state that is logged in to Patr Cloud alone, pointing at
+/// `workspace_id`.
 pub fn state(workspace_id: Uuid) -> AppState {
 	AppState {
 		target_channel: Channel::Alpha,
-		auth: AuthState::LoggedIn {
+		servers: vec![Server {
+			instance: Instance::Cloud,
 			token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
 			current_workspace: Some(workspace_id),
-		},
+		}],
+	}
+}
+
+/// A state that is logged in to [`self_hosted`] alone, pointing at
+/// `workspace_id`.
+pub fn self_hosted_state(workspace_id: Uuid) -> AppState {
+	AppState {
+		target_channel: Channel::Alpha,
+		servers: vec![Server {
+			instance: self_hosted(),
+			token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
+			current_workspace: Some(workspace_id),
+		}],
+	}
+}
+
+/// A state that is logged in to both: to Patr Cloud as [`state`] is, pointing
+/// at `cloud_workspace`, and to [`self_hosted`] with [`SELF_HOSTED_TOKEN`],
+/// pointing at `self_hosted_workspace`. The two logins share nothing, so a
+/// test can tell which one a command used.
+pub fn state_on_both(cloud_workspace: Uuid, self_hosted_workspace: Uuid) -> AppState {
+	AppState {
+		target_channel: Channel::Alpha,
+		servers: vec![
+			Server {
+				instance: Instance::Cloud,
+				token: "patrv1.test-token".parse::<BearerToken>().unwrap(),
+				current_workspace: Some(cloud_workspace),
+			},
+			Server {
+				instance: self_hosted(),
+				token: SELF_HOSTED_TOKEN.parse::<BearerToken>().unwrap(),
+				current_workspace: Some(self_hosted_workspace),
+			},
+		],
 	}
 }
 
@@ -313,6 +405,7 @@ pub async fn run_binary(state: AppState, argv: &[&str]) -> std::process::Output 
 			.env_remove("PATR_TOKEN")
 			.env_remove("PATR_WORKSPACE")
 			.env_remove("PATR_OUTPUT_TYPE")
+			.env_remove("PATR_SERVER")
 			.stdin(Stdio::null())
 			.kill_on_drop(true)
 			.output(),
@@ -337,7 +430,11 @@ pub async fn requests_past_workspace(server: &MockServer) -> Vec<Request> {
 		.await
 		.into_iter()
 		.filter(|request| {
-			let workspace_id = request.url.path().trim_start_matches("/workspace/");
+			let workspace_id = request
+				.url
+				.path()
+				.trim_start_matches("/api")
+				.trim_start_matches("/workspace/");
 
 			!(request.method.as_str() == "GET" && workspace_id.parse::<Uuid>().is_ok())
 		})

@@ -24,6 +24,7 @@ impl Command for DeleteRunner {
 		} = self;
 
 		let runner = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -49,6 +50,7 @@ impl Command for DeleteRunner {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<DeleteRunnerRequest>::builder()
 				.path(DeleteRunnerPath {
 					workspace_id: ctx.workspace_id,

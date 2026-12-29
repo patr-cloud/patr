@@ -8,7 +8,7 @@ use std::{
 };
 
 use config::ConfigError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 use crate::prelude::*;
 
@@ -56,33 +56,34 @@ impl fmt::Display for Channel {
 	}
 }
 
-/// Auth portion of the CLI state. Kept as an enum so that
-/// `current_workspace` can't exist without a `token`.
-///
-/// Both variants use struct syntax (including the empty `LoggedOut {}`) so
-/// that `#[serde(flatten)]` on the containing `AppState` works: flatten
-/// requires each variant to serialize as a map, and a unit variant would
-/// serialize as `null` and break round-tripping.
+/// A server this machine is logged in to, with its login there.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AuthState {
-	/// The user is logged in with an API token and (optionally) a selected
-	/// workspace.
-	#[serde(rename_all = "camelCase")]
-	LoggedIn {
-		/// The user's access token.
-		token: BearerToken,
-		/// The currently selected workspace id.
-		current_workspace: Option<Uuid>,
-	},
-	/// The user is logged out. Serializes as `{}` so it flattens cleanly.
-	LoggedOut {},
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+	/// The server, as the address its dashboard is opened at. Every entry
+	/// has one, Patr Cloud's included.
+	#[serde(
+		rename = "serverUrl",
+		serialize_with = "write_instance",
+		deserialize_with = "read_instance"
+	)]
+	pub instance: Instance,
+	/// The user's access token.
+	pub token: BearerToken,
+	/// The currently selected workspace id.
+	pub current_workspace: Option<Uuid>,
 }
 
-impl Default for AuthState {
-	fn default() -> Self {
-		Self::LoggedOut {}
-	}
+/// Writes a server's instance as its address.
+fn write_instance<S: Serializer>(instance: &Instance, serializer: S) -> Result<S::Ok, S::Error> {
+	serializer.collect_str(instance)
+}
+
+/// Reads a server's instance from its address.
+fn read_instance<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Instance, D::Error> {
+	String::deserialize(deserializer)?
+		.parse()
+		.map_err(Error::custom)
 }
 
 /// State and stored data of the CLI. Written to a single `config.json` whether
@@ -95,55 +96,17 @@ pub struct AppState {
 	/// the binary was built on.
 	#[serde(default)]
 	pub target_channel: Channel,
-	/// Auth state — logged in with a token, or logged out.
-	#[serde(flatten, default)]
-	pub auth: AuthState,
+	/// The servers this machine is logged in to, at most one per instance.
+	#[serde(default)]
+	pub servers: Vec<Server>,
 }
 
 impl AppState {
-	/// Load the state from the config file. If the config file does not exist,
-	/// return the default state.
-	///
-	/// Sources are added lowest priority first; later sources override earlier
-	/// ones. The order is:
-	/// - OS-level config (`config_dir()` then `config_local_dir()`) — lowest priority; covers the
-	///   production case
-	/// - **Either** the in-repo `config/cli.json` (debug builds) **or** the path in `CONFIG_PATH`
-	///   (always) — explicit override wins
-	///
-	/// This means a stale OS-level file can't shadow an explicit override
-	/// that the user is actively writing to.
-	pub fn load() -> Result<Self, AppError> {
-		let builder = config::Config::builder()
-			.add_source(
-				config::File::with_name(&crate::utils::config_dir().to_string_lossy())
-					.required(false),
-			)
-			.add_source(
-				config::File::with_name(&crate::utils::config_local_dir().to_string_lossy())
-					.required(false),
-			);
-
-		if let Ok(config_path) = std::env::var("CONFIG_PATH") {
-			builder.add_source(config::File::with_name(&config_path).required(false))
-		} else if cfg!(debug_assertions) {
-			builder.add_source(
-				config::File::with_name(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/cli.json"))
-					.required(false),
-			)
-		} else {
-			builder
-		}
-		.build()
-		.map_err(AppError::ConfigReadError)?
-		.try_deserialize()
-		.map_err(AppError::ConfigReadError)
-	}
-
-	/// Save the state to the config file. If the config file does not exist, it
-	/// will be created.
-	pub fn save(self) -> Result<(), AppError> {
-		let config_dir = PathBuf::from_str(&std::env::var("CONFIG_PATH").unwrap_or_else(|_| {
+	/// The file the state is kept in: the path in `CONFIG_PATH`, or else the
+	/// in-repo `config/cli.json` in a debug build and the OS-level file in a
+	/// release one.
+	fn path() -> PathBuf {
+		PathBuf::from_str(&std::env::var("CONFIG_PATH").unwrap_or_else(|_| {
 			if cfg!(debug_assertions) {
 				concat!(env!("CARGO_MANIFEST_DIR"), "/../config/cli.json").to_string()
 			} else {
@@ -152,7 +115,28 @@ impl AppState {
 					.to_string()
 			}
 		}))
-		.unwrap();
+		.unwrap()
+	}
+
+	/// Load the state from the config file. If the config file does not exist,
+	/// return the default state.
+	///
+	/// Only that one file is read. A login is a token and the server it is
+	/// for, so two files laid over each other could pair one's token with the
+	/// other's server.
+	pub fn load() -> Result<Self, AppError> {
+		config::Config::builder()
+			.add_source(config::File::with_name(&Self::path().to_string_lossy()).required(false))
+			.build()
+			.map_err(AppError::ConfigReadError)?
+			.try_deserialize()
+			.map_err(AppError::ConfigReadError)
+	}
+
+	/// Save the state to the config file. If the config file does not exist, it
+	/// will be created.
+	pub fn save(self) -> Result<(), AppError> {
+		let config_dir = Self::path();
 		std::fs::create_dir_all(config_dir.parent().expect("Failed to get parent directory"))
 			.map_err(|err| AppError::ConfigWriteError(ConfigError::Message(err.to_string())))?;
 		// The state holds the user's token, so only its owner can read it.
@@ -171,13 +155,17 @@ impl AppState {
 			.map_err(|err| AppError::ConfigWriteError(ConfigError::Message(err.to_string())))
 	}
 
-	/// Returns true if the user is logged in, false otherwise.
-	pub fn is_logged_in(&self) -> bool {
-		matches!(&self.auth, AuthState::LoggedIn { .. })
+	/// The login this machine has for `instance`, if it has one.
+	pub fn server(&self, instance: &Instance) -> Option<&Server> {
+		self.servers
+			.iter()
+			.find(|server| server.instance == *instance)
 	}
 
-	/// Returns true if the user is logged out, false otherwise.
-	pub fn is_logged_out(&self) -> bool {
-		matches!(&self.auth, AuthState::LoggedOut {})
+	/// The same login, to change it.
+	pub fn server_mut(&mut self, instance: &Instance) -> Option<&mut Server> {
+		self.servers
+			.iter_mut()
+			.find(|server| server.instance == *instance)
 	}
 }

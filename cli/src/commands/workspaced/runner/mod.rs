@@ -112,9 +112,27 @@ pub async fn execute(
 	}
 }
 
-/// Get the version of the API, which is the version a runner should be on
-async fn api_version() -> Result<Version, AppError> {
+/// Refuses to call the API as the runner that is set up on this host when
+/// `--server` names another instance than the one in that runner's config,
+/// which is `instance`. The runner's token belongs to that instance, and is
+/// never sent to another.
+fn check_runner_instance(ctx: &LocalContext, instance: &Instance) -> Result<(), AppError> {
+	if ctx.server.as_ref().is_some_and(|server| server != instance) {
+		return Err(AppError::InvalidInput(format!(
+			"the runner on this host is set up for {instance}, and its token is only used \
+			 there. Pass `--server {instance}`"
+		))
+		.for_flag("--server"));
+	}
+
+	Ok(())
+}
+
+/// Get the version of the API of `instance`, which is the version a runner
+/// should be on
+async fn api_version(instance: &Instance) -> Result<Version, AppError> {
 	Ok(make_request(
+		instance,
 		ApiRequest::<GetVersionRequest>::builder()
 			.headers(GetVersionRequestHeaders {
 				user_agent: constants::USER_AGENT,
@@ -162,6 +180,7 @@ impl Searchable for Runner {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListRunnersForWorkspaceRequest>::builder()
 				.path(ListRunnersForWorkspacePath {
 					workspace_id: ctx.workspace_id,

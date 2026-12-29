@@ -1,10 +1,7 @@
 use std::collections::HashMap;
 
 use comfy_table::Table;
-use models::{
-	api::workspace::{container_registry::*, deployment::*, runner::*, secret::*},
-	utils::constants::CONTAINER_REGISTRY_URL,
-};
+use models::api::workspace::{container_registry::*, deployment::*, runner::*, secret::*};
 
 use crate::prelude::*;
 
@@ -26,6 +23,7 @@ impl Command for DeploymentInfo {
 		} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
 				.path(GetDeploymentInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -44,6 +42,7 @@ impl Command for DeploymentInfo {
 		let running_details = &response.running_details;
 
 		let runner_name = match make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -69,6 +68,7 @@ impl Command for DeploymentInfo {
 		let image_name = match &deployment.registry {
 			DeploymentRegistry::Internal { repository_id } => {
 				let repo_name = match make_request::<GetContainerRepositoryInfoRequest>(
+					&ctx.instance,
 					ApiRequest::builder()
 						.path(GetContainerRepositoryInfoPath {
 							workspace_id: ctx.workspace_id,
@@ -92,8 +92,11 @@ impl Command for DeploymentInfo {
 				};
 
 				format!(
-					"{CONTAINER_REGISTRY_URL}/{}/{}:{}",
-					ctx.workspace_id, repo_name, deployment.image_tag
+					"{}/{}/{}:{}",
+					ctx.instance.registry(),
+					ctx.workspace_id,
+					repo_name,
+					deployment.image_tag
 				)
 			}
 			DeploymentRegistry::External {
@@ -125,6 +128,7 @@ impl Command for DeploymentInfo {
 			}
 
 			let source = match make_request(
+				&ctx.instance,
 				ApiRequest::<GetSecretInfoRequest>::builder()
 					.path(GetSecretInfoPath {
 						workspace_id: ctx.workspace_id,

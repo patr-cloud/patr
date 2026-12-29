@@ -87,6 +87,7 @@ impl Searchable for Secret {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListSecretsForWorkspaceRequest>::builder()
 				.path(ListSecretsForWorkspacePath {
 					workspace_id: ctx.workspace_id,

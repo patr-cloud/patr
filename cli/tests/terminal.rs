@@ -76,7 +76,8 @@ impl Terminal {
 			.env_remove("XDG_DATA_HOME")
 			.env_remove("PATR_TOKEN")
 			.env_remove("PATR_WORKSPACE")
-			.env_remove("PATR_OUTPUT_TYPE");
+			.env_remove("PATR_OUTPUT_TYPE")
+			.env_remove("PATR_SERVER");
 
 		let mut session = OsSession::spawn(command).expect("failed to run patr on a terminal");
 		session.set_expect_timeout(Some(TIMEOUT));

@@ -15,6 +15,7 @@ impl Command for WorkspaceInfo {
 		let Self {} = self;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<GetWorkspaceInfoRequest>::builder()
 				.path(GetWorkspaceInfoPath {
 					workspace_id: ctx.workspace_id,

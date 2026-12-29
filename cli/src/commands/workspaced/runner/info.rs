@@ -19,6 +19,7 @@ impl Command for RunnerInfo {
 		let Self { runner: runner_id } = self;
 
 		let runner = make_request(
+			&ctx.instance,
 			ApiRequest::<GetRunnerInfoRequest>::builder()
 				.path(GetRunnerInfoPath {
 					workspace_id: ctx.workspace_id,
@@ -34,7 +35,7 @@ impl Command for RunnerInfo {
 		.body
 		.runner;
 
-		let api_version = super::api_version().await?;
+		let api_version = super::api_version(&ctx.instance).await?;
 
 		let connected = if runner.data.connected {
 			"✅ Connected"

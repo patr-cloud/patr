@@ -23,11 +23,14 @@ impl Command for CreateWorkspace {
 	async fn execute(self, ctx: &Self::Context) -> Result<Self::Output, AppError> {
 		let Self { name, switch } = self;
 
-		if switch == Some(true) && !ctx.state.is_logged_in() {
-			return Err(AppError::NotLoggedIn);
+		let logged_in = ctx.state.server(&ctx.instance).is_some();
+
+		if switch == Some(true) && !logged_in {
+			ctx.not_logged_in()?;
 		}
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateWorkspaceRequest>::builder()
 				.body(CreateWorkspaceRequest { name: name.clone() })
 				.headers(CreateWorkspaceRequestHeaders {
@@ -42,7 +45,7 @@ impl Command for CreateWorkspace {
 		let switch = match switch {
 			Some(switch) => switch,
 			None => {
-				ctx.state.is_logged_in() &&
+				logged_in &&
 					ctx.interactable() &&
 					ctx.ask(
 						&format!("Workspace `{name}` was created. Switch to it?"),
@@ -54,12 +57,8 @@ impl Command for CreateWorkspace {
 		let mut text = format!("Workspace `{name}` created with ID `{}`", response.id.id);
 
 		let mut state = ctx.state.clone();
-		if switch &&
-			let AuthState::LoggedIn {
-				current_workspace, ..
-			} = &mut state.auth
-		{
-			*current_workspace = Some(response.id.id);
+		if switch && let Some(server) = state.server_mut(&ctx.instance) {
+			server.current_workspace = Some(response.id.id);
 			state.save()?;
 
 			text.push_str(&format!("\nSwitched to workspace `{name}`"));

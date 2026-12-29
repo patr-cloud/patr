@@ -1,25 +1,35 @@
 use config::ConfigError;
 use headers::Error as HeaderError;
 use inquire::InquireError;
-use models::{ApiErrorResponse, ErrorType, iaac::IaacError};
+use models::{ApiErrorResponse, ErrorType, iaac::IaacError, utils::Instance};
 use reqwest::Error as ReqwestError;
-
-use crate::utils::constants;
 
 /// The error type for the CLI application. This is used to handle errors that
 /// occur while executing commands, making requests to the API, and parsing
 /// data.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-	/// The user is not logged in.
-	#[error("user is not logged in")]
-	NotLoggedIn,
+	/// There is no login for the server the command talks to.
+	#[error("Not logged in to {server}. Run `patr login`.{}", logged_in_to(.others))]
+	NotLoggedIn {
+		/// The server the command talks to
+		server: Instance,
+		/// The servers this machine is logged in to
+		others: Vec<Instance>,
+	},
+	/// This machine is logged in to more than one server, and the command
+	/// wasn't told which one to talk to.
+	#[error("Logged in to more than one server: {}. Pass `--server`.", list(.servers))]
+	ServerRequired {
+		/// The servers this machine is logged in to
+		servers: Vec<Instance>,
+	},
 	/// The user is not in any workspace.
-	#[error(
-		"user is not in any workspace. Join or create one in the dashboard at {}",
-		constants::FRONTEND_BASE_URL
-	)]
-	NoWorkspace,
+	#[error("user is not in any workspace. Join or create one in the dashboard at {dashboard}")]
+	NoWorkspace {
+		/// The address of the dashboard of the instance the command talks to
+		dashboard: String,
+	},
 	/// An upstream error that occurred while making a request to the API.
 	#[error("{error}: {message}")]
 	ApiError {
@@ -67,7 +77,7 @@ pub enum AppError {
 	#[error("error making HTTP request: {0}")]
 	NetworkError(#[from] ReqwestError),
 	/// An error that occurred while trying to load the CLI state.
-	#[error("error loading CLI state: {0}")]
+	#[error("error loading CLI state: {0}. Pass `--server` to run without it")]
 	ConfigReadError(ConfigError),
 	/// An error that occurred while trying to save the CLI state.
 	#[error("error saving CLI state: {0}")]
@@ -116,6 +126,25 @@ fn missing_input_message(flags: &[MissingFlag]) -> String {
 			"Missing required inputs:\n{lines}\nPass them on the command line, or run this \
 			 command in a terminal to set them interactively."
 		)
+	}
+}
+
+/// Servers as a list in a message
+fn list(servers: &[Instance]) -> String {
+	servers
+		.iter()
+		.map(ToString::to_string)
+		.collect::<Vec<_>>()
+		.join(", ")
+}
+
+/// Where this machine is logged in, for the end of
+/// [`AppError::NotLoggedIn`], and nothing when that is nowhere
+fn logged_in_to(servers: &[Instance]) -> String {
+	if servers.is_empty() {
+		String::new()
+	} else {
+		format!(" Logged in to: {}.", list(servers))
 	}
 }
 

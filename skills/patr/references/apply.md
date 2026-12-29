@@ -67,6 +67,9 @@ read those twice.
 | `startup_probe`, `liveness_probe` | no | A `port`, which has to be one of `ports`, and a `path`. |
 | `configs` | no | A map of the path the container sees to a file on this machine, read from the folder the command is run in. |
 
+On a self-hosted Patr, Patr's registry is the server's own, as `patr registry url api` prints
+it: `patr.example.com/<workspace ID>/api:v1`.
+
 A value in `env` is one of three things: text; `fromSecret` with a secret's ID, which
 `patr secret info db-password -o json` gives; or `from_env` with the name of a variable in the
 environment `patr apply` runs in, which is how CI passes a commit or a tag in. `from_env` works

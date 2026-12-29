@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use models::api::workspace::deployment::*;
+use models::api::workspace::{container_registry::*, deployment::*};
 use wiremock::{
 	Mock,
 	matchers::{method, path},
@@ -10,7 +10,7 @@ use wiremock::{
 
 use super::*;
 use crate::{
-	apply::{mount_deployment_create, mount_repository_list, mount_runner},
+	apply::{mount_deployment_create, mount_repository_list, mount_runner, repository},
 	setup,
 	terminal::{Key, Terminal},
 };
@@ -296,6 +296,68 @@ async fn refuses_an_image_that_does_not_go_with_its_registry() {
 	}
 }
 
+/// On a self-hosted server the Patr registry is the server's own, which is
+/// what the messages name, and Patr Cloud's is a registry like any other.
+#[tokio::test]
+async fn names_the_registry_of_a_self_hosted_server_as_the_patr_registry() {
+	let ids = Ids::new();
+	let runner = ids.runner.to_string();
+	let registry = setup::self_hosted().registry();
+
+	for (image, message) in [
+		(
+			&["--registry", registry.as_str()][..],
+			format!("--repository is needed with the registry `{registry}`"),
+		),
+		(
+			&[
+				"--registry",
+				"registry.patr.cloud",
+				"--repository",
+				REPOSITORY_ID,
+			][..],
+			format!("--repository need --registry to be `{registry}`"),
+		),
+		(
+			&[
+				"--registry",
+				"registry.patr.cloud",
+				"--image",
+				"acme/backend",
+				"--deploy-on-push",
+			][..],
+			format!(
+				"Only Patr's in-build registry (--registry {registry}) supports --deploy-on-push"
+			),
+		),
+	] {
+		let server = setup::reset().await;
+
+		let error = setup::run_unattended(
+			setup::self_hosted_state(ids.workspace),
+			&[
+				&[
+					"deployment",
+					"create",
+					DEPLOYMENT_NAME,
+					"--runner",
+					runner.as_str(),
+				][..],
+				image,
+			]
+			.concat(),
+		)
+		.await
+		.unwrap_err();
+
+		assert!(
+			matches!(&error, AppError::InvalidInput(given) if *given == message),
+			"{image:?} ended with {error:?}"
+		);
+		setup::assert_no_writes(server).await;
+	}
+}
+
 #[tokio::test]
 async fn refuses_a_variable_that_is_set_twice() {
 	let server = setup::reset().await;
@@ -542,4 +604,79 @@ async fn picks_a_repository_of_the_patr_registry_on_a_terminal() {
 	);
 	assert_eq!(body.image_tag, "latest");
 	assert_eq!(body.runner, ids.runner);
+}
+
+/// On a self-hosted server, the server's own registry is the Patr registry,
+/// given as `--registry` or as what `--image` starts with. The API is sent
+/// the repository either way, since it names the Patr registry the same on
+/// every server.
+#[tokio::test]
+async fn reads_the_registry_of_a_self_hosted_server_as_the_patr_registry() {
+	let ids = Ids::new();
+	let repository_id = setup::uuid(6);
+	let registry = setup::self_hosted().registry();
+	let route = format!("/api/workspace/{}/deployment", ids.workspace);
+	let runner = ids.runner.to_string();
+
+	for image in [
+		&[
+			"--registry",
+			&registry,
+			"--repository",
+			"backend",
+			"--tag",
+			"v2",
+		][..],
+		&[
+			"--image",
+			&format!("{registry}/{}/backend:v2", ids.workspace),
+		][..],
+	] {
+		let server = setup::reset().await;
+
+		setup::mount_pages(
+			server,
+			&format!("/api/workspace/{}/container-registry", ids.workspace),
+			1,
+			move |page| ListContainerRepositoriesResponse {
+				repositories: page
+					.map(|_| WithId::new(repository_id, repository("backend")))
+					.collect(),
+			},
+		)
+		.await;
+		Mock::given(method("POST"))
+			.and(path(route.clone()))
+			.respond_with(setup::success(CreateDeploymentResponse {
+				id: OnlyId::only_id(ids.deployment),
+			}))
+			.mount(server)
+			.await;
+
+		setup::run(
+			setup::self_hosted_state(ids.workspace),
+			&[
+				&[
+					"deployment",
+					"create",
+					DEPLOYMENT_NAME,
+					"--runner",
+					runner.as_str(),
+				][..],
+				image,
+			]
+			.concat(),
+		)
+		.await
+		.expect("creating the deployment failed");
+
+		let body = setup::sole_body::<CreateDeploymentRequest>(server, "POST", &route).await;
+
+		assert_eq!(
+			body.registry,
+			DeploymentRegistry::Internal { repository_id },
+			"{image:?}"
+		);
+		assert_eq!(body.image_tag, "v2", "{image:?}");
+	}
 }

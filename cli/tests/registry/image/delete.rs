@@ -1,6 +1,7 @@
 //! `patr registry image delete`.
 
 use super::*;
+use crate::terminal::{Key, Terminal};
 
 #[tokio::test]
 async fn deletes_the_image_given_by_digest() {
@@ -61,5 +62,36 @@ async fn needs_a_confirmation() {
 		matches!(&result, Err(AppError::ConfirmationRequired { flag }) if flag == "-y"),
 		"the image was deleted without `-y`: {result:?}"
 	);
+	setup::assert_no_writes(server).await;
+}
+
+/// The question names the repository by its path in the registry, which on a
+/// self-hosted server is at the server's own address.
+#[tokio::test]
+async fn names_the_repository_of_a_self_hosted_server_on_a_terminal() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+
+	mount_self_hosted_repository(server, &ids).await;
+
+	let shown = Terminal::run(
+		setup::self_hosted_state(ids.workspace),
+		&[
+			"registry",
+			"image",
+			"delete",
+			"-r",
+			&ids.repository.to_string(),
+			DIGEST,
+		],
+	)
+	.sees(&format!(
+		"Are you sure you want to delete the image `{DIGEST}` from {}?",
+		ids.self_hosted_url()
+	))
+	.presses(Key::Escape)
+	.ends();
+
+	assert!(shown.contains("Aborted."), "{shown}");
 	setup::assert_no_writes(server).await;
 }

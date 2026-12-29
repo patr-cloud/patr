@@ -7,12 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-	api::workspace::deployment::*,
-	iaac::MaybeExternallySourced,
-	prelude::*,
-	utils::constants,
-};
+use crate::{api::workspace::deployment::*, iaac::MaybeExternallySourced, prelude::*};
 
 /// The IaaC definition for a deployment. This is basically the same as the
 /// [`Deployment`] struct, but with a few fields (like status, current live
@@ -85,38 +80,21 @@ impl Hash for IaacDeployment {
 	}
 }
 
-/// The Iaac deployment image that is used in the Iaac file. This can either be
-/// a Patr registry image or an external registry image. The Patr registry image
-/// is used for images that are hosted on the Patr registry, while the external
-/// registry image is used for images that are hosted on an external registry,
-/// such as Docker Hub.
+/// The image a deployment runs, as a config file gives it: the registry it is
+/// in, its repository there and its tag. An image with no registry is on
+/// Docker Hub, and one with no tag is `latest`.
+///
+/// Whether the registry is Patr's own depends on the instance the file is
+/// applied to, so that is for whoever applies it to say.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(
-	try_from = "String",
-	into = "String",
-	rename_all = "snake_case",
-	untagged
-)]
-pub enum IaacDeploymentImage {
-	/// A Patr registry image, which is an image that is hosted on the Patr
-	/// registry.
-	PatrRegistry {
-		/// The repository of the image. This can either be a UUID or a name.
-		repository: String,
-		/// The tag of the image. This is always `latest` if not specified.
-		tag: String,
-	},
-	/// An external registry image, which is an image that is hosted on an
-	/// external registry, such as Docker Hub.
-	ExternalRegistry {
-		/// The registry that the image is hosted on. This can be any valid
-		/// Docker registry, such as Docker Hub or a private registry.
-		registry: String,
-		/// The repository of the image
-		repository: String,
-		/// The tag of the image. This is always `latest` if not specified.
-		tag: String,
-	},
+#[serde(try_from = "String", into = "String")]
+pub struct IaacDeploymentImage {
+	/// The registry the image is in
+	pub registry: String,
+	/// The repository of the image in that registry
+	pub repository: String,
+	/// The tag of the image
+	pub tag: String,
 }
 
 /// The default tag for the IaacDeploymentImage. This is set to `latest` by
@@ -159,39 +137,23 @@ impl FromStr for IaacDeploymentImage {
 			(repository, default_image_tag())
 		};
 
-		Ok(match registry {
-			"registry.patr.cloud" => IaacDeploymentImage::PatrRegistry {
-				repository: repository.to_string(),
-				tag: tag.to_string(),
-			},
-			registry => IaacDeploymentImage::ExternalRegistry {
-				registry: registry.to_string(),
-				repository: repository.to_string(),
-				tag: tag.to_string(),
-			},
+		Ok(IaacDeploymentImage {
+			registry: registry.to_string(),
+			repository: repository.to_string(),
+			tag: tag.to_string(),
 		})
 	}
 }
 
 impl From<IaacDeploymentImage> for String {
 	fn from(value: IaacDeploymentImage) -> String {
-		match value {
-			IaacDeploymentImage::PatrRegistry { repository, tag } => {
-				format!(
-					"{}/{}/{}",
-					constants::CONTAINER_REGISTRY_URL,
-					repository,
-					tag
-				)
-			}
-			IaacDeploymentImage::ExternalRegistry {
-				registry,
-				repository,
-				tag,
-			} => {
-				format!("{}/{}/{}", registry, repository, tag)
-			}
-		}
+		let IaacDeploymentImage {
+			registry,
+			repository,
+			tag,
+		} = value;
+
+		format!("{registry}/{repository}:{tag}")
 	}
 }
 
@@ -387,130 +349,56 @@ mod tests {
 
 	use crate::iaac::IaacDeploymentImage;
 
+	/// The image at a registry, a repository and a tag.
+	fn image(registry: &str, repository: &str, tag: &str) -> IaacDeploymentImage {
+		IaacDeploymentImage {
+			registry: registry.to_string(),
+			repository: repository.to_string(),
+			tag: tag.to_string(),
+		}
+	}
+
 	#[test]
 	fn assert_iaac_deployment_image_parsing_works() {
 		for (string, value) in [
 			(
 				"registry.patr.cloud/workspace-id/api:stable",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "workspace-id/api".to_string(),
-					tag: "stable".to_string(),
-				},
-			),
-			(
-				"registry.patr.cloud/workspace-id/api",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "workspace-id/api".to_string(),
-					tag: "latest".to_string(),
-				},
-			),
-			(
-				"registry.patr.cloud/api:stable",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "api".to_string(),
-					tag: "stable".to_string(),
-				},
+				image("registry.patr.cloud", "workspace-id/api", "stable"),
 			),
 			(
 				"registry.patr.cloud/api",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "api".to_string(),
-					tag: "latest".to_string(),
-				},
+				image("registry.patr.cloud", "api", "latest"),
 			),
 			(
-				"registry.patr.cloud/01234567890123456789abcdefabcdef:stable",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "01234567890123456789abcdefabcdef".to_string(),
-					tag: "stable".to_string(),
-				},
+				"patr.example.com:8443/workspace-id/api:stable",
+				image("patr.example.com:8443", "workspace-id/api", "stable"),
 			),
-			(
-				"registry.patr.cloud/01234567890123456789abcdefabcdef",
-				IaacDeploymentImage::PatrRegistry {
-					repository: "01234567890123456789abcdefabcdef".to_string(),
-					tag: "latest".to_string(),
-				},
-			),
+			("ghcr.io/org/app", image("ghcr.io", "org/app", "latest")),
 			(
 				"workspace-id/api:stable",
-				IaacDeploymentImage::ExternalRegistry {
-					registry: "docker.io".to_string(),
-					repository: "workspace-id/api".to_string(),
-					tag: "stable".to_string(),
-				},
+				image("docker.io", "workspace-id/api", "stable"),
 			),
 			(
 				"workspace-id/api",
-				IaacDeploymentImage::ExternalRegistry {
-					registry: "docker.io".to_string(),
-					repository: "workspace-id/api".to_string(),
-					tag: "latest".to_string(),
-				},
+				image("docker.io", "workspace-id/api", "latest"),
 			),
-			(
-				"api:stable",
-				IaacDeploymentImage::ExternalRegistry {
-					registry: "docker.io".to_string(),
-					repository: "api".to_string(),
-					tag: "stable".to_string(),
-				},
-			),
-			(
-				"api",
-				IaacDeploymentImage::ExternalRegistry {
-					registry: "docker.io".to_string(),
-					repository: "api".to_string(),
-					tag: "latest".to_string(),
-				},
-			),
+			("api:stable", image("docker.io", "api", "stable")),
+			("api", image("docker.io", "api", "latest")),
 		] {
 			let parsed: IaacDeploymentImage = string.parse().unwrap();
-			assert_eq!(parsed, value);
+			assert_eq!(parsed, value, "{string}");
 		}
 	}
 
 	#[test]
 	fn assert_serialization_of_iaac_deployment_image() {
 		assert_tokens(
-			&IaacDeploymentImage::PatrRegistry {
-				repository: "workspace-id/api".to_string(),
-				tag: "stable".to_string(),
-			},
-			&[
-				Token::Struct {
-					name: "IaacDeploymentImage",
-					len: 3,
-				},
-				Token::Str("registry"),
-				Token::Str("registry.patr.cloud"),
-				Token::Str("repository"),
-				Token::Str("workspace-id/api"),
-				Token::Str("tag"),
-				Token::Str("stable"),
-				Token::StructEnd,
-			],
+			&image("registry.patr.cloud", "workspace-id/api", "stable"),
+			&[Token::Str("registry.patr.cloud/workspace-id/api:stable")],
 		);
-
 		assert_tokens(
-			&IaacDeploymentImage::ExternalRegistry {
-				registry: "docker.io".to_string(),
-				repository: "grafana/grafana-oss".to_string(),
-				tag: "latest".to_string(),
-			},
-			&[
-				Token::Struct {
-					name: "IaacDeploymentImage",
-					len: 3,
-				},
-				Token::Str("registry"),
-				Token::Str("docker.io"),
-				Token::Str("repository"),
-				Token::Str("grafana/grafana-oss"),
-				Token::Str("tag"),
-				Token::Str("latest"),
-				Token::StructEnd,
-			],
+			&image("docker.io", "grafana/grafana-oss", "latest"),
+			&[Token::Str("docker.io/grafana/grafana-oss:latest")],
 		);
 	}
 }

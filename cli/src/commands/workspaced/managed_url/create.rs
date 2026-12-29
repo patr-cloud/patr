@@ -70,6 +70,7 @@ impl Command for CreateManagedUrl {
 		};
 
 		let domain = make_request(
+			&ctx.instance,
 			ApiRequest::<GetDomainInfoInWorkspaceRequest>::builder()
 				.path(GetDomainInfoInWorkspacePath {
 					workspace_id: ctx.workspace_id,
@@ -118,6 +119,7 @@ impl Command for CreateManagedUrl {
 		let path = format!("/{}", path.trim_start_matches('/'));
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateManagedURLRequest>::builder()
 				.path(CreateManagedURLPath {
 					workspace_id: ctx.workspace_id,

@@ -59,16 +59,15 @@ impl Context for WorkspaceContext {
 
 		let workspace_id = match &workspace {
 			Some(workspace) => workspace.parse::<Uuid>().ok(),
-			None => match &auth.state.auth {
-				AuthState::LoggedIn {
-					current_workspace, ..
-				} if !explicit_token => *current_workspace,
+			None => match auth.state.server(&auth.instance) {
+				Some(server) if !explicit_token => server.current_workspace,
 				_ => None,
 			},
 		};
 
 		if let Some(workspace_id) = workspace_id {
 			let workspace_name = make_request(
+				&auth.instance,
 				ApiRequest::<GetWorkspaceInfoRequest>::builder()
 					.path(GetWorkspaceInfoPath { workspace_id })
 					.headers(GetWorkspaceInfoRequestHeaders {
@@ -110,6 +109,7 @@ impl Context for WorkspaceContext {
 		}
 
 		let workspaces = make_request(
+			&auth.instance,
 			ApiRequest::<ListUserWorkspacesRequest>::builder()
 				.headers(ListUserWorkspacesRequestHeaders {
 					authorization: auth.actor.token().clone(),
@@ -131,7 +131,9 @@ impl Context for WorkspaceContext {
 				})?,
 			None => {
 				if workspaces.is_empty() {
-					return Err(AppError::NoWorkspace);
+					return Err(AppError::NoWorkspace {
+						dashboard: auth.instance.dashboard(),
+					});
 				}
 
 				Select::new(
@@ -167,6 +169,6 @@ impl AsRef<AuthContext> for WorkspaceContext {
 
 impl AsRef<LocalContext> for WorkspaceContext {
 	fn as_ref(&self) -> &LocalContext {
-		&self.auth.local
+		&self.auth.server.local
 	}
 }

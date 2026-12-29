@@ -14,8 +14,8 @@ use super::{
 	SettingsFlags,
 	SetupOutput,
 	another_runners_config,
-	confirm_takeover,
 	prompt_settings,
+	takeover,
 };
 use crate::prelude::*;
 
@@ -31,9 +31,6 @@ pub struct NewRunnerSetup {
 	/// Replace an existing config that belongs to a different runner
 	#[tui(flag, short = 'f')]
 	pub force: bool,
-	/// Replace another runner's config, with `--force`, without asking
-	#[tui(flag, short = 'y')]
-	pub yes: Confirmation,
 	/// The address Docker Swarm listens on for cluster management (defaults to
 	/// `127.0.0.1:2377`)
 	#[tui(text, alias = "swarm-listen-addr")]
@@ -62,6 +59,8 @@ impl Command for NewRunnerSetup {
 	type Output = Output<SetupOutput>;
 
 	async fn prepare(inputs: &mut Inputs<Self>, ctx: &Self::Context) -> Result<(), AppError> {
+		ctx.check_server().await?;
+
 		let config_path = inputs
 			.config
 			.get()
@@ -69,7 +68,12 @@ impl Command for NewRunnerSetup {
 			.unwrap_or_else(crate::utils::runner_config_path);
 
 		if config_path.exists() && inputs.force.get() != Some(&true) {
-			return Err(another_runners_config(&config_path, Some(ctx.actor.token())).await);
+			return Err(another_runners_config(
+				&config_path,
+				&ctx.instance,
+				Some(ctx.actor.token()),
+			)
+			.await);
 		}
 
 		Ok(())
@@ -80,7 +84,6 @@ impl Command for NewRunnerSetup {
 			name,
 			config,
 			force,
-			yes,
 			docker_swarm_listen_addr,
 			ingress_http_listen_port,
 			ingress_https_listen_port,
@@ -93,9 +96,14 @@ impl Command for NewRunnerSetup {
 
 		if config_path.exists() {
 			if !force {
-				return Err(another_runners_config(&config_path, Some(ctx.actor.token())).await);
+				return Err(another_runners_config(
+					&config_path,
+					&ctx.instance,
+					Some(ctx.actor.token()),
+				)
+				.await);
 			}
-			confirm_takeover(ctx, &yes)?;
+			eprintln!("{}", takeover(&config_path, &ctx.instance, None).await);
 		}
 
 		// Ask everything before creating the runner, so an aborted prompt doesn't
@@ -114,6 +122,7 @@ impl Command for NewRunnerSetup {
 		)?;
 
 		let CreateRunnerResponse { id, token } = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateRunnerRequest>::builder()
 				.path(CreateRunnerPath {
 					workspace_id: ctx.workspace_id,
@@ -129,6 +138,7 @@ impl Command for NewRunnerSetup {
 		.body;
 
 		let config = RunnerSettings {
+			instance: ctx.instance.clone(),
 			workspace_id: ctx.workspace_id,
 			runner_id: id.id,
 			api_token: BearerToken::from_str(&token)?,

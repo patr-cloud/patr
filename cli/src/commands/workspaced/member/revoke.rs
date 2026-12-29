@@ -158,6 +158,7 @@ impl Command for RevokeMemberRole {
 			.role_bindings;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateUserRolesInWorkspaceRequest>::builder()
 				.path(UpdateUserRolesInWorkspacePath {
 					workspace_id: ctx.workspace_id,

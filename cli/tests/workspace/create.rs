@@ -15,13 +15,11 @@ async fn mount_create(server: &MockServer, ids: &Ids) {
 		.await;
 }
 
-/// The workspace the saved login in `state` is in.
+/// The workspace the one login in `state` is in.
 fn current_workspace(state: Option<AppState>) -> Option<Uuid> {
-	match state?.auth {
-		AuthState::LoggedIn {
-			current_workspace, ..
-		} => current_workspace,
-		AuthState::LoggedOut {} => None,
+	match state?.servers.as_slice() {
+		[server] => server.current_workspace,
+		_ => None,
 	}
 }
 
@@ -80,6 +78,43 @@ async fn switches_to_the_workspace_when_told_to() {
 	);
 }
 
+/// Logged in to several servers, the workspace is switched to in the login of
+/// the one it was created on, and the others are left as they were.
+#[tokio::test]
+async fn switches_in_the_login_of_its_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	Mock::given(method("POST"))
+		.and(path("/api/workspace"))
+		.respond_with(setup::success(CreateWorkspaceResponse {
+			id: WithId::from(ids.other),
+		}))
+		.mount(server)
+		.await;
+
+	setup::run(
+		setup::state_on_both(ids.current, ids.current),
+		&[
+			"workspace",
+			"create",
+			OTHER_NAME,
+			"--switch",
+			"--server",
+			&address,
+		],
+	)
+	.await
+	.expect("creating the workspace failed");
+
+	assert_eq!(routes(server).await, ["POST /api/workspace"]);
+	assert_eq!(
+		current_workspaces(setup::saved_state()),
+		[Some(ids.current), Some(ids.other)]
+	);
+}
+
 /// Where nothing can be asked, the saved workspace is left as it is unless
 /// `--switch` says otherwise.
 #[tokio::test]
@@ -121,8 +156,50 @@ async fn switch_needs_a_saved_login() {
 	)
 	.await;
 
-	assert!(matches!(&result, Err(AppError::NotLoggedIn)), "{result:?}");
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::NotLoggedIn { server, others })
+				if server.is_cloud() && others.is_empty()
+		),
+		"{result:?}"
+	);
 	setup::assert_no_writes(server).await;
+}
+
+/// Nor is it switched to a workspace of a server this machine has no login
+/// for.
+#[tokio::test]
+async fn switch_needs_a_saved_login_for_the_server() {
+	let ids = Ids::new();
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+
+	let result = setup::run(
+		setup::state(ids.current),
+		&[
+			"workspace",
+			"create",
+			OTHER_NAME,
+			"--server",
+			&address,
+			"--token",
+			"patrv1.given-token",
+			"--switch",
+		],
+	)
+	.await;
+
+	assert!(
+		matches!(
+			&result,
+			Err(AppError::NotLoggedIn { server, others })
+				if *server == setup::self_hosted() && *others == [Instance::Cloud]
+		),
+		"{result:?}"
+	);
+	assert!(setup::requests(server).await.is_empty());
+	assert!(setup::saved_state().is_none());
 }
 
 /// On a terminal, the workspace is created and then the question is asked,

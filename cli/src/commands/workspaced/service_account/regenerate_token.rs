@@ -40,6 +40,7 @@ impl Command for RegenerateServiceAccountToken {
 		)?;
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<RegenerateServiceAccountTokenRequest>::builder()
 				.path(RegenerateServiceAccountTokenPath {
 					workspace_id: ctx.workspace_id,

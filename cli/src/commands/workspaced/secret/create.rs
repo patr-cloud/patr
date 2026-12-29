@@ -69,6 +69,7 @@ impl Command for CreateSecret {
 		};
 
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<CreateSecretRequest>::builder()
 				.path(CreateSecretPath {
 					workspace_id: ctx.workspace_id,

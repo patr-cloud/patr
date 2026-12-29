@@ -1,6 +1,7 @@
 use std::io::IsTerminal;
 
 use inquire::Confirm;
+use url::Host;
 
 use crate::prelude::*;
 
@@ -27,16 +28,50 @@ pub struct LocalContext {
 	pub output: OutputType,
 	/// Whether the command is run in a terminal
 	pub tty: bool,
+	/// The server that `--server` named, if it named one
+	pub server: Option<Instance>,
 }
 
 impl LocalContext {
-	/// Creates the context
-	pub fn new(state: AppState, output: OutputType) -> Self {
-		Self {
-			state,
-			output,
-			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+	/// Creates the context, which fails on a `--server` that isn't the
+	/// address of an instance, and warns of a server that is over `http://`
+	/// and isn't on this machine
+	pub fn new(state: AppState, args: &GlobalArgs) -> Result<Self, AppError> {
+		let GlobalArgs { output, server } = args;
+		let server = server
+			.as_ref()
+			.map(|server| {
+				server
+					.parse::<Instance>()
+					.map_err(|error| AppError::InvalidInput(error.to_string()).for_flag("--server"))
+			})
+			.transpose()?;
+
+		// The server a command would talk to, when it is clear which
+		let instance = server.as_ref().or(match state.servers.as_slice() {
+			[only] => Some(&only.instance),
+			_ => None,
+		});
+		if let Some(instance @ Instance::SelfHosted(url)) = instance &&
+			url.scheme() == "http" &&
+			!match url.host() {
+				Some(Host::Domain(domain)) => domain == "localhost",
+				Some(Host::Ipv4(address)) => address.is_loopback(),
+				Some(Host::Ipv6(address)) => address.is_loopback(),
+				None => false,
+			} {
+			eprintln!(
+				"Warning: {instance} isn't over HTTPS, so what is sent to it, tokens included, \
+				 can be read on the way there."
+			);
 		}
+
+		Ok(Self {
+			state,
+			output: *output,
+			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+			server,
+		})
 	}
 
 	/// Whether the command may prompt: it's run in a terminal, it prints

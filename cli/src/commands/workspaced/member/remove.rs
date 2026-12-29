@@ -53,6 +53,7 @@ impl Command for RemoveMember {
 		)?;
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<RemoveUserFromWorkspaceRequest>::builder()
 				.path(RemoveUserFromWorkspacePath {
 					workspace_id: ctx.workspace_id,

@@ -29,6 +29,7 @@ pub struct UpdateSecret {
 /// Gets the name of a secret as it is now
 async fn secret_name(ctx: &WorkspaceContext, secret_id: Uuid) -> Result<String, AppError> {
 	Ok(make_request(
+		&ctx.instance,
 		ApiRequest::<GetSecretInfoRequest>::builder()
 			.path(GetSecretInfoPath {
 				workspace_id: ctx.workspace_id,
@@ -141,6 +142,7 @@ impl Command for UpdateSecret {
 		};
 
 		make_request(
+			&ctx.instance,
 			ApiRequest::<UpdateSecretRequest>::builder()
 				.path(UpdateSecretPath {
 					workspace_id: ctx.workspace_id,

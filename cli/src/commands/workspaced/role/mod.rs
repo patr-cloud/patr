@@ -147,6 +147,7 @@ impl Searchable for Role {
 		page: usize,
 	) -> Result<Page<Self>, AppError> {
 		let response = make_request(
+			&ctx.instance,
 			ApiRequest::<ListAllRolesRequest>::builder()
 				.path(ListAllRolesPath {
 					workspace_id: ctx.workspace_id,
