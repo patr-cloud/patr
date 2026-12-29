@@ -12,15 +12,19 @@ async fn main() -> std::process::ExitCode {
 
 	let AppArgs { args, command } = AppArgs::parse();
 
-	let state = AppState::load()
-		.inspect_err(|err| {
+	// The saved state says which server a command talks to, so without it
+	// only a command that names its server goes on.
+	let state = match AppState::load() {
+		Err(err) if args.server.is_some() => {
 			eprintln!("{err}");
 			eprintln!("Loading default state...");
-		})
-		.unwrap_or_default();
+			Ok(AppState::default())
+		}
+		state => state,
+	};
 
 	let output_format = args.output;
-	let Ok(_) = commands::execute(command, args, state)
+	let Ok(_) = async { commands::execute(command, args, state?).await }
 		.await
 		.map_err(|err| {
 			let error_response = ApiErrorResponseBody {
@@ -35,7 +39,7 @@ async fn main() -> std::process::ExitCode {
 				"{}",
 				match output_format {
 					OutputType::Text => {
-						err.to_string()
+						sanitise(&err.to_string())
 					}
 					OutputType::Json => {
 						serde_json::to_string(&error_response).expect("Failed to serialize error")

@@ -134,7 +134,7 @@ pub async fn execute(
 	let action = match args.action {
 		Some(action) => action,
 		None => {
-			if !LocalContext::new(state.clone(), &global_args).interactable() {
+			if !LocalContext::new(state.clone(), &global_args)?.interactable() {
 				return Err(AppError::MissingInput {
 					flags: vec![MissingFlag {
 						flag: "new|reconnect".to_string(),
@@ -193,19 +193,24 @@ pub async fn execute(
 	}
 }
 
-/// Why setup won't replace the config at `config_path` without `--force`: it
-/// belongs to the runner this machine already runs, and switching to another
-/// runner removes that one's deployments from it. The runner is named when
-/// `user_token` can look it up, which takes a config for `instance`, the one
-/// the command talks to, and given by ID otherwise.
-async fn another_runners_config(
+/// What replacing the config at `config_path` does: it belongs to the runner
+/// this machine already runs, and switching to another runner removes that
+/// one's deployments from it. The runner is named when `user_token` can look
+/// it up, which takes a config for `instance`, the one the command talks to,
+/// and given by ID otherwise, with the instance when it is for another one.
+async fn takeover(
 	config_path: &Path,
 	instance: &Instance,
 	user_token: Option<&BearerToken>,
-) -> AppError {
+) -> String {
 	let existing = std::fs::read_to_string(config_path)
 		.ok()
 		.and_then(|config| serde_json::from_str::<RunnerSettings<DockerSettings>>(&config).ok());
+	let set_up_for = existing
+		.as_ref()
+		.filter(|existing| existing.instance != *instance)
+		.map(|existing| format!(", which is set up for {}", existing.instance))
+		.unwrap_or_default();
 	let runner = match (existing, user_token) {
 		(
 			Some(RunnerSettings {
@@ -239,21 +244,32 @@ async fn another_runners_config(
 		(None, _) => None,
 	};
 
-	AppError::RunnerError(match runner {
+	match runner {
 		Some(runner) => format!(
-			"This machine already runs runner `{runner}`.\n\
+			"This machine already runs runner `{runner}`{set_up_for}.\n\
 			 Once the new runner starts, it takes over this host and removes everything `{runner}` \
-			 deployed here, including its volumes.\n\
-			 Pass `--force` (`-f`) to switch anyway."
+			 deployed here, including its volumes."
 		),
 		None => format!(
 			"This machine already has a runner config at {}.\n\
 			 Once the new runner starts, it takes over this host and removes everything the \
-			 previous runner deployed here, including their volumes.\n\
-			 Pass `--force` (`-f`) to switch anyway.",
+			 previous runner deployed here, including their volumes.",
 			config_path.display()
 		),
-	})
+	}
+}
+
+/// Why setup won't replace the config at `config_path` without `--force`,
+/// which is what [`takeover`] says it does.
+async fn another_runners_config(
+	config_path: &Path,
+	instance: &Instance,
+	user_token: Option<&BearerToken>,
+) -> AppError {
+	AppError::RunnerError(format!(
+		"{}\nPass `--force` (`-f`) to switch anyway.",
+		takeover(config_path, instance, user_token).await
+	))
 }
 
 /// The Docker settings of a fresh runner config as they were given on the

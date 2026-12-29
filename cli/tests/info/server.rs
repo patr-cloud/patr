@@ -3,7 +3,6 @@
 
 use std::process::Stdio;
 
-use clap::Parser;
 use cli::prelude::*;
 use wiremock::MockServer;
 
@@ -77,19 +76,67 @@ async fn the_server_comes_from_the_environment() {
 	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
 }
 
+/// `--help` says there is a variable, and never what it holds.
+#[tokio::test]
+async fn help_does_not_print_the_server_in_the_environment() {
+	let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
+		.args(["info", "--help"])
+		.env("PATR_SERVER", "https://patr.example.com")
+		.stdin(Stdio::null())
+		.kill_on_drop(true)
+		.output()
+		.await
+		.expect("failed to run patr");
+	let help = String::from_utf8_lossy(&output.stdout);
+
+	assert!(help.contains("PATR_SERVER"), "{help}");
+	assert!(!help.contains("patr.example.com"), "{help}");
+}
+
 /// An address with more to it than where the dashboard is opened isn't one
 /// the flag takes, and the refusal says what to give.
-#[test]
-fn refuses_an_address_that_is_not_the_dashboards() {
-	let error = AppArgs::try_parse_from(["patr", "info", "--server", "patr.example.com/api"])
-		.expect_err("the address was taken");
+#[tokio::test]
+async fn refuses_an_address_that_is_not_the_dashboards() {
+	let server = setup::reset().await;
+
+	let result = setup::run(
+		setup::state(Uuid::nil()),
+		&["info", "--server", "patr.example.com/api"],
+	)
+	.await;
 
 	assert!(
-		error.to_string().contains(
-			"give only the address the dashboard is opened at, like `https://patr.example.com`"
+		matches!(
+			&result,
+			Err(AppError::InvalidInput(message))
+				if message == "--server: give only the address the dashboard is opened at, like \
+							   `https://patr.example.com`"
 		),
-		"{error}"
+		"the address was taken: {result:?}"
 	);
+	assert!(setup::requests(server).await.is_empty());
+}
+
+/// An address may be given with a password in it, which the refusal leaves
+/// out.
+#[tokio::test]
+async fn the_refusal_does_not_repeat_a_password() {
+	setup::reset().await;
+
+	for address in [
+		"https://admin:hunter2@patr.example.com",
+		"ftp://admin:hunter2@patr.example.com",
+		"https://admin:hunter2@patr example.com",
+	] {
+		let error = setup::run(AppState::default(), &["info", "--server", address])
+			.await
+			.expect_err("the address was taken");
+
+		assert!(
+			matches!(&error, AppError::InvalidInput(message) if !message.contains("hunter2")),
+			"{error}"
+		);
+	}
 }
 
 /// Without the flag, a command talks to the server that was saved at login,
@@ -309,4 +356,134 @@ async fn shows_no_server_on_patr_cloud() {
 
 	assert!(!output.text.contains("Server"), "{}", output.text);
 	assert_eq!(output.json.get("serverUrl"), None);
+}
+
+/// Run the `patr` binary with `argv`, with `state_file` as what its state
+/// file holds, and `installed` as the state of a CLI that is installed in
+/// its home directory.
+async fn run_with_state_files(
+	state_file: &str,
+	installed: &AppState,
+	argv: &[&str],
+) -> std::process::Output {
+	let home = tempfile::tempdir().expect("failed to create a home directory");
+	let state_path = home.path().join("cli.json");
+
+	std::fs::write(&state_path, state_file).expect("failed to write the CLI state");
+	for data_dir in [".local/share", "Library/Application Support"] {
+		let installed_path = home.path().join(data_dir).join("patr/cli/config.json");
+
+		std::fs::create_dir_all(installed_path.parent().unwrap())
+			.expect("failed to create the data directory");
+		std::fs::write(installed_path, serde_json::to_string(installed).unwrap())
+			.expect("failed to write the installed CLI's state");
+	}
+
+	tokio::process::Command::new(env!("CARGO_BIN_EXE_patr"))
+		.args(argv)
+		.env("HOME", home.path())
+		.env("CONFIG_PATH", &state_path)
+		.env_remove("XDG_DATA_HOME")
+		.env_remove("PATR_TOKEN")
+		.env_remove("PATR_OUTPUT_TYPE")
+		.env_remove("PATR_SERVER")
+		.stdin(Stdio::null())
+		.kill_on_drop(true)
+		.output()
+		.await
+		.expect("failed to run patr")
+}
+
+/// A login is a token and the server it is for, and Patr Cloud is a state
+/// file without a `serverUrl`. So only the one state file is read: another
+/// one's server never ends up with this one's token.
+#[tokio::test]
+async fn the_state_file_is_the_only_one_read() {
+	let server = setup::reset().await;
+	let state = AppState {
+		auth: AuthState::LoggedIn {
+			token: GIVEN_TOKEN.parse().unwrap(),
+			current_workspace: None,
+		},
+		..AppState::default()
+	};
+
+	mount_user(server).await;
+	mount_self_hosted_user(server).await;
+
+	let output = run_with_state_files(
+		&serde_json::to_string(&state).unwrap(),
+		&setup::self_hosted_state(Uuid::nil()),
+		&["info"],
+	)
+	.await;
+
+	assert!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert_eq!(setup::routes(server).await, ["GET /user"]);
+	assert_eq!(token_sent(server).await, format!("Bearer {GIVEN_TOKEN}"));
+}
+
+/// A state file that is logged out stays logged out, whatever another one
+/// holds.
+#[tokio::test]
+async fn a_logged_out_state_file_has_no_login() {
+	let server = setup::reset().await;
+
+	mount_user(server).await;
+
+	let output = run_with_state_files(
+		&serde_json::to_string(&AppState::default()).unwrap(),
+		&setup::state(Uuid::nil()),
+		&["info"],
+	)
+	.await;
+
+	assert!(!output.status.success());
+	assert!(setup::requests(server).await.is_empty());
+}
+
+/// A state file that can't be read doesn't say which server its commands
+/// talked to, so a token isn't sent to Patr Cloud for want of one: only a
+/// command that names its server goes on.
+#[tokio::test]
+async fn a_state_file_that_cannot_be_read_needs_the_server_named() {
+	let server = setup::reset().await;
+	let address = setup::self_hosted().to_string();
+	let state_file = r#"{"serverUrl":"patr.example.com/api"}"#;
+
+	mount_user(server).await;
+	mount_self_hosted_user(server).await;
+
+	let output = run_with_state_files(
+		state_file,
+		&AppState::default(),
+		&["info", "--token", GIVEN_TOKEN],
+	)
+	.await;
+
+	assert!(!output.status.success());
+	assert!(
+		String::from_utf8_lossy(&output.stderr).contains("error loading CLI state"),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert!(setup::requests(server).await.is_empty());
+
+	let output = run_with_state_files(
+		state_file,
+		&AppState::default(),
+		&["info", "--token", GIVEN_TOKEN, "--server", &address],
+	)
+	.await;
+
+	assert!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert_eq!(setup::routes(server).await, ["GET /api/user"]);
 }

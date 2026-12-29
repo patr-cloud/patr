@@ -50,9 +50,10 @@ async fn logout_saves_nothing_without_a_login() {
 	assert!(setup::saved_state().is_none());
 }
 
-/// The server stays saved, as the channel does, so the next login is to it.
+/// The server goes with the login it was saved for, so the next login is to
+/// Patr Cloud unless it names one.
 #[tokio::test]
-async fn logout_keeps_the_server() {
+async fn logout_forgets_the_server() {
 	let server = setup::reset().await;
 	let address = setup::self_hosted().to_string();
 
@@ -67,12 +68,33 @@ async fn logout_keeps_the_server() {
 	assert!(
 		matches!(
 			setup::saved_state(),
-			Some(AppState { instance, auth: AuthState::LoggedOut {}, .. })
-				if instance == setup::self_hosted()
+			Some(AppState {
+				instance: Instance::Cloud,
+				auth: AuthState::LoggedOut {},
+				..
+			})
 		),
-		"the server wasn't kept: {:?}",
+		"the server is still saved: {:?}",
 		setup::saved_state()
 	);
-	assert_eq!(setup::saved_json().unwrap()["serverUrl"], address);
+	assert_eq!(setup::saved_json().unwrap().get("serverUrl"), None);
 	assert!(setup::requests(server).await.is_empty());
+}
+
+/// A server that is saved without a login is forgotten too.
+#[tokio::test]
+async fn logout_forgets_a_server_without_a_login() {
+	setup::reset().await;
+
+	setup::run(
+		AppState {
+			instance: setup::self_hosted(),
+			..AppState::default()
+		},
+		&["logout"],
+	)
+	.await
+	.expect("the logout failed");
+
+	assert_eq!(setup::saved_json().unwrap().get("serverUrl"), None);
 }

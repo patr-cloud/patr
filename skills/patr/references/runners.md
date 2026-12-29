@@ -61,7 +61,8 @@ A machine that isn't logged in can do the same with the runner's own token, give
 `--runner-token` or `PATR_RUNNER_TOKEN`, along with the runner's ID and `-w <workspace ID>`. For
 a runner of a self-hosted Patr, add `--server` with its address, on this command and on
 `patr runner current` and `patr runner deployments` after it. The runner itself reads the
-address from its config.
+address from its config. The runner's token is sent to that address, so it has to be the one
+the user gave (see "A self-hosted Patr" in `SKILL.md`).
 
 If the machine is already set up as a different runner, the command refuses without `--force`.
 Replacing it makes the new runner remove the old one's containers and volumes from the machine.

@@ -57,13 +57,16 @@ pub struct GlobalArgs {
 	/// that follow, and `patr login --server app.patr.cloud` goes back to
 	/// Patr Cloud. A saved login is only used with the server it was saved
 	/// for, so a command given another server needs `--token`.
+	// Taken as it was given and read by `LocalContext::new`, since clap quotes
+	// a value it refuses, and an address may have a password in it.
 	#[arg(
 		long = "server",
 		env = "PATR_SERVER",
 		value_name = "URL",
-		global = true
+		global = true,
+		hide_env_values = true
 	)]
-	pub server: Option<Instance>,
+	pub server: Option<String>,
 }
 
 /// A list of all the commands that can be called on the CLI.

@@ -2,6 +2,7 @@ use std::io::IsTerminal;
 
 use inquire::Confirm;
 use models::api::{DeploymentType, GetApiEnvironmentRequest, GetApiEnvironmentRequestHeaders};
+use url::Host;
 
 use crate::prelude::*;
 
@@ -34,17 +35,38 @@ pub struct LocalContext {
 }
 
 impl LocalContext {
-	/// Creates the context
-	pub fn new(state: AppState, args: &GlobalArgs) -> Self {
+	/// Creates the context, which fails on a `--server` that isn't the
+	/// address of an instance, and warns of one that is over `http://` and
+	/// isn't on this machine
+	pub fn new(state: AppState, args: &GlobalArgs) -> Result<Self, AppError> {
 		let GlobalArgs { output, server } = args;
-		let instance = server.clone().unwrap_or_else(|| state.instance.clone());
+		let instance = match server {
+			Some(server) => server
+				.parse::<Instance>()
+				.map_err(|error| AppError::InvalidInput(error.to_string()).for_flag("--server"))?,
+			None => state.instance.clone(),
+		};
 
-		Self {
+		if let Instance::SelfHosted(url) = &instance &&
+			url.scheme() == "http" &&
+			!match url.host() {
+				Some(Host::Domain(domain)) => domain == "localhost",
+				Some(Host::Ipv4(address)) => address.is_loopback(),
+				Some(Host::Ipv6(address)) => address.is_loopback(),
+				None => false,
+			} {
+			eprintln!(
+				"Warning: {instance} isn't over HTTPS, so what is sent to it, tokens included, \
+				 can be read on the way there."
+			);
+		}
+
+		Ok(Self {
 			state,
 			output: *output,
 			tty: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
 			instance,
-		}
+		})
 	}
 
 	/// Whether there is a saved login the command can use. A login is only
@@ -90,7 +112,7 @@ impl LocalContext {
 			AppError::InvalidInput(format!(
 				"{instance} didn't answer as a Patr server ({}). Give the address its dashboard \
 				 is opened at",
-				error.body.message
+				sanitise(&error.body.message)
 			))
 			.for_flag("--server")
 		})?

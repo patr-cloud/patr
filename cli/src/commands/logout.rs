@@ -14,13 +14,14 @@ impl Command for Logout {
 
 		let mut state = ctx.state.clone();
 
-		if !state.is_logged_in() {
+		if state.is_logged_out() && state.instance.is_cloud() {
 			return Ok(Output {
 				text: "You are not logged in.".to_string(),
 				json: ApiSuccessResponseBody::empty(),
 			});
 		}
 
+		state.instance = Instance::Cloud;
 		state.auth = AuthState::LoggedOut {};
 		state.save()?;
 

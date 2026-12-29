@@ -572,7 +572,8 @@ async fn new_names_the_runner_this_machine_runs() {
 }
 
 /// `--force` is the confirmation for replacing another runner's config, so it
-/// goes ahead with nothing else given and nothing asked, even without a TTY.
+/// goes ahead with nothing else given and nothing asked, even without a TTY,
+/// and says which runner it replaces.
 #[tokio::test]
 async fn new_force_replaces_another_runners_config_without_asking() {
 	let ids = Ids::new();
@@ -607,6 +608,12 @@ async fn new_force_replaces_another_runners_config_without_asking() {
 	assert!(
 		output.status.success(),
 		"setup failed: {}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	assert!(
+		String::from_utf8_lossy(&output.stderr)
+			.contains(&format!("already runs runner `{}`", ids.other_runner)),
+		"{}",
 		String::from_utf8_lossy(&output.stderr)
 	);
 	assert_eq!(
@@ -1506,8 +1513,11 @@ async fn reconnect_treats_a_config_for_another_server_as_another_runners() {
 		matches!(
 			&result,
 			Err(AppError::RunnerError(message))
-				if message.contains(&format!("already runs runner `{}`", ids.runner))
-					&& message.contains("`--force` (`-f`)")
+				if message.contains(&format!(
+					"already runs runner `{}`, which is set up for {}",
+					ids.runner,
+					Instance::Cloud
+				)) && message.contains("`--force` (`-f`)")
 		),
 		"a config for another server wasn't refused: {result:?}"
 	);

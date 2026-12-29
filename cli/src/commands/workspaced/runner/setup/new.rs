@@ -9,7 +9,14 @@ use std::{
 use common::prelude::{RunnerSettings, RunningEnvironment};
 use models::api::workspace::runner::*;
 
-use super::{RunnerExposure, SettingsFlags, SetupOutput, another_runners_config, prompt_settings};
+use super::{
+	RunnerExposure,
+	SettingsFlags,
+	SetupOutput,
+	another_runners_config,
+	prompt_settings,
+	takeover,
+};
 use crate::prelude::*;
 
 /// Create a new runner in the workspace and set this host up to run it
@@ -87,13 +94,16 @@ impl Command for NewRunnerSetup {
 
 		let config_path = config.unwrap_or_else(crate::utils::runner_config_path);
 
-		if config_path.exists() && !force {
-			return Err(another_runners_config(
-				&config_path,
-				&ctx.instance,
-				Some(ctx.actor.token()),
-			)
-			.await);
+		if config_path.exists() {
+			if !force {
+				return Err(another_runners_config(
+					&config_path,
+					&ctx.instance,
+					Some(ctx.actor.token()),
+				)
+				.await);
+			}
+			eprintln!("{}", takeover(&config_path, &ctx.instance, None).await);
 		}
 
 		// Ask everything before creating the runner, so an aborted prompt doesn't

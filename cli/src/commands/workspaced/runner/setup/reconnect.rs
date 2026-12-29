@@ -12,7 +12,14 @@ use docker::prelude::DockerSettings;
 use inquire::{Password, PasswordDisplayMode, Select, Text};
 use models::api::workspace::runner::*;
 
-use super::{RunnerExposure, SettingsFlags, SetupOutput, another_runners_config, prompt_settings};
+use super::{
+	RunnerExposure,
+	SettingsFlags,
+	SetupOutput,
+	another_runners_config,
+	prompt_settings,
+	takeover,
+};
 use crate::{
 	context::{AuthFlags, WorkspaceFlags},
 	prelude::*,
@@ -238,23 +245,17 @@ impl Command for ReconnectRunnerSetup {
 
 		// Another runner's config is replaced only with `--force`. This same
 		// runner's is kept, and only gets the new token.
-		if let Some(existing) = existing
-			.as_ref()
-			.filter(|existing| existing.instance != ctx.instance)
-		{
-			eprintln!(
-				"The runner on this host is set up for {}. This sets it up for {}.",
-				existing.instance, ctx.instance
-			);
-		}
 		let existing = existing.filter(|_| configured_runner_id == Some(runner_id));
-		if existing.is_none() && config_path.exists() && !force {
-			return Err(another_runners_config(
-				&config_path,
-				&ctx.instance,
-				user.as_ref().map(|user| user.actor.token()),
-			)
-			.await);
+		if existing.is_none() && config_path.exists() {
+			if !force {
+				return Err(another_runners_config(
+					&config_path,
+					&ctx.instance,
+					user.as_ref().map(|user| user.actor.token()),
+				)
+				.await);
+			}
+			eprintln!("{}", takeover(&config_path, &ctx.instance, None).await);
 		}
 
 		// Without a token, a logged-in CLI regenerates it below, and a logged-out

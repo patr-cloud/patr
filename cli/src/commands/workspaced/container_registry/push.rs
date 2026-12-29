@@ -1,4 +1,7 @@
-use std::process::{self, Stdio};
+use std::{
+	path::PathBuf,
+	process::{self, Stdio},
+};
 
 use models::api::workspace::container_registry::*;
 use serde::Serialize;
@@ -107,8 +110,11 @@ impl Command for PushImage {
 			)));
 		}
 
-		let docker_logged_in = dirs::home_dir()
-			.map(|home| home.join(".docker").join("config.json"))
+		let docker_logged_in = std::env::var_os("DOCKER_CONFIG")
+			.filter(|dir| !dir.is_empty())
+			.map(PathBuf::from)
+			.or_else(|| dirs::home_dir().map(|home| home.join(".docker")))
+			.map(|dir| dir.join("config.json"))
 			.and_then(|path| std::fs::read_to_string(path).ok())
 			.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
 			.and_then(|v| v.get("auths").and_then(|a| a.get(&registry)).cloned())

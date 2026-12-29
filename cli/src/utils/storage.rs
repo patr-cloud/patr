@@ -87,7 +87,7 @@ impl Default for AuthState {
 
 /// State and stored data of the CLI. Written to a single `config.json` whether
 /// or not the user is logged in; the `target_channel` field persists across
-/// login/logout, and `instance` across logout.
+/// login/logout, and `instance` is saved by a login and forgotten by a logout.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
@@ -111,49 +111,11 @@ pub struct AppState {
 }
 
 impl AppState {
-	/// Load the state from the config file. If the config file does not exist,
-	/// return the default state.
-	///
-	/// Sources are added lowest priority first; later sources override earlier
-	/// ones. The order is:
-	/// - OS-level config (`config_dir()` then `config_local_dir()`) — lowest priority; covers the
-	///   production case
-	/// - **Either** the in-repo `config/cli.json` (debug builds) **or** the path in `CONFIG_PATH`
-	///   (always) — explicit override wins
-	///
-	/// This means a stale OS-level file can't shadow an explicit override
-	/// that the user is actively writing to.
-	pub fn load() -> Result<Self, AppError> {
-		let builder = config::Config::builder()
-			.add_source(
-				config::File::with_name(&crate::utils::config_dir().to_string_lossy())
-					.required(false),
-			)
-			.add_source(
-				config::File::with_name(&crate::utils::config_local_dir().to_string_lossy())
-					.required(false),
-			);
-
-		if let Ok(config_path) = std::env::var("CONFIG_PATH") {
-			builder.add_source(config::File::with_name(&config_path).required(false))
-		} else if cfg!(debug_assertions) {
-			builder.add_source(
-				config::File::with_name(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/cli.json"))
-					.required(false),
-			)
-		} else {
-			builder
-		}
-		.build()
-		.map_err(AppError::ConfigReadError)?
-		.try_deserialize()
-		.map_err(AppError::ConfigReadError)
-	}
-
-	/// Save the state to the config file. If the config file does not exist, it
-	/// will be created.
-	pub fn save(self) -> Result<(), AppError> {
-		let config_dir = PathBuf::from_str(&std::env::var("CONFIG_PATH").unwrap_or_else(|_| {
+	/// The file the state is kept in: the path in `CONFIG_PATH`, or else the
+	/// in-repo `config/cli.json` in a debug build and the OS-level file in a
+	/// release one.
+	fn path() -> PathBuf {
+		PathBuf::from_str(&std::env::var("CONFIG_PATH").unwrap_or_else(|_| {
 			if cfg!(debug_assertions) {
 				concat!(env!("CARGO_MANIFEST_DIR"), "/../config/cli.json").to_string()
 			} else {
@@ -162,7 +124,28 @@ impl AppState {
 					.to_string()
 			}
 		}))
-		.unwrap();
+		.unwrap()
+	}
+
+	/// Load the state from the config file. If the config file does not exist,
+	/// return the default state.
+	///
+	/// Only that one file is read. A login is a token and the instance it is
+	/// for, and Patr Cloud is a file without `serverUrl`, so two files laid
+	/// over each other could pair one's token with the other's instance.
+	pub fn load() -> Result<Self, AppError> {
+		config::Config::builder()
+			.add_source(config::File::with_name(&Self::path().to_string_lossy()).required(false))
+			.build()
+			.map_err(AppError::ConfigReadError)?
+			.try_deserialize()
+			.map_err(AppError::ConfigReadError)
+	}
+
+	/// Save the state to the config file. If the config file does not exist, it
+	/// will be created.
+	pub fn save(self) -> Result<(), AppError> {
+		let config_dir = Self::path();
 		std::fs::create_dir_all(config_dir.parent().expect("Failed to get parent directory"))
 			.map_err(|err| AppError::ConfigWriteError(ConfigError::Message(err.to_string())))?;
 		// The state holds the user's token, so only its owner can read it.

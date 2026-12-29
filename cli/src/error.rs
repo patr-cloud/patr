@@ -78,7 +78,7 @@ pub enum AppError {
 	#[error("error making HTTP request: {0}")]
 	NetworkError(#[from] ReqwestError),
 	/// An error that occurred while trying to load the CLI state.
-	#[error("error loading CLI state: {0}")]
+	#[error("error loading CLI state: {0}. Pass `--server` to run without it")]
 	ConfigReadError(ConfigError),
 	/// An error that occurred while trying to save the CLI state.
 	#[error("error saving CLI state: {0}")]

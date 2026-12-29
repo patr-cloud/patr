@@ -130,7 +130,8 @@ impl FromStr for Instance {
 
 	/// Reads an instance from the address a person gives for it. Whitespace
 	/// around the address is dropped, as is a trailing slash, and an address
-	/// with no scheme is taken as `https://`. The address of Patr Cloud's
+	/// with no scheme is taken as `https://`. A host is an IP address, or a
+	/// name of letters, digits, dots and hyphens. The address of Patr Cloud's
 	/// dashboard is [`Instance::Cloud`].
 	fn from_str(s: &str) -> Result<Self, Self::Err> {
 		let address = s.trim();
@@ -154,6 +155,19 @@ impl FromStr for Instance {
 		if !matches!(url.scheme(), "http" | "https") {
 			return Err(InstanceParseError::UnsupportedScheme(
 				url.scheme().to_owned(),
+			));
+		}
+
+		if url.domain().is_some_and(|domain| {
+			domain.starts_with('-') ||
+				!domain.bytes().all(|byte| {
+					byte.is_ascii_lowercase() ||
+						byte.is_ascii_digit() ||
+						matches!(byte, b'.' | b'-')
+				})
+		}) {
+			return Err(InstanceParseError::Invalid(
+				url::ParseError::InvalidDomainCharacter,
 			));
 		}
 
@@ -401,6 +415,32 @@ mod tests {
 				"{address}"
 			);
 		}
+	}
+
+	/// A host goes into a web page and a command line as it is, so it holds
+	/// nothing that means something there.
+	#[test]
+	fn other_characters_in_a_host_are_an_error() {
+		for address in [
+			"https://x\"onerror=alert(1)+\"",
+			"https://patr'.example.com",
+			"https://$(id).example.com",
+			"https://patr;id.example.com",
+			"https://patr_api.example.com",
+			"https://-patr.example.com",
+		] {
+			assert_eq!(
+				address.parse::<Instance>(),
+				Err(InstanceParseError::Invalid(
+					url::ParseError::InvalidDomainCharacter
+				)),
+				"{address}"
+			);
+		}
+
+		self_hosted("https://xn--bcher-kva.example.com");
+		self_hosted("https://bücher.example.com");
+		self_hosted("https://patr-1.internal:8443");
 	}
 
 	#[test]

@@ -45,15 +45,6 @@ pub mod constants {
 	pub const GITHUB_REPO: &str = "patr-cloud/patr";
 }
 
-/// The location for config files for the CLI
-pub fn config_dir() -> std::path::PathBuf {
-	dirs::data_dir()
-		.expect("Failed to get the system config directory")
-		.join("patr")
-		.join("cli")
-		.join("config.json")
-}
-
 /// The location for the local config files for the CLI
 pub fn config_local_dir() -> std::path::PathBuf {
 	dirs::data_local_dir()
