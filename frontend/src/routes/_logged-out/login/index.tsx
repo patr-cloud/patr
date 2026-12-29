@@ -56,6 +56,7 @@ const SignUpPrompt = (props: { hasInvite: boolean }) => {
 
 const Login = () => {
 	const finishLogin = useFinishLogin();
+	const search = Route.useSearch();
 	const toast = useToast();
 	const [githubLoading, setGithubLoading] = createSignal(false);
 	const [showMfa, setShowMfa] = createSignal(false);
@@ -157,7 +158,7 @@ const Login = () => {
 
 		if (loginResp.ok) {
 			console.log("Login successful");
-			await finishLogin(loginResp.data);
+			await finishLogin(loginResp.data, search().returnTo);
 		} else {
 			console.error("Error during login:", loginResp);
 			switch (loginResp.data.error) {
@@ -331,4 +332,7 @@ const Login = () => {
 
 export const Route = createFileRoute("/_logged-out/login/")({
 	component: Login,
+	validateSearch: (search: Record<string, unknown>): { returnTo?: string } => ({
+		returnTo: (search.returnTo as string) || undefined,
+	}),
 });

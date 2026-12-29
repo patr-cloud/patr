@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use models::api::{auth::SocialLoginProvider, user::*};
 use rustis::commands::{SetExpiration, StringCommands};
 
-use crate::{models::social_login::GithubStatePayload, prelude::*};
+use crate::{models::redis::GithubStatePayload, prelude::*};
 
 pub async fn connect_social_login_initiate(
 	AuthenticatedAppRequest {
