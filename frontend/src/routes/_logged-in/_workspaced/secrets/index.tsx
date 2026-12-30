@@ -12,7 +12,6 @@ import {
 	Link,
 	Pagination,
 	LoadingSpinner,
-	NoSearchMatches,
 	SearchInput,
 } from "~/components";
 import {
@@ -73,7 +72,12 @@ const ListSecretsPage = () => {
 							// that matched nothing.
 							when={isCreateAllowed() && (hasSecrets() || listSearch.isSearching())}
 						>
-							<Link href="/secrets/new" buttonVariant={ButtonVariant.Outlined} external={false}>
+							<Link
+								href="/secrets/new"
+								buttonVariant={ButtonVariant.Outlined}
+								external={false}
+								class="py-1.5! px-3! text-md h-10"
+							>
 								Add Secret
 							</Link>
 						</Show>
@@ -110,38 +114,35 @@ const ListSecretsPage = () => {
 								}
 							>
 								<Show
-									when={(secretsQuery.data?.secrets?.length ?? 0) > 0}
+									when={(secretsQuery.data?.secrets?.length ?? 0) > 0 || listSearch.isSearching()}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Secrets"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Secrets Added"
-												description={
-													isCreateAllowed()
-														? "Store sensitive values securely and reference them from your deployments."
-														: undefined
-												}
-												action={
-													isCreateAllowed() ? (
-														<Link
-															href="/secrets/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Add Secret
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Secrets Added"
+											description={
+												isCreateAllowed()
+													? "Store sensitive values securely and reference them from your deployments."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/secrets/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Secret
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<div class="md:hidden flex flex-col gap-2">
+										<Show when={(secretsQuery.data?.secrets?.length ?? 0) === 0}>
+											<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+												No secrets found
+											</p>
+										</Show>
 										<For each={secretsQuery.data?.secrets || []}>
 											{(item) => (
 												<article
@@ -181,6 +182,7 @@ const ListSecretsPage = () => {
 											column_grids={["flex-5", "flex-3", "flex-3"]}
 											rows={secretsQuery.data?.secrets || []}
 											headings={["Name", "Last updated", "Created"]}
+											emptyMessage="No secrets found"
 											renderRow={(item) => (
 												<tr
 													role="row"

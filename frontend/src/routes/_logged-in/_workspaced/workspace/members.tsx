@@ -7,7 +7,6 @@ import {
 	BindingRows,
 	Checkbox,
 	Link,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -392,17 +391,9 @@ const ManageWorkspace = () => {
 									<Show
 										when={people().length > 0}
 										fallback={
-											listSearch.isSearching() ? (
-												<NoSearchMatches
-													resource="Members"
-													query={listSearch.query}
-													onClear={listSearch.clear}
-												/>
-											) : (
-												<div class="flex items-center justify-center py-16 text-grey">
-													<span class="text-sm">No members found.</span>
-												</div>
-											)
+											<div class="flex items-center justify-center py-16 text-grey">
+												<span class="text-sm">No members found.</span>
+											</div>
 										}
 									>
 										<ul class="flex flex-col gap-2 p-2">

@@ -8,7 +8,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -74,6 +73,7 @@ const ListApiTokens = () => {
 								href="/profile/api-tokens/new"
 								buttonVariant={ButtonVariant.Outlined}
 								external={false}
+								class="py-1.5! px-3! text-md h-10"
 							>
 								Create API Token
 							</Link>
@@ -111,34 +111,27 @@ const ListApiTokens = () => {
 								}
 							>
 								<Show
-									when={(apiTokensQuery.data?.tokens?.length ?? 0) > 0}
+									when={(apiTokensQuery.data?.tokens?.length ?? 0) > 0 || listSearch.isSearching()}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="API Tokens"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No API Tokens Created"
-												description="Create a token to access the Patr API programmatically."
-												action={
-													<Link
-														href="/profile/api-tokens/new"
-														buttonVariant={ButtonVariant.Outlined}
-														external={false}
-													>
-														Create API Token
-													</Link>
-												}
-											/>
-										)
+										<EmptyState
+											title="No API Tokens Created"
+											description="Create a token to access the Patr API programmatically."
+											action={
+												<Link
+													href="/profile/api-tokens/new"
+													buttonVariant={ButtonVariant.Outlined}
+													external={false}
+												>
+													Create API Token
+												</Link>
+											}
+										/>
 									}
 								>
 									<Table
 										column_grids={["flex-4", "flex-4", "flex-4"]}
 										headings={["Token Name", "Created", "Expiry"]}
+										emptyMessage="No API tokens found"
 										rows={apiTokensQuery.data?.tokens || []}
 										renderRow={(token) => {
 											const goToDetail = () =>

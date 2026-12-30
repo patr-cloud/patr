@@ -10,7 +10,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -205,40 +204,31 @@ const ManageRoles = () => {
 							}
 						>
 							<Show
-								when={(rolesQuery.data?.roles || []).length > 0}
+								when={(rolesQuery.data?.roles || []).length > 0 || listSearch.isSearching()}
 								fallback={
-									listSearch.isSearching() ? (
-										<NoSearchMatches
-											resource="Roles"
-											query={listSearch.query}
-											onClear={listSearch.clear}
-										/>
-									) : (
-										<EmptyState
-											title="No Roles Created"
-											description={
-												canModifyRoles()
-													? "Create roles to manage team permissions."
-													: undefined
-											}
-											action={
-												canModifyRoles() ? (
-													<Link
-														href="/workspace/roles/new"
-														buttonVariant={ButtonVariant.Outlined}
-														external={false}
-													>
-														Create Role
-													</Link>
-												) : undefined
-											}
-										/>
-									)
+									<EmptyState
+										title="No Roles Created"
+										description={
+											canModifyRoles() ? "Create roles to manage team permissions." : undefined
+										}
+										action={
+											canModifyRoles() ? (
+												<Link
+													href="/workspace/roles/new"
+													buttonVariant={ButtonVariant.Outlined}
+													external={false}
+												>
+													Create Role
+												</Link>
+											) : undefined
+										}
+									/>
 								}
 							>
 								<Table
 									column_grids={["flex-3", "flex-5", "flex-2", "flex-2", "flex-1"]}
 									headings={["Role Name", "Description", "Actions", "", ""]}
+									emptyMessage="No roles found"
 									rows={rolesQuery.data?.roles || []}
 									renderRow={(role) => (
 										<RoleRow role={role} canDelete={canModifyRoles()} onDeleted={refetchRoles} />

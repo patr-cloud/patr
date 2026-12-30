@@ -16,6 +16,8 @@ interface TableProps<TItem> {
 	rows: MaybeAccessor<TItem[]>;
 	/** Table Row Render Function */
 	renderRow?: (item: TItem, index: number) => JSX.Element;
+	/** What the table says when it has no rows. Defaults to "No data found." */
+	emptyMessage?: JSX.Element;
 }
 
 const TableRow = <TItem extends Record<string, unknown>>(props: {
@@ -48,6 +50,7 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 		{
 			class: "",
 			heading_align: "center" as const,
+			emptyMessage: "No data found.",
 		},
 		rawProps
 	);
@@ -77,7 +80,7 @@ const Table = <TItem extends Record<string, unknown>>(rawProps: TableProps<TItem
 							role="row"
 							class="w-full flex justify-center items-center p-md text-grey bg-secondary-light rounded-b-xs"
 						>
-							<td role="cell">No data found.</td>
+							<td role="cell">{props.emptyMessage}</td>
 						</tr>
 					)}
 					<For each={get(props.rows)}>

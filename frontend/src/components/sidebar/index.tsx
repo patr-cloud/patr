@@ -136,6 +136,11 @@ const Sidebar: Component = () => {
 				sidebar.isMobileOpen() ? "translate-x-0" : "-translate-x-full"
 			}`}
 		>
+			<div class="h-14 md:h-16 shrink-0 flex items-center px-4 md:px-0 md:justify-center lg:px-6 lg:justify-start border-b border-white/5">
+				<Link to="/" aria-label="Go to home">
+					<img src="/images/patr-lowercase.png" alt="Patr Cloud" class="h-8 w-auto" />
+				</Link>
+			</div>
 			<nav class="flex-1 overflow-y-auto py-4">
 				<For each={items}>{(item) => <SidebarItem {...item} />}</For>
 			</nav>

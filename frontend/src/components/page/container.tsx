@@ -19,18 +19,9 @@ interface PageContainerProps {
 const PageContainer = (rawProps: ParentProps<PageContainerProps>) => {
 	const props = mergeProps({}, rawProps);
 
-	const heightClass = () =>
-		get(props.fillViewport)
-			? "h-full min-h-0 overflow-hidden"
-			: "min-h-[calc(100vh-56px)] md:min-h-[calc(100vh-64px)]";
+	const heightClass = () => (get(props.fillViewport) ? "h-full min-h-0 overflow-hidden" : "min-h-screen");
 
-	return (
-		<div
-			class={`${heightClass()} ${get(props.class) || ""} bg-secondary p-xs md:p-sm md:pl-0 md:ml-sm flex flex-col`}
-		>
-			{props.children}
-		</div>
-	);
+	return <div class={`${heightClass()} ${get(props.class) || ""} bg-secondary flex flex-col`}>{props.children}</div>;
 };
 
 export default PageContainer;

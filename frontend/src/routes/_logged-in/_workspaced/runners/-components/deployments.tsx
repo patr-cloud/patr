@@ -5,7 +5,6 @@ import {
 	CopyableField,
 	CopyableFieldVariant,
 	EmptyState,
-	NoSearchMatches,
 	Pagination,
 	SearchInput,
 	StatusChip,
@@ -106,20 +105,15 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 					)}
 				>
 					<Show
-						when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
-						fallback={
-							listSearch.isSearching() ? (
-								<NoSearchMatches
-									resource="Deployments"
-									query={listSearch.query}
-									onClear={listSearch.clear}
-								/>
-							) : (
-								<EmptyState title="No deployments on this runner" />
-							)
-						}
+						when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0 || listSearch.isSearching()}
+						fallback={<EmptyState title="No deployments on this runner" />}
 					>
 						<div class="md:hidden flex flex-col gap-2">
+							<Show when={(deploymentsQuery.data?.deployments?.length ?? 0) === 0}>
+								<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+									No deployments found
+								</p>
+							</Show>
 							<For each={deploymentsQuery.data?.deployments || []}>
 								{(item) => <DeploymentCard item={item} />}
 							</For>
@@ -129,6 +123,7 @@ const RunnerDeployments = (props: RunnerDeploymentsProps) => {
 								column_grids={["flex-3", "flex-3", "flex-2", "flex-4"]}
 								rows={deploymentsQuery.data?.deployments || []}
 								headings={["ID", "Name", "Status", "Image"]}
+								emptyMessage="No deployments found"
 								renderRow={(item) => (
 									<tr
 										onClick={() => navigate({ to: `/deployments/${item.id}` })}

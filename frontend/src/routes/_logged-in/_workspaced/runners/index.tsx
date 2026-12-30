@@ -12,7 +12,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -129,7 +128,12 @@ const ListRunnersPage = () => {
 							// that matched nothing.
 							when={isAllowedCreate() && (hasRunners() || listSearch.isSearching())}
 						>
-							<Link href="/runners/new" buttonVariant={ButtonVariant.Outlined} external={false}>
+							<Link
+								href="/runners/new"
+								buttonVariant={ButtonVariant.Outlined}
+								external={false}
+								class="py-1.5! px-3! text-md h-10"
+							>
 								Add Runner
 							</Link>
 						</Show>
@@ -166,38 +170,35 @@ const ListRunnersPage = () => {
 								}
 							>
 								<Show
-									when={(runnersQuery.data?.runners?.length ?? 0) > 0}
+									when={(runnersQuery.data?.runners?.length ?? 0) > 0 || listSearch.isSearching()}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Runners"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Runners Added"
-												description={
-													isAllowedCreate()
-														? "Connect your infrastructure to start deploying."
-														: undefined
-												}
-												action={
-													isAllowedCreate() ? (
-														<Link
-															href="/runners/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Add Runner
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Runners Added"
+											description={
+												isAllowedCreate()
+													? "Connect your infrastructure to start deploying."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/runners/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Runner
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<div class="md:hidden flex flex-col gap-2">
+										<Show when={(runnersQuery.data?.runners?.length ?? 0) === 0}>
+											<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+												No runners found
+											</p>
+										</Show>
 										<For each={runnersQuery.data?.runners || []}>
 											{(item) => <RunnerCard item={item} />}
 										</For>
@@ -207,6 +208,7 @@ const ListRunnersPage = () => {
 											column_grids={["flex-3", "flex-2", "flex-2", "flex-2", "flex-3"]}
 											rows={runnersQuery.data?.runners || []}
 											headings={["Name", "Status", "Version", "Last Seen", "ID"]}
+											emptyMessage="No runners found"
 											renderRow={(item) => {
 												const goToDetail = () =>
 													navigate({

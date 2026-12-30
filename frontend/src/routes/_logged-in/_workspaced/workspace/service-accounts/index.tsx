@@ -7,7 +7,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	Pagination,
@@ -108,40 +107,36 @@ const ListServiceAccounts = () => {
 								}
 							>
 								<Show
-									when={(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0}
+									when={
+										(serviceAccountsQuery.data?.serviceAccounts.length ?? 0) > 0 ||
+										listSearch.isSearching()
+									}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Service Accounts"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Service Accounts Created"
-												description={
-													isCreateAllowed()
-														? "Create a service account to give CI pipelines and other automation their own token and roles."
-														: undefined
-												}
-												action={
-													isCreateAllowed() ? (
-														<Link
-															href="/workspace/service-accounts/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Create Service Account
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Service Accounts Created"
+											description={
+												isCreateAllowed()
+													? "Create a service account to give CI pipelines and other automation their own token and roles."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/workspace/service-accounts/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Service Account
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<Table
 										column_grids={["flex-3", "flex-5"]}
 										headings={["Name", "Description"]}
+										emptyMessage="No service accounts found"
 										rows={serviceAccountsQuery.data?.serviceAccounts || []}
 										renderRow={(serviceAccount) => (
 											<tr

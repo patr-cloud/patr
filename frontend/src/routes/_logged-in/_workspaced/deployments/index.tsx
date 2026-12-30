@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { useNavigate, Link as RouterLink } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { FiLink } from "solid-icons/fi";
+import { FiChevronDown, FiLink } from "solid-icons/fi";
 import { createEffect, createMemo, ErrorBoundary, For, Show, Suspense } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
 import {
@@ -12,7 +12,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -179,7 +178,12 @@ const ListDeploymentsPage = () => {
 							// that matched nothing.
 							when={isAllowedCreate() && (hasDeployments() || listSearch.isSearching())}
 						>
-							<Link href="/deployments/new" buttonVariant={ButtonVariant.Outlined} external={false}>
+							<Link
+								href="/deployments/new"
+								buttonVariant={ButtonVariant.Outlined}
+								external={false}
+								class="py-1.5! px-3! text-md h-10"
+							>
 								Create Deployment
 							</Link>
 						</Show>
@@ -189,12 +193,37 @@ const ListDeploymentsPage = () => {
 				<PageContainerBody class="flex flex-col">
 					{/* Outside the Suspense, so the box keeps focus while results load. */}
 					<Show when={hasDeployments() || listSearch.isSearching()}>
-						<SearchInput
-							id="deployment-search"
-							placeholder="Search deployments"
-							value={listSearch.text}
-							onInput={listSearch.setText}
-						/>
+						<div class="flex flex-col md:flex-row md:gap-md">
+							<div class="md:w-1/2">
+								<SearchInput
+									id="deployment-search"
+									placeholder="Search deployments"
+									value={listSearch.text}
+									onInput={listSearch.setText}
+								/>
+							</div>
+							{/* Mock filters and sorting: not wired up yet. */}
+							<div class="md:w-1/2 mb-md flex items-stretch justify-end gap-2">
+								<For
+									each={[
+										{ label: "Status", value: "All" },
+										{ label: "Runner", value: "All" },
+										{ label: "Sort", value: "Newest" },
+									]}
+								>
+									{(control) => (
+										<button
+											type="button"
+											class="flex items-center gap-2 px-md py-xs rounded-xs border border-secondary-medium bg-secondary-light text-sm font-thin hover:border-primary transition-colors"
+										>
+											<span class="text-grey">{control.label}:</span>
+											<span class="text-white">{control.value}</span>
+											<FiChevronDown size={14} class="text-grey" />
+										</button>
+									)}
+								</For>
+							</div>
+						</div>
 					</Show>
 					{/* Keeps the pagination pinned to the bottom, below the search box. */}
 					<div class="flex-1 min-h-0 flex flex-col justify-between">
@@ -217,38 +246,38 @@ const ListDeploymentsPage = () => {
 								}
 							>
 								<Show
-									when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
+									when={
+										(deploymentsQuery.data?.deployments?.length ?? 0) > 0 ||
+										listSearch.isSearching()
+									}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Deployments"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Deployments Added"
-												description={
-													isAllowedCreate()
-														? "Deploy a containerized application to get started."
-														: undefined
-												}
-												action={
-													isAllowedCreate() ? (
-														<Link
-															href="/deployments/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Create Deployment
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Deployments Added"
+											description={
+												isAllowedCreate()
+													? "Deploy a containerized application to get started."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/deployments/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Deployment
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<div class="md:hidden flex flex-col gap-2">
+										<Show when={(deploymentsQuery.data?.deployments?.length ?? 0) === 0}>
+											<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+												No deployments found
+											</p>
+										</Show>
 										<For each={deploymentsQuery.data?.deployments || []}>
 											{(item) => (
 												<DeploymentCard
@@ -263,6 +292,7 @@ const ListDeploymentsPage = () => {
 											column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
 											rows={deploymentsQuery.data?.deployments || []}
 											headings={["Name", "Status", "Runner", "ID"]}
+											emptyMessage="No deployments found"
 											renderRow={(item) => (
 												<DeploymentListRow
 													item={item}

@@ -16,7 +16,6 @@ import {
 	Input,
 	InputDropdown,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -467,39 +466,23 @@ const DomainInfo = () => {
 										/>
 									</div>
 								</Show>
-								<Show
-									when={hasManagedUrls() || !listSearch.isSearching()}
-									fallback={
-										<div class="w-full">
-											<NoSearchMatches
-												resource="Managed URLs"
-												query={listSearch.query}
-												onClear={listSearch.clear}
+								<Table
+									column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
+									rows={managedUrlsQuery.data?.urls || []}
+									headings={["URL", "Type", "Served by Patr", "Actions"]}
+									emptyMessage={listSearch.isSearching() ? "No managed URLs found" : "No data found."}
+									renderRow={(item) =>
+										domainInfoQuery.data && (
+											<ManageUrlRow
+												domainInfo={domainInfoQuery.data}
+												managedUrl={item}
+												onUpdate={refetchManagedUrls}
+												deploymentName={deploymentName}
 											/>
-										</div>
+										)
 									}
-								>
-									<Table
-										column_grids={["flex-4", "flex-4", "flex-2", "flex-2"]}
-										rows={managedUrlsQuery.data?.urls || []}
-										headings={["URL", "Type", "Served by Patr", "Actions"]}
-										renderRow={(item) =>
-											domainInfoQuery.data && (
-												<ManageUrlRow
-													domainInfo={domainInfoQuery.data}
-													managedUrl={item}
-													onUpdate={refetchManagedUrls}
-													deploymentName={deploymentName}
-												/>
-											)
-										}
-									/>
-									<Pagination
-										class="w-full"
-										state={pagination}
-										loading={managedUrlsQuery.isFetching}
-									/>
-								</Show>
+								/>
+								<Pagination class="w-full" state={pagination} loading={managedUrlsQuery.isFetching} />
 							</div>
 						</PageContainerBody>
 					</Show>

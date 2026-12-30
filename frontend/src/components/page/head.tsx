@@ -2,6 +2,7 @@ import { For, JSX, mergeProps, Show } from "solid-js";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
 import Link from "~/components/link";
+import UserDropdown from "~/components/user-dropdown";
 
 export interface HeadTabProps {
 	/** Additional CSS classes for the tab container */
@@ -46,7 +47,7 @@ const HeadTab = (rawProps: HeadTabProps) => {
 								props.onTabChange(item.value);
 							}
 						}}
-						class={`pb-2 px-2 border-b-2 ${
+						class={`pb-2 px-2 first:px-0 last:px-0 border-b-2 ${
 							get(props.tab) === item.value ? "border-primary" : "border-none"
 						} ${get(props.buttonClass)} ${get(item.class) || ""}`}
 					>
@@ -90,20 +91,24 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 			  made it claim the whole container, leaving the body a few pixels once
 			  a page stopped growing with its content. It only ever wanted its
 			  natural height. */}
-			<header class={`shrink-0 bg-secondary-light rounded-t-xs p-md py-md md:p-xl md:py-lg ${props.class}`}>
+			<header
+				class={`shrink-0 bg-secondary-dark p-md py-md md:px-4 md:py-2 ${
+					props.bottomContent ? "" : "border-b border-border-color"
+				} ${props.class}`}
+			>
 				<div class="mx-auto w-full max-w-300 flex flex-col items-start gap-3 md:flex-row md:justify-between md:items-center md:gap-2">
 					<div class="flex flex-col gap-2 justify-start min-w-0 w-full md:w-auto">
-						<div class="flex gap-4 items-center select-none flex-wrap">
+						<div class="flex gap-3 items-center select-none flex-wrap">
 							<For each={props.breadcrumbs}>
 								{(crumb, index) => {
 									return (
 										<>
 											<Show when={index() !== 0}>
-												<span class="text-xl text-white">&gt;</span>
+												<span class="text-lg text-white">&gt;</span>
 											</Show>
 
 											<h1
-												class={`text-xl ${crumb.url ? "text-primary cursor-pointer" : "text-white"}`}
+												class={`text-lg ${crumb.url ? "text-primary cursor-pointer" : "text-white"}`}
 											>
 												{crumb.url ? <Link href={crumb.url}>{crumb.label}</Link> : crumb.label}
 											</h1>
@@ -112,15 +117,16 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 								}}
 							</For>
 						</div>
-
-						<p class="text-grey text-xs">{props.subText}</p>
 					</div>
 
-					<div class="w-full md:w-auto flex flex-wrap gap-2">{props.actions?.()}</div>
+					<div class="self-end md:self-auto md:h-10 flex items-center gap-2">
+						<div class="flex flex-wrap gap-2">{props.actions?.()}</div>
+						<UserDropdown />
+					</div>
 				</div>
 			</header>
 			{props.bottomContent && (
-				<div class="bg-secondary-light px-md md:px-xl">
+				<div class="bg-secondary-dark px-md md:px-4 border-b border-border-color">
 					<div class="mx-auto w-full max-w-300 overflow-x-auto">{props.bottomContent?.()}</div>
 				</div>
 			)}

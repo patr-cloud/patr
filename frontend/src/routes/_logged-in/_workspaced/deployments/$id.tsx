@@ -215,7 +215,7 @@ const DeploymentInfo = () => {
 								subText="A deployment represents a containerized application running on a runner."
 								class="justify-between items-center"
 								actions={() => (
-									<div class="flex items-center justify-end gap-4">
+									<div class="flex items-center justify-end gap-2">
 										<Show when={deploymentData()?.status}>
 											<StatusChip
 												status={deploymentData()!.status}

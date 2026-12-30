@@ -19,7 +19,6 @@ import {
 	Pagination,
 	StatusChip,
 	LoadingSpinner,
-	NoSearchMatches,
 	SearchInput,
 } from "~/components";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
@@ -250,7 +249,12 @@ const ListDomainsPage = () => {
 							// that matched nothing.
 							when={isCreateAllowed() && (hasDomains() || listSearch.isSearching())}
 						>
-							<Link href="/domains/new" buttonVariant={ButtonVariant.Outlined} external={false}>
+							<Link
+								href="/domains/new"
+								buttonVariant={ButtonVariant.Outlined}
+								external={false}
+								class="py-1.5! px-3! text-md h-10"
+							>
 								Add Domain
 							</Link>
 						</Show>
@@ -287,38 +291,35 @@ const ListDomainsPage = () => {
 								}
 							>
 								<Show
-									when={(domainsQuery.data?.domains?.length ?? 0) > 0}
+									when={(domainsQuery.data?.domains?.length ?? 0) > 0 || listSearch.isSearching()}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Domains"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Domains Added"
-												description={
-													isCreateAllowed()
-														? "Register a custom domain to route traffic to your deployments."
-														: undefined
-												}
-												action={
-													isCreateAllowed() ? (
-														<Link
-															href="/domains/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Add Domain
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Domains Added"
+											description={
+												isCreateAllowed()
+													? "Register a custom domain to route traffic to your deployments."
+													: undefined
+											}
+											action={
+												isCreateAllowed() ? (
+													<Link
+														href="/domains/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Add Domain
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<div class="md:hidden flex flex-col gap-2">
+										<Show when={(domainsQuery.data?.domains?.length ?? 0) === 0}>
+											<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+												No domains found
+											</p>
+										</Show>
 										<For each={domainsQuery.data?.domains || []}>
 											{(item) => <DomainCard item={item} />}
 										</For>
@@ -328,6 +329,7 @@ const ListDomainsPage = () => {
 											column_grids={["flex-5", "flex-4"]}
 											rows={domainsQuery.data?.domains || []}
 											headings={["Domain", "Status"]}
+											emptyMessage="No domains found"
 											renderRow={(item) => {
 												const goToDetail = () => navigate({ to: `/domains/${item.id}` });
 												return (

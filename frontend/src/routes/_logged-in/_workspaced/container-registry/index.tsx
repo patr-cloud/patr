@@ -8,7 +8,6 @@ import {
 	EmptyState,
 	Link,
 	LoadingSpinner,
-	NoSearchMatches,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -119,6 +118,7 @@ const ListContainerRepositories = () => {
 									href="/container-registry/new"
 									buttonVariant={ButtonVariant.Outlined}
 									external={false}
+									class="py-1.5! px-3! text-md h-10"
 								>
 									Create Repository
 								</Link>
@@ -158,38 +158,38 @@ const ListContainerRepositories = () => {
 								}
 							>
 								<Show
-									when={(repositoriesQuery.data?.repositories?.length ?? 0) > 0}
+									when={
+										(repositoriesQuery.data?.repositories?.length ?? 0) > 0 ||
+										listSearch.isSearching()
+									}
 									fallback={
-										listSearch.isSearching() ? (
-											<NoSearchMatches
-												resource="Repositories"
-												query={listSearch.query}
-												onClear={listSearch.clear}
-											/>
-										) : (
-											<EmptyState
-												title="No Container Repositories Yet"
-												description={
-													isAllowedCreate()
-														? "Create one to store your container images."
-														: undefined
-												}
-												action={
-													isAllowedCreate() ? (
-														<Link
-															href="/container-registry/new"
-															buttonVariant={ButtonVariant.Outlined}
-															external={false}
-														>
-															Create Repository
-														</Link>
-													) : undefined
-												}
-											/>
-										)
+										<EmptyState
+											title="No Container Repositories Yet"
+											description={
+												isAllowedCreate()
+													? "Create one to store your container images."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/container-registry/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Repository
+													</Link>
+												) : undefined
+											}
+										/>
 									}
 								>
 									<div class="md:hidden flex flex-col gap-2">
+										<Show when={(repositoriesQuery.data?.repositories?.length ?? 0) === 0}>
+											<p class="p-md text-center text-grey bg-secondary-light rounded-xs">
+												No repositories found
+											</p>
+										</Show>
 										<For each={repositoriesQuery.data?.repositories || []}>
 											{(item) => <RepositoryCard item={item} />}
 										</For>
@@ -198,6 +198,7 @@ const ListContainerRepositories = () => {
 										<Table
 											column_grids={["flex-2", "flex-2", "flex-1", "flex-2"]}
 											headings={["Repository", "Created", "Last Updated", "Size"]}
+											emptyMessage="No repositories found"
 											rows={repositoriesQuery.data?.repositories || []}
 											renderRow={(repo: WithId<ContainerRepository>) => (
 												<tr

@@ -55,7 +55,6 @@ import OtpInput from "~/components/otp-input";
 import ChipInput from "~/components/chip-input";
 import PasswordStrength from "~/components/password-strength";
 import Sidebar from "~/components/sidebar";
-import TopBar from "~/components/top-bar";
 import UnsavedChangesGuard from "~/components/unsaved-changes-guard";
 export {
 	Alert,
@@ -118,6 +117,5 @@ export {
 	ChipInput,
 	PasswordStrength,
 	Sidebar,
-	TopBar,
 	UnsavedChangesGuard,
 };
