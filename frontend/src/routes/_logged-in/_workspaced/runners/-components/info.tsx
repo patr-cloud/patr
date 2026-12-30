@@ -191,8 +191,9 @@ const RunnerInfo = (props: RunnerInfoProps) => {
 							/>
 							<Collapse when={outdated()}>
 								<p class="pt-xs text-xs text-grey">
-									Run <code class="text-white font-log">patr upgrade</code> on the runner host to
-									update.
+									Run <code class="text-white font-log">patr upgrade</code> and then&nbsp;
+									<code class="text-white font-log">sudo systemctl restart patr-docker-runner</code>
+									&nbsp;on the runner host to update.
 								</p>
 							</Collapse>
 						</div>

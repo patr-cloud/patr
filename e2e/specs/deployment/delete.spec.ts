@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
@@ -8,10 +7,6 @@ import { HYDRATION_TIMEOUT } from '@/helpers/config';
 
 // Covers the delete confirmation modal's UI. The modal is the shared
 // DeleteModal, so this stands in for every resource's delete.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > delete [UI]', () => {
 	test('the confirmation input is focused when the modal opens', async ({ browser, api }) => {

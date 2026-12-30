@@ -22,7 +22,7 @@ async fn mount_history(server: &MockServer, ids: &Ids) {
 		ids.deployment,
 		Deployment {
 			current_live_digest: Some(LIVE.to_string()),
-			..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27")
+			..external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27")
 		},
 	);
 

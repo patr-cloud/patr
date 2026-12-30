@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
@@ -34,10 +33,6 @@ import { expectToast, expectUrl } from '@/helpers/ui/workspace';
 // can read OpenBao directly. Here we cover the dashboard: edits land, a
 // rotation bumps `lastUpdated` while a rename doesn't, the value field stays
 // hidden until asked for, and delete behaves.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function withDetail(
 	browser: import('@playwright/test').Browser,

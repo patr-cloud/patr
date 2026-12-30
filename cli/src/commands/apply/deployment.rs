@@ -235,8 +235,8 @@ pub async fn apply(
 	if let Some(deployment_id) = id.or(deployment_id) {
 		// The update route takes the whole object and rewrites every field, so
 		// anything the config file can't describe has to be read back and sent
-		// as-is, or applying would revert it. Machine type and volumes aren't
-		// part of the IaaC schema.
+		// as-is, or applying would revert it. Volumes aren't part of the IaaC
+		// schema.
 		let existing = make_request(
 			instance,
 			ApiRequest::<GetDeploymentInfoRequest>::builder()
@@ -278,7 +278,6 @@ pub async fn apply(
 			name: name.clone(),
 			image_tag,
 			runner,
-			machine_type: existing.deployment.machine_type,
 			running_details: DeploymentRunningDetails {
 				volumes: existing.running_details.volumes,
 				..running_details
@@ -311,29 +310,7 @@ pub async fn apply(
 		eprintln!("Deployment `{name}` (with ID `{deployment_id}`) updated");
 	} else {
 		// If no ID is provided and no deployment is found by name, create a new
-		// deployment. The machine type isn't part of the IaaC schema, so a new
-		// deployment lands on whichever one the workspace lists first.
-		let machine_type = make_request(
-			instance,
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: constants::USER_AGENT,
-				})
-				.build(),
-		)
-		.await?
-		.body
-		.machine_types
-		.into_iter()
-		.next()
-		.ok_or_else(|| {
-			AppError::IaacError(IaacError::ResourceNotFound(
-				"No deployment machine types found in workspace".to_string(),
-			))
-		})?
-		.id;
-
+		// deployment.
 		if dry_run {
 			eprintln!("Would create new deployment `{name}`");
 			return Ok(());
@@ -354,7 +331,6 @@ pub async fn apply(
 					registry,
 					image_tag,
 					runner,
-					machine_type,
 					running_details,
 					deploy_on_create: true,
 				})

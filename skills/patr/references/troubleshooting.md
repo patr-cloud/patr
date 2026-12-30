@@ -22,6 +22,7 @@ do, do that.
 | `resourceDoesNotExist` for something the user says is there | It is in another workspace, or the token can't see it. | Check the workspace, then "The token can't do it" below. |
 | `resourceInUse` | Something else still depends on it. | Remove or move what depends on it first, such as the deployments on a runner. |
 | `internalServerError` with a message about a connection | The request never arrived. | Check the network and try again. |
+| `internalServerError` with `error decoding response body` | The CLI is older than the server and can't read its answer. | "Upgrade" in `SKILL.md`, then the command again. |
 
 ## The token can't do it
 

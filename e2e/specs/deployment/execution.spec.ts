@@ -1,7 +1,6 @@
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import { waitFor } from '@/helpers/process';
 import {
@@ -43,10 +42,6 @@ function dockerVersionOf(testInfo: {
 }): DockerVersion {
 	return (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > execution @docker', () => {
 	test('a Patr-image deployment runs and exposes its env var through the ingress', async ({
@@ -125,7 +120,6 @@ test.describe('deployment > execution @docker', () => {
 					imageName: 'traefik/whoami',
 					imageTag: 'latest',
 					runner: runner.runnerId,
-					machineType: 'b3cf3771fa394281bfdfeb2e65a061b6',
 					deployOnPush: false,
 					minHorizontalScale: 1,
 					maxHorizontalScale: 1,
@@ -307,7 +301,6 @@ test.describe('deployment > execution @docker', () => {
 					imageName: 'traefik/whoami',
 					imageTag: 'latest',
 					runner: runner.runnerId,
-					machineType: 'b3cf3771fa394281bfdfeb2e65a061b6',
 					deployOnPush: false,
 					minHorizontalScale: 1,
 					maxHorizontalScale: 1,

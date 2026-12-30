@@ -563,7 +563,6 @@ async fn ask_changes(
 							name: name.clone(),
 							image_tag: tag.clone(),
 							runner: runner.0,
-							machine_type: deployment.machine_type,
 							running_details: edited.clone(),
 						},
 					)
@@ -771,7 +770,6 @@ impl Command for UpdateDeployment {
 				name,
 				image_tag: tag.unwrap_or(deployment.data.image_tag),
 				runner,
-				machine_type: deployment.data.machine_type,
 				running_details: DeploymentRunningDetails {
 					deploy_on_push: deploy_on_push.unwrap_or(current.deploy_on_push),
 					min_horizontal_scale,

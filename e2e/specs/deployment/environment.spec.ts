@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { expectToast } from '@/helpers/ui/workspace';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
@@ -34,10 +33,6 @@ import {
 // we cover the UI: the tab saves, values that look like credentials are
 // flagged, converting one turns its row into a secret reference, and Update
 // only enables once there is something to save.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function setup(api: import('@/prelude').ApiClient, opts: Record<string, unknown> = {}) {
 	const user = await createUserWithWorkspace(api);

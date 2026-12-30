@@ -41,7 +41,6 @@ struct Ids {
 	workspace: Uuid,
 	deployment: Uuid,
 	runner: Uuid,
-	machine_type: Uuid,
 }
 
 impl Ids {
@@ -50,7 +49,6 @@ impl Ids {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			deployment: Uuid::parse_str("00000000000000000000000000000002").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000003").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000004").unwrap(),
 		}
 	}
 }
@@ -61,7 +59,7 @@ impl Ids {
 async fn mount_lookups(server: &MockServer, ids: &Ids, runner_info: ResponseTemplate) {
 	let deployment = WithId::new(
 		ids.deployment,
-		external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
+		external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27"),
 	);
 
 	mount_deployment_list(server, ids.workspace, vec![deployment.clone()]).await;
@@ -118,7 +116,7 @@ async fn mount_status(
 				ids.deployment,
 				Deployment {
 					status,
-					..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27")
+					..external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27")
 				},
 			),
 			running_details: running_details_with_volume(),

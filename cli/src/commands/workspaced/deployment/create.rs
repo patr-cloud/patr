@@ -18,9 +18,6 @@ use super::{
 };
 use crate::prelude::*;
 
-/// The machine type every deployment is created with, which is the one the
-/// dashboard creates them with
-const MACHINE_TYPE: &str = "b3cf3771fa394281bfdfeb2e65a061b6";
 /// The registry of Docker Hub
 const DOCKER_HUB: &str = "docker.io";
 
@@ -705,9 +702,6 @@ impl Command for CreateDeployment {
 					registry,
 					image_tag: tag,
 					runner,
-					machine_type: MACHINE_TYPE
-						.parse::<Uuid>()
-						.map_err(|error| AppError::ParseError(error.to_string()))?,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push,
 						min_horizontal_scale,

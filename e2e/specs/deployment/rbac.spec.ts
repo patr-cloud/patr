@@ -8,7 +8,6 @@ import {
 	getPermissionId,
 } from '@/prelude';
 import type { ApiClient, UserHandle } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI, patrDeploymentBody } from '@/helpers/deployment-api';
@@ -33,10 +32,6 @@ import {
 // Here we cover dashboard control-visibility + NoPermissionsPage.
 
 type Owner = UserHandle & { workspaceId: string };
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function permId(api: ApiClient, owner: Owner, name: string): Promise<string> {
 	return getPermissionId(api, owner.accessToken, owner.workspaceId, owner.clientIp, name);

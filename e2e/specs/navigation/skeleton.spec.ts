@@ -9,7 +9,6 @@ import {
 	loginAs,
 } from '@/prelude';
 import type { ApiClient, UserHandle } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
 import { addDomainAPI } from '@/helpers/domain-api';
 import { createManagedUrlAPI, createVerifiedDomain } from '@/helpers/managed-url-api';
@@ -52,7 +51,6 @@ async function withPage(
 /** Two of everything that has a list, so that the space between rows counts too. */
 async function seedLists(api: ApiClient, user: Owner) {
 	const ws = user.workspaceId;
-	await seedMachineType();
 	const viewDeployments = await getPermissionId(
 		api,
 		user.accessToken,

@@ -62,7 +62,10 @@ impl Command for RunnerInfo {
 
 		let mut text = table.to_string();
 		if super::is_outdated(&runner.data, &api_version) {
-			text.push_str("\nRun `patr upgrade` on the runner's host to update it.");
+			text.push_str(
+				"\nRun `patr upgrade` and then `sudo systemctl restart patr-docker-runner` on the \
+				 runner's host to update it.",
+			);
 		}
 
 		Ok(Output {

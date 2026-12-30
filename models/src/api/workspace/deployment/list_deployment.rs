@@ -30,7 +30,6 @@ macros::declare_api_endpoint!(
 		/// registry - The deployment registry (patr registry or docker registry)
 		/// image_tag - The deployment image tag
 		/// region - The deployment region
-		/// machine_type - The deployment machine type corresponding to CPU and RAM
 		/// current_live_digest - The current live digest running
 		pub deployments: Vec<WithId<Deployment>>,
 	},

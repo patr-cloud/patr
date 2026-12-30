@@ -28,7 +28,6 @@ import {
 } from "~/bindings";
 import PortInput from "./-components/port";
 import { createFormAction } from "~/hooks";
-import { Uuid } from "~/utils/func";
 import {
 	useRunnersInfiniteQuery,
 	useContainerRegistriesInfiniteQuery,
@@ -119,7 +118,6 @@ const CreateDeploymentPage = () => {
 			name: name(),
 			imageTag: imageTag(),
 			runner: runner(),
-			machineType: Uuid("b3cf3771-fa39-4281-bfdf-eb2e65a061b6"),
 			minHorizontalScale: minScale(),
 			maxHorizontalScale: maxScale(),
 			environmentVariables: envVars(),

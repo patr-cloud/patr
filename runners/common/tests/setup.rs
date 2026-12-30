@@ -68,7 +68,6 @@ pub fn test_deployment(runner_id: Uuid) -> (Deployment, DeploymentRunningDetails
 			should_run: true,
 			runner: runner_id,
 			current_live_digest: None,
-			machine_type: Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap(),
 		},
 		DeploymentRunningDetails {
 			deploy_on_push: false,

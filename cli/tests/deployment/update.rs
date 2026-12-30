@@ -75,7 +75,7 @@ async fn mount(details: DeploymentRunningDetails) -> &'static MockServer {
 	let server = setup::reset().await;
 	let deployment = WithId::new(
 		ids.deployment,
-		external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
+		external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27"),
 	);
 
 	mount_deployment_list(server, ids.workspace, vec![deployment.clone()]).await;
@@ -154,7 +154,7 @@ async fn refused(details: DeploymentRunningDetails, args: &[&str]) -> String {
 }
 
 /// The API replaces the whole deployment, so what isn't given is sent back
-/// as it is, with the machine type, which no flag sets.
+/// as it is.
 #[tokio::test]
 async fn changes_the_tag_and_sends_the_rest_back() {
 	let ids = Ids::new();
@@ -168,7 +168,6 @@ async fn changes_the_tag_and_sends_the_rest_back() {
 			name: DEPLOYMENT_NAME.to_string(),
 			image_tag: "1.28".to_string(),
 			runner: ids.runner,
-			machine_type: ids.machine_type,
 			running_details: current_with_a_volume(),
 		}
 	);
@@ -467,7 +466,6 @@ async fn edits_a_part_and_saves_on_a_terminal() {
 			name: DEPLOYMENT_NAME.to_string(),
 			image_tag: "1.27.1".to_string(),
 			runner: ids.runner,
-			machine_type: ids.machine_type,
 			running_details: current(),
 		}
 	);

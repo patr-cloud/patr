@@ -35,7 +35,6 @@ pub async fn upsert_deployment_in_database(
 				status: _,
 				should_run,
 				runner: _,
-				machine_type,
 				current_live_digest,
 			},
 	}: WithId<Deployment>,
@@ -71,7 +70,6 @@ pub async fn upsert_deployment_in_database(
 				repository_id,
 				image_tag,
 				should_run,
-				machine_type,
 				min_horizontal_scale,
 				max_horizontal_scale,
 				deploy_on_push,
@@ -96,14 +94,13 @@ pub async fn upsert_deployment_in_database(
 				$8,
 				$9,
 				$10,
+				NULL,
+				NULL,
+				NULL,
+				NULL,
+				NULL,
+				NULL,
 				$11,
-				NULL,
-				NULL,
-				NULL,
-				NULL,
-				NULL,
-				NULL,
-				$12,
 				NULL
 			)
 		ON CONFLICT(id) DO UPDATE SET
@@ -113,7 +110,6 @@ pub async fn upsert_deployment_in_database(
 			repository_id = excluded.repository_id,
 			image_tag = excluded.image_tag,
 			should_run = excluded.should_run,
-			machine_type = excluded.machine_type,
 			min_horizontal_scale = excluded.min_horizontal_scale,
 			max_horizontal_scale = excluded.max_horizontal_scale,
 			deploy_on_push = excluded.deploy_on_push,
@@ -133,7 +129,6 @@ pub async fn upsert_deployment_in_database(
 		registry.repository_id(),
 		image_tag.to_string(),
 		should_run,
-		machine_type,
 		min_horizontal_scale,
 		max_horizontal_scale,
 		deploy_on_push,
@@ -720,7 +715,6 @@ pub async fn get_local_deployment_info(
 			should_run,
 			min_horizontal_scale,
 			max_horizontal_scale,
-			machine_type,
 			deploy_on_push,
 			startup_probe_port,
 			startup_probe_path,
@@ -747,7 +741,6 @@ pub async fn get_local_deployment_info(
 	let name = row.name;
 	let image_tag = row.image_tag;
 	let should_run = row.should_run;
-	let machine_type = row.machine_type;
 	let current_live_digest = row.current_live_digest;
 
 	let deploy_on_push = row.deploy_on_push;
@@ -790,7 +783,6 @@ pub async fn get_local_deployment_info(
 			// Dummy runner ID — the runner isn't stored in the local database
 			runner: Uuid::nil(),
 			current_live_digest,
-			machine_type,
 		},
 		DeploymentRunningDetails {
 			deploy_on_push,

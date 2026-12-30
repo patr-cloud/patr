@@ -1132,28 +1132,6 @@ async fn api_token_view_permission_denies_create() {
 		.await;
 	let token_bearer = BearerToken::from_str(&api_token.token).unwrap();
 
-	// Pick any machine type to satisfy the request body schema.
-	use models::api::workspace::deployment::{
-		ListAllDeploymentMachineTypePath,
-		ListAllDeploymentMachineTypeRequest,
-		ListAllDeploymentMachineTypeRequestHeaders,
-		ListAllDeploymentMachineTypeResponse,
-	};
-	let machine_types = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-	let machine_type_id = machine_types.response.machine_types[0].id;
-
 	let response = setup
 		.make_api_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -1172,7 +1150,6 @@ async fn api_token_view_permission_denies_create() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: machine_type_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,

@@ -1,7 +1,6 @@
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import { createDeploymentAPI, stopDeploymentAPI } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus, deploymentDefaultUrlHost } from '@/helpers/deployment';
@@ -39,10 +38,6 @@ async function hitUntil(
 	}
 	return res;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('cross-feature > ordering @docker', () => {
 	test('two deployments on one runner each serve on their own ingress host', async ({

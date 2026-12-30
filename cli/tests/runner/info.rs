@@ -23,7 +23,7 @@ async fn says_when_the_runner_is_behind_the_api() {
 		&ids.runner.to_string(),
 		"✅ Connected",
 		"0.1.0 (update available)",
-		"Run `patr upgrade` on the runner's host to update it.",
+		"Run `patr upgrade` and then `sudo systemctl restart patr-docker-runner` on the runner's host to update it.",
 	] {
 		assert!(output.text.contains(shown), "{}", output.text);
 	}

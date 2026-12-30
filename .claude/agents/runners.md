@@ -43,7 +43,7 @@ For the feature in front of you:
 3. Protect what's already running:
    - Desired state stored before the feature, which lacks the new field, must default to the old behaviour.
    - A runner upgrading its binary has to migrate its SQLite cleanly.
-   - An upgrade must not change config names or task specs for deployments that didn't change, which would roll every service. A new field in what's hashed applies every deployment again once, which is harmless only if the spec it builds is the same. A changed spec needs a `SPEC_VERSION` bump, and that rolls everything on every runner, so say so.
+   - An upgrade must not change config names or task specs for deployments that didn't change, which would roll every service. A field added to or removed from what's hashed applies every deployment again once, which is harmless only if the spec it builds is the same. A changed spec needs a `SPEC_VERSION` bump, and that rolls everything on every runner, so say so.
    - An older runner receiving messages from a newer API must not crash.
 4. Then look sideways:
    - shared `models` changes that break exhaustive destructuring;

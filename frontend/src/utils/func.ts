@@ -90,10 +90,6 @@ const Jsx = (element: JSX.Element) => {
 	return () => element;
 };
 
-function Uuid(value: string) {
-	return value.replaceAll("-", "");
-}
-
 function variantBgClass(styleVariant: string) {
 	switch (styleVariant) {
 		case "light":
@@ -385,7 +381,6 @@ const formatDate = (date: Date | string): string => {
 export {
 	get,
 	Jsx,
-	Uuid,
 	variantBgClass,
 	getColorClasses,
 	buttonVariantClass,

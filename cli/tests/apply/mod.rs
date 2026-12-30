@@ -60,38 +60,6 @@ pub async fn mount_runner(server: &MockServer, workspace_id: Uuid, runner_id: Uu
 		.await;
 }
 
-/// Mount `GET /workspace/{id}/deployment/machine-type`.
-///
-/// The first entry is deliberately *not* the one existing deployments in these
-/// tests run on, so a carried-over machine type is distinguishable from the
-/// list-first fallback the create path uses.
-pub async fn mount_machine_types(server: &MockServer, workspace_id: Uuid, first: Uuid, rest: Uuid) {
-	Mock::given(method("GET"))
-		.and(path(format!(
-			"/workspace/{workspace_id}/deployment/machine-type"
-		)))
-		.respond_with(setup::success(ListAllDeploymentMachineTypeResponse {
-			machine_types: vec![
-				WithId::new(
-					first,
-					DeploymentMachineType {
-						cpu_count: 1,
-						memory_count: 4,
-					},
-				),
-				WithId::new(
-					rest,
-					DeploymentMachineType {
-						cpu_count: 4,
-						memory_count: 32,
-					},
-				),
-			],
-		}))
-		.mount(server)
-		.await;
-}
-
 /// Mount `GET /workspace/{id}/deployment` returning `deployments`.
 pub async fn mount_deployment_list(
 	server: &MockServer,
@@ -204,12 +172,7 @@ pub async fn mount_deployment_create(server: &MockServer, workspace_id: Uuid, de
 
 /// An external-registry deployment, so tests don't need the Patr
 /// container-repository lookup.
-pub fn external_deployment(
-	name: &str,
-	runner_id: Uuid,
-	machine_type: Uuid,
-	image_tag: &str,
-) -> Deployment {
+pub fn external_deployment(name: &str, runner_id: Uuid, image_tag: &str) -> Deployment {
 	Deployment {
 		name: name.to_string(),
 		registry: DeploymentRegistry::External {
@@ -220,7 +183,6 @@ pub fn external_deployment(
 		status: DeploymentStatus::Observed(ObservedDeploymentStatus::Running),
 		should_run: true,
 		runner: runner_id,
-		machine_type,
 		current_live_digest: None,
 	}
 }

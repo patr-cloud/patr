@@ -44,18 +44,6 @@ pub async fn initialize_deployment_tables(
 
 	query!(
 		r#"
-		CREATE TABLE deployment_machine_type(
-			id UUID NOT NULL,
-			cpu_count SMALLINT NOT NULL,
-			memory_count BIGINT NOT NULL /* Multiples of 0.25 GB */
-		);
-		"#
-	)
-	.execute(&mut *connection)
-	.await?;
-
-	query!(
-		r#"
 		CREATE TYPE EXPOSED_PORT_TYPE AS ENUM(
 			'http'
 		);
@@ -77,7 +65,6 @@ pub async fn initialize_deployment_tables(
 			runner UUID NOT NULL,
 			min_horizontal_scale SMALLINT NOT NULL DEFAULT 1,
 			max_horizontal_scale SMALLINT NOT NULL DEFAULT 1,
-			machine_type UUID NOT NULL,
 			deploy_on_push BOOLEAN NOT NULL DEFAULT TRUE,
 			startup_probe_port INTEGER,
 			startup_probe_path VARCHAR(255),
@@ -155,16 +142,6 @@ pub async fn initialize_deployment_indices(
 	connection: &mut DatabaseConnection,
 ) -> Result<(), sqlx::Error> {
 	info!("Setting up deployment indices");
-	query!(
-		r#"
-		ALTER TABLE deployment_machine_type
-		ADD CONSTRAINT deployment_machine_type_pk
-		PRIMARY KEY(id);
-		"#
-	)
-	.execute(&mut *connection)
-	.await?;
-
 	query!(
 		r#"
 		ALTER TABLE deployment
@@ -309,8 +286,6 @@ pub async fn initialize_deployment_constraints(
 				max_horizontal_scale <= 256 AND
 				max_horizontal_scale >= min_horizontal_scale
 			),
-			ADD CONSTRAINT deployment_fk_machine_type
-				FOREIGN KEY(machine_type) REFERENCES deployment_machine_type(id),
 			ADD CONSTRAINT deployment_fk_repository_id_workspace_id
 				FOREIGN KEY(repository_id, workspace_id)
 					REFERENCES container_registry_repository(id, workspace_id),

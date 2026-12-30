@@ -73,7 +73,6 @@ async fn move_deployment(
 					name: info.deployment.name.clone(),
 					image_tag: info.deployment.image_tag.clone(),
 					runner,
-					machine_type: info.deployment.machine_type,
 					running_details: info.running_details.clone(),
 				})
 				.build(),
@@ -90,21 +89,6 @@ async fn create_deployment_with_port(
 	workspace_id: Uuid,
 	runner: Uuid,
 ) -> Uuid {
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -121,7 +105,6 @@ async fn create_deployment_with_port(
 					},
 					image_tag: "latest".to_string(),
 					runner,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -663,22 +646,6 @@ async fn runner_stream_sends_the_registry_type() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
 	let mut runner_stream = connect_runner(&setup, workspace.id, runner.id, &runner.token).await;
 
 	for (registry, wire) in [
@@ -718,7 +685,6 @@ async fn runner_stream_sends_the_registry_type() {
 						registry: registry.clone(),
 						image_tag: "latest".to_string(),
 						runner: runner.id,
-						machine_type,
 						running_details: DeploymentRunningDetails {
 							deploy_on_push: false,
 							min_horizontal_scale: 1,

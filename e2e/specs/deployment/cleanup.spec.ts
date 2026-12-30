@@ -1,6 +1,5 @@
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import { waitFor } from '@/helpers/process';
 import {
@@ -22,10 +21,6 @@ function dockerVersionOf(testInfo: {
 }): DockerVersion {
 	return (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > cleanup @docker', () => {
 	test('changing a config mount leaves only the new config on the host', async ({
@@ -78,7 +73,6 @@ test.describe('deployment > cleanup @docker', () => {
 			name: info.name,
 			imageTag: info.imageTag,
 			runner: info.runner,
-			machineType: info.machineType,
 			deployOnPush: info.deployOnPush,
 			minHorizontalScale: info.minHorizontalScale,
 			maxHorizontalScale: info.maxHorizontalScale,

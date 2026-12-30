@@ -430,7 +430,7 @@ jobs:
 
   deploy:
     name: Deploy to alpha server
-    needs: [manifest-api, manifest-frontend]
+    needs: [manifest-api, manifest-frontend, github-release]
     runs-on: ubuntu-latest
     if: github.ref_name == 'develop'
     steps:

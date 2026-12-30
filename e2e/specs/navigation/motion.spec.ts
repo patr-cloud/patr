@@ -14,7 +14,6 @@ import {
 	setUserRolesAPI,
 } from '@/prelude';
 import type { ApiClient, UserHandle } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
 import { addDomainAPI, listDomainsAPI } from '@/helpers/domain-api';
 import { createContainerRepo } from '@/helpers/registry';
@@ -74,7 +73,6 @@ async function createDeployment(
 	user: UserHandle & { workspaceId: string },
 	environmentVariables?: Record<string, string>,
 ) {
-	await seedMachineType();
 	const runner = await createRunnerAPI(api, user, user.workspaceId);
 	const repo = await createContainerRepo(api, user, user.workspaceId);
 	return createDeploymentAPI(api, user, user.workspaceId, {

@@ -2,7 +2,6 @@ import { execa } from 'execa';
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus, deploymentDefaultUrlHost } from '@/helpers/deployment';
@@ -54,10 +53,6 @@ function dockerVersionOf(testInfo: {
 }): DockerVersion {
 	return (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('runner > token rotation @docker', () => {
 	test('a regenerated token disconnects the runner, and restarting with it keeps the same task serving', async ({

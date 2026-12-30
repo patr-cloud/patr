@@ -1223,7 +1223,6 @@ async fn late_report_from_old_runner_after_move_is_ignored() {
 					name: info.deployment.name.clone(),
 					image_tag: info.deployment.image_tag.clone(),
 					runner: new_runner.id,
-					machine_type: info.deployment.machine_type,
 					running_details: info.running_details.clone(),
 				})
 				.build(),

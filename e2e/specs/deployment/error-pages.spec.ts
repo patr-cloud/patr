@@ -1,7 +1,6 @@
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushCommandImage, pushImageToPatrRegistry } from '@/helpers/registry';
 import { createDeploymentAPI, stopDeploymentAPI } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus, deploymentDefaultUrlHost } from '@/helpers/deployment';
@@ -43,10 +42,6 @@ function dockerVersionOf(testInfo: {
 }): DockerVersion {
 	return (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > error pages @docker', () => {
 	test('the URLs of a stopped deployment answer 503 with the deployment stopped page', async ({

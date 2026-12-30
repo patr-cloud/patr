@@ -686,23 +686,6 @@ async fn delete_repository_in_use_by_deployment() {
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
 
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	// Create a deployment that points at the patr-registry repo.
 	let _ = setup
 		.make_web_dashboard_call(
@@ -721,7 +704,6 @@ async fn delete_repository_in_use_by_deployment() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1158,23 +1140,6 @@ async fn delete_manifest_in_use_by_deployment() {
 		.push_test_image(&api_token.token, &workspace.id, &repo.name, "v1")
 		.await;
 
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let _ = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -1192,7 +1157,6 @@ async fn delete_manifest_in_use_by_deployment() {
 					},
 					image_tag: "v1".to_string(),
 					runner: runner.id,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1262,23 +1226,6 @@ async fn delete_manifest_in_use_through_sibling_tag() {
 		.await;
 	assert_eq!(image.manifest_digest, sibling.manifest_digest);
 
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let _ = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -1296,7 +1243,6 @@ async fn delete_manifest_in_use_through_sibling_tag() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,

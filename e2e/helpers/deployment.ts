@@ -1,6 +1,5 @@
 import type { ApiClient } from '@/helpers/api';
 import { waitFor } from '@/helpers/process';
-import { DEFAULT_MACHINE_TYPE_ID } from '@/helpers/db';
 
 export type CreateDeploymentOpts = {
 	workspaceId: string;
@@ -13,9 +12,8 @@ export type CreateDeploymentOpts = {
 	name?: string;
 };
 
-// Create a Patr-registry deployment via the API. Seeds a single HTTP port and
-// the default (seeded) machine type. deployOnCreate defaults to true so the
-// runner starts it immediately.
+// Create a Patr-registry deployment via the API. Seeds a single HTTP port.
+// deployOnCreate defaults to true so the runner starts it immediately.
 export async function createPatrDeployment(
 	api: ApiClient,
 	user: { accessToken: string; clientIp: string },
@@ -35,7 +33,6 @@ export async function createPatrDeployment(
 				repositoryId: opts.repositoryId,
 				imageTag: opts.imageTag,
 				runner: opts.runnerId,
-				machineType: DEFAULT_MACHINE_TYPE_ID,
 				deployOnPush: opts.deployOnPush ?? false,
 				minHorizontalScale: 1,
 				maxHorizontalScale: 1,

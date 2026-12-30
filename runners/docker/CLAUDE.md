@@ -26,7 +26,7 @@ Ingress is a Caddy service (`patr-ingress`), always deployed. All routes are one
 
 ## Known holes (verified)
 
-- Paused deployments and `machine_type` are ignored. Swarm supports one healthcheck, so `liveness_probe` wins over `startup_probe`. Status comes from `deployment::observe`, first matching rule wins; only tasks made from the service's current task template count.
+- Paused deployments are ignored. Swarm supports one healthcheck, so `liveness_probe` wins over `startup_probe`. Status comes from `deployment::observe`, first matching rule wins; only tasks made from the service's current task template count.
 - **Update order depends on volumes**: `start-first` (zero-downtime) for stateless deployments, `stop-first` when volumes are present so the old task releases them before the new one mounts them.
 - **`enableIpv6` (default true) must be set false** on hosts whose Swarm has no IPv6 address pool, or every task fails to get an address.
 

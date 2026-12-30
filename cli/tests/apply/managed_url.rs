@@ -29,7 +29,6 @@ struct Ids {
 	deployment: Uuid,
 	managed_url: Uuid,
 	runner: Uuid,
-	machine_type: Uuid,
 }
 
 impl Ids {
@@ -40,7 +39,6 @@ impl Ids {
 			deployment: Uuid::parse_str("00000000000000000000000000000012").unwrap(),
 			managed_url: Uuid::parse_str("00000000000000000000000000000013").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000014").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000015").unwrap(),
 		}
 	}
 }
@@ -70,7 +68,7 @@ async fn mount_lookups(ids: &Ids, ports: Vec<u16>) -> &'static MockServer {
 
 	let deployment = WithId::new(
 		ids.deployment,
-		external_deployment("test-deployment", ids.runner, ids.machine_type, "1.27"),
+		external_deployment("test-deployment", ids.runner, "1.27"),
 	);
 
 	mount_deployment_list(server, ids.workspace, vec![deployment.clone()]).await;

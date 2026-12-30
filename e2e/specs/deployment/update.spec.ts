@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { expectToast } from '@/helpers/ui/workspace';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
@@ -15,10 +14,6 @@ import {
 // replace-vs-keep, empty-PATCH, no-deploy-history) lives in the Rust API suite
 // (api/tests/api/workspace/deployment/mod.rs). Here we cover the UI: editing the
 // info form's Image Tag input persists the new tag.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function setup(api: import('@/prelude').ApiClient, opts: Record<string, unknown> = {}) {
 	const user = await createUserWithWorkspace(api);
