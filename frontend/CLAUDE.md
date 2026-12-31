@@ -94,7 +94,7 @@ Currently gated: Turnstile widget + script, "Continue with GitHub" buttons + `/l
 | Marker that slides (tabs, sidebar), status colour | 200ms | same | `HeadTab`, `createIndicator`, `StatusChip` |
 | Content that swaps (read ↔ edit) | fades in, 150ms, or rises in, 200ms | leaves at once | `animate-fade-in`, `animate-rise-in` |
 | Loading → loaded | fades in, 150ms | leaves at once | `LoadingState`, which fades in its replacement by itself |
-| List's skeleton → its rows | the skeleton fades off them, 500ms | 100ms if there are none | `ListSkeleton` as the list's fallback |
+| List's skeleton → its rows | shows after 200ms, then fades off them for as long as it was there, 150–500ms | 100ms if there are none | `ListSkeleton` as the list's fallback |
 | List the user edits | row opens, the rest slide, 200ms | 150ms | `MotionList` around a `<For>` over IDs |
 | Page change | 150–260ms | old page leaves at once | nothing to do, see below |
 
