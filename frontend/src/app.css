@@ -103,6 +103,7 @@
 	--default-transition-timing-function: ease;
 	--animate-fade-in: motion-fade-in 150ms ease backwards;
 	--animate-fade-in-late: motion-fade-in 150ms ease 150ms backwards;
+	--animate-skeleton-in: motion-fade-in 150ms ease 200ms backwards;
 	--animate-rise-in: motion-rise-in 200ms var(--ease-out-quint) backwards;
 }
 

@@ -178,6 +178,49 @@ test.describe('skeletons [UI]', () => {
 		});
 	}
 
+	test('the skeleton takes no longer to fade than it was there for', async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		await createRunnerAPI(api, user, user.workspaceId);
+		await withPage(browser, user, SCREENS.desktop, async (page) => {
+			// Measured in the page, so that a slow test run can't throw it off.
+			await page.addInitScript(() => {
+				const times = window as unknown as { visibleFor?: number; fade?: number };
+				let since = 0;
+				document.addEventListener('animationstart', (event) => {
+					if ((event.target as Element).role === 'status') since = performance.now();
+				});
+				const animate = Element.prototype.animate;
+				Element.prototype.animate = function (keyframes, options) {
+					if (this instanceof HTMLElement && this.inert) {
+						times.visibleFor = performance.now() - since;
+						times.fade = (options as KeyframeAnimationOptions).duration as number;
+					}
+					return animate.call(this, keyframes, options);
+				};
+			});
+
+			for (const wait of [0, 300, 800]) {
+				await page.goto('/workspace', { waitUntil: 'domcontentloaded' });
+				await expect(page.locator('#workspace-name')).toBeVisible();
+
+				const list = await holdRequests(page, 'GET', /\/runner(\?|$)/);
+				await page.getByRole('link', { name: 'Runners', exact: true }).click();
+				const skeleton = page.getByRole('status').filter({ hasText: 'Loading runners...' });
+				await expect(skeleton).not.toHaveCSS('opacity', '0');
+				await page.waitForTimeout(wait);
+				list.release();
+				await expectNoSkeleton(page, 'Loading runners...');
+
+				const { visibleFor, fade } = await page.evaluate(() => {
+					const times = window as unknown as { visibleFor: number; fade: number };
+					return { visibleFor: times.visibleFor, fade: times.fade };
+				});
+				const expected = Math.min(Math.max(visibleFor, 150), 500);
+				expect(Math.abs(fade - expected), `${visibleFor} → ${fade}`).toBeLessThan(30);
+			}
+		});
+	});
+
 	test('an empty list only shows that it is once its skeleton is gone', async ({
 		browser,
 		api,

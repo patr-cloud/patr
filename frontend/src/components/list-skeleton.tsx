@@ -53,7 +53,7 @@ const Chip = () => (
 
 /**
  * Grey rows in the place of a list that's loading. They stay invisible for the
- * first 150ms, so a fast load never flashes them, then turn into the real rows
+ * first 200ms, so a fast load never flashes them, then turn into the real rows
  * without anything moving.
  *
  * That only works if it's as tall as the real thing, so describe the list's own
@@ -62,10 +62,12 @@ const Chip = () => (
 const ListSkeleton = (props: ListSkeletonProps) => {
 	let element!: HTMLDivElement;
 	let wasShown = false;
+	/** When it started to become visible. Unknown if that was before the page's code ran. */
+	let visibleSince = -Infinity;
 
 	if (!isServer) {
 		requestAnimationFrame(() => (wasShown = element.isConnected));
-		onCleanup(() => leaveSkeleton(element, wasShown));
+		onCleanup(() => leaveSkeleton(element, wasShown, performance.now() - visibleSince));
 	}
 
 	const cell = (kind: SkeletonCell, column: number, nameWidth: string) => {
@@ -99,7 +101,15 @@ const ListSkeleton = (props: ListSkeletonProps) => {
 	);
 
 	return (
-		<div ref={element} role="status" class="w-full pointer-events-none animate-fade-in-late">
+		<div
+			ref={element}
+			role="status"
+			class="w-full pointer-events-none animate-skeleton-in"
+			onAnimationStart={(e) => {
+				// The shimmer of the bars inside bubbles up here too.
+				if (e.target === e.currentTarget) visibleSince = performance.now();
+			}}
+		>
 			<span class="sr-only">{props.label}</span>
 			<div aria-hidden="true">
 				<Show when={props.card} fallback={table()}>

@@ -197,8 +197,9 @@ export const enterReplacement = (loadingState: Element, wasShown: boolean) => {
 	});
 };
 
-/** How long a skeleton takes to turn into rows, and to go when there are none. */
-const SKELETON_FADE_MS = 500;
+/** How long a skeleton takes to turn into rows, at least and at most, and to go when there are none. */
+const SKELETON_MIN_FADE_MS = 150;
+const SKELETON_MAX_FADE_MS = 500;
 const SKELETON_EXIT_MS = 100;
 
 /**
@@ -207,10 +208,12 @@ const SKELETON_EXIT_MS = 100;
  * and an empty state waits for it to be gone. Call it just before the skeleton is
  * removed.
  *
- * @param wasShown  see `enterReplacement`, which this leaves it to if the
- *                  skeleton hasn't become visible yet
+ * @param wasShown    see `enterReplacement`, which this leaves it to if the
+ *                    skeleton hasn't become visible yet
+ * @param visibleFor  how long it has been visible, in milliseconds. The fade takes
+ *                    as long, or a glimpse of a skeleton would hold up the rows
  */
-export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean) => {
+export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean, visibleFor: number) => {
 	const visibility = Number(getComputedStyle(skeleton).opacity);
 	const parent = skeleton.parentElement;
 	const container = skeleton.offsetParent;
@@ -220,6 +223,7 @@ export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean) => {
 	}
 
 	const leftAt = performance.now();
+	const fade = Math.min(Math.max(visibleFor, SKELETON_MIN_FADE_MS), SKELETON_MAX_FADE_MS);
 	const before = new Set(parent.children);
 	const { left, top, width } = skeleton.getBoundingClientRect();
 	const origin = container.getBoundingClientRect();
@@ -262,7 +266,7 @@ export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean) => {
 				head.style.height = `${headHeight}px`;
 			}
 			for (const child of added) {
-				child.querySelector("thead")?.animate([{ opacity: visibility }], { duration: SKELETON_FADE_MS });
+				child.querySelector("thead")?.animate([{ opacity: visibility }], { duration: fade });
 			}
 		} else {
 			for (const child of added) enter(child, "none", 150, SKELETON_EXIT_MS);
@@ -271,7 +275,7 @@ export const leaveSkeleton = (skeleton: HTMLElement, wasShown: boolean) => {
 		container.append(overlay);
 		overlay
 			.animate([{ opacity: 1 }, { opacity: 0 }], {
-				duration: hasRows ? SKELETON_FADE_MS : SKELETON_EXIT_MS,
+				duration: hasRows ? fade : SKELETON_EXIT_MS,
 				easing: "ease",
 				fill: "forwards",
 			})
