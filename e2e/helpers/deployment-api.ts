@@ -1,7 +1,6 @@
 import type { ApiClient } from '@/helpers/api';
 import { API_DIRECT_URL, DASHBOARD_URL } from '@/helpers/urls';
 import { USER_AGENT } from '@/helpers/config';
-import { DEFAULT_MACHINE_TYPE_ID } from '@/helpers/db';
 
 // REST helpers for the deployment feature, kept separate from the heavy DinD
 // execution helpers (helpers/deployment.ts) so the non-@docker breadth specs
@@ -34,7 +33,6 @@ export type DeploymentInfo = DeploymentRegistry & {
 	status: string;
 	shouldRun: boolean;
 	runner: string;
-	machineType: string;
 	currentLiveDigest: string | null;
 	deployOnPush: boolean;
 	minHorizontalScale: number;
@@ -53,7 +51,6 @@ export type CreateDeploymentBody = DeploymentRegistry & {
 	name: string;
 	imageTag: string;
 	runner: string;
-	machineType: string;
 	deployOnPush: boolean;
 	minHorizontalScale: number;
 	maxHorizontalScale: number;
@@ -95,7 +92,6 @@ export function patrDeploymentBody(opts: CreateDeploymentOpts): CreateDeployment
 		repositoryId: opts.repositoryId,
 		imageTag: opts.imageTag ?? 'latest',
 		runner: opts.runnerId,
-		machineType: DEFAULT_MACHINE_TYPE_ID,
 		deployOnPush: opts.deployOnPush ?? false,
 		minHorizontalScale: opts.minHorizontalScale ?? 1,
 		maxHorizontalScale: opts.maxHorizontalScale ?? 1,
@@ -126,7 +122,6 @@ export function externalDeploymentBody(opts: {
 		imageName: opts.imageName ?? 'traefik/whoami',
 		imageTag: opts.imageTag ?? 'latest',
 		runner: opts.runnerId,
-		machineType: DEFAULT_MACHINE_TYPE_ID,
 		deployOnPush: false,
 		minHorizontalScale: 1,
 		maxHorizontalScale: 1,

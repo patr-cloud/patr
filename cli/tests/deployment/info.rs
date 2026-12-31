@@ -61,7 +61,7 @@ fn cell(text: &str, label: &str) -> String {
 async fn prints_the_deployment_with_its_runner_and_what_it_runs() {
 	let ids = Ids::new();
 	let output = info(
-		external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
+		external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27"),
 		DeploymentRunningDetails {
 			liveness_probe: Some(DeploymentProbe {
 				port: 8080,
@@ -112,7 +112,7 @@ async fn names_the_repository_and_the_secret_of_a_variable() {
 	let output = info(
 		Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "v2")
+			..external_deployment(DEPLOYMENT_NAME, ids.runner, "v2")
 		},
 		DeploymentRunningDetails {
 			environment_variables: BTreeMap::from([
@@ -187,7 +187,7 @@ async fn shows_ids_for_what_it_cannot_view() {
 	let output = info(
 		Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "v2")
+			..external_deployment(DEPLOYMENT_NAME, ids.runner, "v2")
 		},
 		DeploymentRunningDetails {
 			environment_variables: BTreeMap::from([(
@@ -243,8 +243,7 @@ async fn shows_an_image_on_the_registry_of_a_self_hosted_server() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	let image =
-		mount_self_hosted_deployment(server, ids.workspace, ids.runner, ids.machine_type).await;
+	let image = mount_self_hosted_deployment(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(
 		setup::self_hosted_state(ids.workspace),

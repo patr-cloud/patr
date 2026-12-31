@@ -68,19 +68,6 @@ async fn deployment_create_permission_grants_access() {
 		.create_test_runner(&admin.access_token, workspace_id)
 		.await;
 
-	let mt = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-	let mt_id = mt.response.machine_types[0].id;
-
 	let response = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -97,7 +84,6 @@ async fn deployment_create_permission_grants_access() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -227,21 +213,6 @@ async fn deployment_create_denied_without_permission() {
 		.add_user_to_workspace_with_role(&admin.access_token, workspace.id, role.id)
 		.await;
 
-	let mt = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-	let mt_id = mt.response.machine_types[0].id;
-
 	let response = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -260,7 +231,6 @@ async fn deployment_create_denied_without_permission() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -613,7 +583,6 @@ async fn deployment_view_does_not_grant_edit() {
 					name: random_name(8),
 					image_tag: "latest".to_string(),
 					runner: Uuid::nil(),
-					machine_type: Uuid::nil(),
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -647,21 +616,6 @@ async fn deployment_create_does_not_grant_view() {
 		.create_test_runner(&admin.access_token, workspace_id)
 		.await;
 
-	let mt_id = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let created = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -678,7 +632,6 @@ async fn deployment_create_does_not_grant_view() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1171,27 +1124,7 @@ async fn deployment_start_does_not_grant_stop() {
 // ---------- secret references take Secret::View ----------
 
 /// An external-registry create body whose only env var references `secret_id`.
-async fn create_body_with_secret(
-	setup: &TestSetup,
-	workspace_id: Uuid,
-	runner_id: Uuid,
-	secret_id: Uuid,
-) -> CreateDeploymentRequest {
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
+fn create_body_with_secret(runner_id: Uuid, secret_id: Uuid) -> CreateDeploymentRequest {
 	CreateDeploymentRequest {
 		name: random_name(8),
 		registry: DeploymentRegistry::External {
@@ -1200,7 +1133,6 @@ async fn create_body_with_secret(
 		},
 		image_tag: "latest".to_string(),
 		runner: runner_id,
-		machine_type,
 		running_details: DeploymentRunningDetails {
 			deploy_on_push: false,
 			min_horizontal_scale: 1,
@@ -1244,7 +1176,7 @@ async fn deployment_create_with_secret_denied_without_secret_view() {
 					authorization: user_b.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
-				.body(create_body_with_secret(&setup, workspace_id, runner.id, secret.id).await)
+				.body(create_body_with_secret(runner.id, secret.id))
 				.build(),
 		)
 		.await;
@@ -1282,7 +1214,7 @@ async fn deployment_create_with_secret_allowed_with_secret_view() {
 					authorization: user_b.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
-				.body(create_body_with_secret(&setup, workspace_id, runner.id, secret.id).await)
+				.body(create_body_with_secret(runner.id, secret.id))
 				.build(),
 		)
 		.await;
@@ -1321,7 +1253,7 @@ async fn deployment_update_keeps_existing_secret_without_secret_view() {
 					authorization: admin.access_token.clone(),
 					user_agent: TEST_USER_AGENT,
 				})
-				.body(create_body_with_secret(&setup, workspace_id, runner.id, secret.id).await)
+				.body(create_body_with_secret(runner.id, secret.id))
 				.build(),
 		)
 		.await
@@ -1350,7 +1282,6 @@ async fn deployment_update_keeps_existing_secret_without_secret_view() {
 		name: random_name(8),
 		image_tag: info.deployment.image_tag.clone(),
 		runner: info.deployment.runner,
-		machine_type: info.deployment.machine_type,
 		running_details: info.running_details.clone(),
 	};
 

@@ -29,8 +29,6 @@ struct Ids {
 	workspace: Uuid,
 	runner: Uuid,
 	deployment: Uuid,
-	machine_type: Uuid,
-	other_machine_type: Uuid,
 }
 
 impl Ids {
@@ -39,8 +37,6 @@ impl Ids {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000002").unwrap(),
 			deployment: Uuid::parse_str("00000000000000000000000000000003").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000005").unwrap(),
-			other_machine_type: Uuid::parse_str("00000000000000000000000000000006").unwrap(),
 		}
 	}
 }
@@ -72,13 +68,6 @@ async fn create_body_for(config: &str) -> CreateDeploymentRequest {
 	let server = setup::reset().await;
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
 
@@ -163,23 +152,7 @@ async fn required_fields_are_rejected_when_missing() {
 	}
 }
 
-/// Machine types aren't part of the schema. A file that still sets one is
-/// rejected rather than having it silently ignored.
-#[tokio::test]
-async fn machine_type_is_rejected() {
-	let message = expect_rejected(
-		&format!("{MINIMAL}  machine_type: \"2vCPU 4GB\"\n"),
-		"machine_type should be rejected",
-	)
-	.await;
-
-	assert!(
-		message.contains("machine_type"),
-		"the error should name the unknown field, got: {message}"
-	);
-}
-
-/// Unknown fields in general are rejected, so a typo can't silently do nothing.
+/// Unknown fields are rejected, so a typo can't silently do nothing.
 #[tokio::test]
 async fn unknown_fields_are_rejected() {
 	let message = expect_rejected(

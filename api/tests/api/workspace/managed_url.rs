@@ -31,21 +31,6 @@ async fn deployment_with_port(
 	runner: Uuid,
 	port: u16,
 ) -> Uuid {
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id: ws })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let mut ports = BTreeMap::new();
 	ports.insert(StringifiedU16::new(port), ExposedPortType::Http);
 
@@ -65,7 +50,6 @@ async fn deployment_with_port(
 					},
 					image_tag: "latest".to_string(),
 					runner,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -354,23 +338,6 @@ async fn create_managed_url_proxy_deployment() {
 
 	// `managed_url_fk_deployment_id_port` requires (deployment_id, port) to
 	// exist in `deployment_exposed_port`, so the deployment must declare 8080.
-	let machine_type = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let mut ports = BTreeMap::new();
 	ports.insert(StringifiedU16::new(8080), ExposedPortType::Http);
 
@@ -392,7 +359,6 @@ async fn create_managed_url_proxy_deployment() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,

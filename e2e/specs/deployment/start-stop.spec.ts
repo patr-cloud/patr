@@ -1,5 +1,5 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType, sql } from '@/helpers/db';
+import { sql } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI, getDeploymentInfoAPI } from '@/helpers/deployment-api';
@@ -14,10 +14,6 @@ import {
 // suite and the @docker execution spec. Here we cover the dashboard's buttons,
 // which follow `shouldRun` rather than the status (the suite's runner is never
 // connected, so the deployment starts out `unreachable`), and their toasts.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > start/stop [UI]', () => {
 	test('Start and Stop flip shouldRun and swap the buttons', async ({ browser, api }) => {

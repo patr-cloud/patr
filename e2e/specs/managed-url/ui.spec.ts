@@ -1,6 +1,5 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
 import type { ApiClient } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
@@ -26,10 +25,6 @@ import {
 // creation stays API + @docker; the dashboard surfaces tested here are the
 // display row, the edit form and the delete two-step. (ProxyUrl/Redirect/verify
 // remain API-only.)
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function setup(api: ApiClient) {
 	const user = await createUserWithWorkspace(api);

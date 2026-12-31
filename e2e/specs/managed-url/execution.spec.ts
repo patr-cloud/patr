@@ -1,7 +1,6 @@
 import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus } from '@/helpers/deployment';
@@ -41,10 +40,6 @@ async function hitUntil(
 	}
 	return res;
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('managed-url > execution @docker', () => {
 	test('a ProxyDeployment managed URL is served through the ingress', async ({

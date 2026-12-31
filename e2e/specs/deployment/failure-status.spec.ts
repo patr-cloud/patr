@@ -8,7 +8,6 @@ import {
 } from '@/prelude';
 import type { ApiClient, DockerVersion, UserHandle } from '@/prelude';
 import type { Browser } from '@playwright/test';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushCommandImage } from '@/helpers/registry';
 import { createDeploymentAPI, externalDeploymentBody } from '@/helpers/deployment-api';
 import { waitForDeploymentStatus } from '@/helpers/deployment';
@@ -68,10 +67,6 @@ async function expectDashboardStatus(
 		await context.close();
 	}
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > failure status @docker', () => {
 	test('a deployment whose container exits non-zero right away reads Crashing', async ({

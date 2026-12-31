@@ -37,7 +37,6 @@ fn test_deployment() -> Deployment {
 		should_run: true,
 		runner: Uuid::nil(),
 		current_live_digest: None,
-		machine_type: Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap(),
 	}
 }
 

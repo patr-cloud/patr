@@ -1,5 +1,5 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType, sql } from '@/helpers/db';
+import { sql } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI, getDeploymentInfoAPI } from '@/helpers/deployment-api';
@@ -14,10 +14,6 @@ import { openRunnerDetail, statusBadge } from '@/helpers/ui/runner';
 // How the API derives a status from `should_run`, `observed_status` and the
 // runner being online lives in the Rust API suite. Here we cover the labels the
 // dashboard shows for each one.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 // The `should_run` and `observed_status` that derive each status on an online runner.
 const STATUSES: { label: string; shouldRun: boolean; observed: string | null }[] = [

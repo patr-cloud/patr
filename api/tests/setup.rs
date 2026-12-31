@@ -853,22 +853,6 @@ pub async fn setup() -> Result<TestSetup, anyhow::Error> {
 		async move { api::redis_publisher::run(&state).await }
 	});
 
-	// Seed deployment machine types (the table is created by db::initialize
-	// but never populated).
-	sqlx::query(
-		r#"
-		INSERT INTO deployment_machine_type (id, cpu_count, memory_count)
-		VALUES
-			('d47b2c5a-0001-4000-8000-000000000001', 1, 1),
-			('d47b2c5a-0002-4000-8000-000000000002', 2, 4),
-			('d47b2c5a-0004-4000-8000-000000000004', 4, 8)
-		ON CONFLICT DO NOTHING;
-		"#,
-	)
-	.execute(&state.database)
-	.await
-	.map_err(|e| anyhow::anyhow!("error seeding machine types: {e}"))?;
-
 	// Create S3 bucket for registry blob/manifest storage.
 	// Must use force_path_style(true) for RustFS in testcontainers.
 	let s3_client = S3Client::from_conf(

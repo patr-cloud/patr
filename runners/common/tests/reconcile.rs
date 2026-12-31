@@ -249,7 +249,7 @@ const HASHED_SPEC: &str = concat!(
 	r#"[{"name":"pinned","registryType":"external","registry":"docker.io","#,
 	r#""imageName":"nginx","imageTag":"1.27","#,
 	r#""status":"unknown","shouldRun":true,"runner":"00000000000000000000000000000000","#,
-	r#""machineType":"b3cf3771fa394281bfdfeb2e65a061b6","currentLiveDigest":"sha256:abc"},"#,
+	r#""currentLiveDigest":"sha256:abc"},"#,
 	r#"{"deployOnPush":true,"minHorizontalScale":1,"maxHorizontalScale":2,"#,
 	r#""ports":{"8080":"http"},"#,
 	r#""environmentVariables":{"API_KEY":{"fromSecret":"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"},"#,
@@ -289,7 +289,6 @@ async fn the_hashed_spec_is_pinned() {
 				should_run: true,
 				runner: setup.config.runner_id,
 				current_live_digest: Some("sha256:abc".to_string()),
-				machine_type: Uuid::parse_str("b3cf3771fa394281bfdfeb2e65a061b6").unwrap(),
 			},
 			DeploymentRunningDetails {
 				deploy_on_push: true,

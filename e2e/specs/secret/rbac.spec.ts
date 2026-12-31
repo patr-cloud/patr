@@ -8,7 +8,6 @@ import {
 	getPermissionId,
 } from '@/prelude';
 import type { ApiClient, UserHandle } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
@@ -144,10 +143,6 @@ test.describe('secret > RBAC [UI]', () => {
 });
 
 test.describe('secret > used by RBAC [UI]', () => {
-	test.beforeAll(async () => {
-		await seedMachineType();
-	});
-
 	async function ownerWithSecretInUse(api: ApiClient, owner: Owner) {
 		const secret = await createSecretAPI(
 			api,

@@ -38,7 +38,7 @@ async fn mount_create(server: &MockServer, ids: &Ids) {
 		ids.workspace,
 		vec![WithId::new(
 			ids.deployment,
-			external_deployment(DEPLOYMENT_NAME, setup::uuid(5), setup::uuid(6), "1.27"),
+			external_deployment(DEPLOYMENT_NAME, setup::uuid(5), "1.27"),
 		)],
 	)
 	.await;
@@ -264,7 +264,7 @@ async fn mount_picked(server: &MockServer, ids: &Ids, verified: bool) {
 		ids.workspace,
 		WithId::new(
 			ids.deployment,
-			external_deployment(DEPLOYMENT_NAME, setup::uuid(5), setup::uuid(6), "1.27"),
+			external_deployment(DEPLOYMENT_NAME, setup::uuid(5), "1.27"),
 		),
 		running_details_with_volume(),
 	)

@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { expectToast, expectUrl } from '@/helpers/ui/workspace';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createContainerRepo } from '@/helpers/registry';
@@ -31,10 +30,6 @@ import {
 // port/probe/config-mount round-trips, name/scale/FK validation, rejecting
 // non-HTTP ports and deployOnCreate status — lives in the Rust API suite
 // (api/tests/api/workspace/deployment/mod.rs). Here we cover the create form.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function withCreatePage(
 	browser: import('@playwright/test').Browser,

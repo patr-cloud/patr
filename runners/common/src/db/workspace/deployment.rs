@@ -9,37 +9,6 @@ pub async fn initialize_deployment_tables(
 
 	query!(
 		r#"
-		CREATE TABLE IF NOT EXISTS deployment_machine_type(
-			id TEXT NOT NULL PRIMARY KEY,
-			cpu_count INTEGER NOT NULL,
-			memory_count INTEGER NOT NULL
-		);
-		"#
-	)
-	.execute(&mut *connection)
-	.await?;
-
-	// TODO: Move this somewhere else, this is just here for testing
-	query!(
-		r#"
-		INSERT INTO
-			deployment_machine_type(
-				id,
-				cpu_count,
-				memory_count
-			)
-		VALUES
-			($1, 1, 1024);
-		"#,
-		Uuid::parse_str("b3cf3771-fa39-4281-bfdf-eb2e65a061b6")
-			.unwrap()
-			.to_string(),
-	)
-	.execute(&mut *connection)
-	.await?;
-
-	query!(
-		r#"
 		CREATE TABLE IF NOT EXISTS deployment(
 			id TEXT NOT NULL PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -50,7 +19,6 @@ pub async fn initialize_deployment_tables(
 			should_run BOOLEAN NOT NULL,
 			min_horizontal_scale INTEGER NOT NULL,
 			max_horizontal_scale INTEGER NOT NULL,
-			machine_type TEXT NOT NULL,
 			deploy_on_push BOOLEAN NOT NULL,
 			startup_probe_port INTEGER,
 			startup_probe_path TEXT,
@@ -118,7 +86,6 @@ pub async fn initialize_deployment_tables(
 				)
 			),
 
-			FOREIGN KEY(machine_type) REFERENCES deployment_machine_type(id),
 			FOREIGN KEY(id, startup_probe_port, startup_probe_port_type)
 				REFERENCES deployment_exposed_port(deployment_id, port, port_type),
 			FOREIGN KEY(id, liveness_probe_port, liveness_probe_port_type)

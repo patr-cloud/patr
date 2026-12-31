@@ -69,7 +69,7 @@ Copy `config/api.sample.json` → `config/api.json` (and `config/runner.sample.j
 ## Git
 
 - Branches: `feature/<name>`, `fix/<name>`, `refactor/<name>`.
-- Flow: `develop` → `staging` → `master`. `develop` auto-deploys to alpha.
+- Flow: `develop` → `staging` → `master`. `develop` auto-deploys to alpha once the CLI's release is out (`deploy` needs `github-release` in `publish.yml`), so a failed CLI build holds the deploy back.
 - Commits: sentence case, lazy in tone but grammatically correct; small change = one short line. No `Co-Authored-By`, no headers, no emoji.
 
 ## Area agents

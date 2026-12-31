@@ -13,27 +13,9 @@ use crate::prelude::*;
 
 pub mod deploy_history;
 
-/// Fetch the first available deployment machine type for a workspace.
-async fn first_machine_type(setup: &TestSetup, workspace_id: Uuid) -> Uuid {
-	setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath { workspace_id })
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id
-}
-
 /// A minimal valid Patr-registry deployment body (random name, no ports/env,
 /// scale 1, not deployed on create). Tests mutate the fields they care about.
-fn patr_body(repo: Uuid, runner: Uuid, machine_type: Uuid) -> CreateDeploymentRequest {
+fn patr_body(repo: Uuid, runner: Uuid) -> CreateDeploymentRequest {
 	CreateDeploymentRequest {
 		name: random_name(8),
 		registry: DeploymentRegistry::Internal {
@@ -41,7 +23,6 @@ fn patr_body(repo: Uuid, runner: Uuid, machine_type: Uuid) -> CreateDeploymentRe
 		},
 		image_tag: "latest".to_string(),
 		runner,
-		machine_type,
 		running_details: DeploymentRunningDetails {
 			deploy_on_push: false,
 			min_horizontal_scale: 1,
@@ -92,7 +73,6 @@ async fn full_update(
 		name: info.deployment.name.clone(),
 		image_tag: info.deployment.image_tag.clone(),
 		runner: info.deployment.runner,
-		machine_type: info.deployment.machine_type,
 		running_details: info.running_details.clone(),
 	}
 }
@@ -248,32 +228,6 @@ async fn send_delete(
 }
 
 #[tokio::test]
-async fn list_machine_types_works() {
-	let setup = setup().await.expect("failed to setup test server");
-	let user = setup.create_test_user().await;
-	let workspace = setup.create_test_workspace(&user.access_token).await;
-
-	let response = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-
-	assert!(
-		!response.response.machine_types.is_empty(),
-		"machine types should not be empty"
-	);
-}
-
-#[tokio::test]
 async fn create_deployment_works() {
 	let setup = setup().await.expect("failed to setup test server");
 	let user = setup.create_test_user().await;
@@ -297,23 +251,6 @@ async fn create_deployment_invalid_name() {
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
 
-	// Get machine type
-	let machine_types = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-
-	let mt_id = machine_types.response.machine_types[0].id;
-
 	let response = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -332,7 +269,6 @@ async fn create_deployment_invalid_name() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1002,23 +938,6 @@ async fn create_deployment_duplicate_name() {
 		.create_test_deployment(&user.access_token, workspace.id, runner.id)
 		.await;
 
-	let mt_id = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let response = setup
 		.make_web_dashboard_call(
 			ApiRequest::<CreateDeploymentRequest>::builder()
@@ -1037,7 +956,6 @@ async fn create_deployment_duplicate_name() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1062,13 +980,8 @@ async fn create_deployment_duplicate_name() {
 }
 
 /// A create body with the given volume paths.
-fn patr_body_with_volumes(
-	repo: Uuid,
-	runner: Uuid,
-	machine_type: Uuid,
-	paths: &[&str],
-) -> CreateDeploymentRequest {
-	let mut body = patr_body(repo, runner, machine_type);
+fn patr_body_with_volumes(repo: Uuid, runner: Uuid, paths: &[&str]) -> CreateDeploymentRequest {
+	let mut body = patr_body(repo, runner);
 	body.running_details.volumes = paths
 		.iter()
 		.map(|path| ((*path).to_string(), VolumeConfig {}))
@@ -1087,9 +1000,8 @@ async fn create_deployment_with_volumes_round_trips() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let body = patr_body_with_volumes(repo.id, runner.id, mt, &["/data", "/var/lib/postgresql"]);
+	let body = patr_body_with_volumes(repo.id, runner.id, &["/data", "/var/lib/postgresql"]);
 	let expected = body.running_details.volumes.clone();
 	let id = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
@@ -1129,7 +1041,6 @@ async fn create_deployment_with_malformed_volume_path_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for path in [
 		"data",
@@ -1140,7 +1051,7 @@ async fn create_deployment_with_malformed_volume_path_400() {
 		"/data/./x",
 		"/data/../x",
 	] {
-		let body = patr_body_with_volumes(repo.id, runner.id, mt, &[path]);
+		let body = patr_body_with_volumes(repo.id, runner.id, &[path]);
 		let response = send_create(&setup, &user.access_token, workspace.id, body).await;
 		assert_eq!(
 			response.json::<ApiErrorResponseBody>().error,
@@ -1162,9 +1073,8 @@ async fn create_deployment_volume_colliding_with_config_mount_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body_with_volumes(repo.id, runner.id, mt, &["/etc/app"]);
+	let mut body = patr_body_with_volumes(repo.id, runner.id, &["/etc/app"]);
 	body.running_details
 		.config_mounts
 		.insert("/etc/app".to_string(), Base64String::from(b"x".to_vec()));
@@ -1188,9 +1098,8 @@ async fn deployment_with_volumes_requires_single_replica() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body_with_volumes(repo.id, runner.id, mt, &["/data"]);
+	let mut body = patr_body_with_volumes(repo.id, runner.id, &["/data"]);
 	body.running_details.max_horizontal_scale = 2;
 	let response = send_create(&setup, &user.access_token, workspace.id, body).await;
 	assert_eq!(
@@ -1198,7 +1107,7 @@ async fn deployment_with_volumes_requires_single_replica() {
 		ErrorType::VolumesRequireSingleReplica
 	);
 
-	let body = patr_body_with_volumes(repo.id, runner.id, mt, &["/data"]);
+	let body = patr_body_with_volumes(repo.id, runner.id, &["/data"]);
 	let id = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
 		.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
@@ -1224,23 +1133,6 @@ async fn create_deployment_with_env_vars() {
 	let runner = setup
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
-
-	let mt_id = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
 
 	let mut env_vars = BTreeMap::new();
 	env_vars.insert(
@@ -1270,7 +1162,6 @@ async fn create_deployment_with_env_vars() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1331,23 +1222,6 @@ async fn create_deployment_with_ports() {
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
 
-	let mt_id = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>()
-		.response
-		.machine_types[0]
-		.id;
-
 	let mut ports = BTreeMap::new();
 	ports.insert(
 		models::utils::StringifiedU16::new(8080),
@@ -1372,7 +1246,6 @@ async fn create_deployment_with_ports() {
 					},
 					image_tag: "latest".to_string(),
 					runner: runner.id,
-					machine_type: mt_id,
 					running_details: DeploymentRunningDetails {
 						deploy_on_push: false,
 						min_horizontal_scale: 1,
@@ -1459,81 +1332,6 @@ async fn update_deployment_name_persists() {
 		.json::<ApiSuccessResponseBody<GetDeploymentInfoResponse>>();
 
 	assert_eq!(new_name, response.response.deployment.name);
-}
-
-#[tokio::test]
-async fn update_deployment_machine_type() {
-	let setup = setup().await.expect("failed to setup test server");
-	let user = setup.create_test_user().await;
-	let workspace = setup.create_test_workspace(&user.access_token).await;
-	let runner = setup
-		.create_test_runner(&user.access_token, workspace.id)
-		.await;
-	let deployment = setup
-		.create_test_deployment(&user.access_token, workspace.id, runner.id)
-		.await;
-
-	let machine_types = setup
-		.make_web_dashboard_call(
-			ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-				.path(ListAllDeploymentMachineTypePath {
-					workspace_id: workspace.id,
-				})
-				.headers(ListAllDeploymentMachineTypeRequestHeaders {
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-
-	// Need at least two machine types to switch between.
-	let Some(other_mt) = machine_types
-		.response
-		.machine_types
-		.iter()
-		.find(|m| m.id != machine_types.response.machine_types[0].id)
-	else {
-		// Fall back to using the same id — the update should still be a no-op success.
-		return;
-	};
-
-	let mut body = full_update(&setup, &user.access_token, workspace.id, deployment.id).await;
-	body.machine_type = other_mt.id;
-	setup
-		.make_web_dashboard_call(
-			ApiRequest::<UpdateDeploymentRequest>::builder()
-				.path(UpdateDeploymentPath {
-					workspace_id: workspace.id,
-					deployment_id: deployment.id,
-				})
-				.headers(UpdateDeploymentRequestHeaders {
-					authorization: user.access_token.clone(),
-					user_agent: TEST_USER_AGENT,
-				})
-				.body(body)
-				.build(),
-		)
-		.await
-		.assert_json(&ApiSuccessResponseBody::new(UpdateDeploymentResponse));
-
-	let response = setup
-		.make_web_dashboard_call(
-			ApiRequest::<GetDeploymentInfoRequest>::builder()
-				.path(GetDeploymentInfoPath {
-					workspace_id: workspace.id,
-					deployment_id: deployment.id,
-				})
-				.headers(GetDeploymentInfoRequestHeaders {
-					authorization: user.access_token.clone(),
-					user_agent: TEST_USER_AGENT,
-				})
-				.build(),
-		)
-		.await
-		.json::<ApiSuccessResponseBody<GetDeploymentInfoResponse>>();
-
-	assert_eq!(other_mt.id, response.response.deployment.machine_type);
 }
 
 #[tokio::test]
@@ -1802,9 +1600,8 @@ async fn create_patr_deployment_stopped_shape() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details
 		.ports
 		.insert(StringifiedU16::new(80), ExposedPortType::Http);
@@ -1845,7 +1642,6 @@ async fn create_deployment_registry_types_round_trip() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for (registry, wire, stored) in [
 		(
@@ -1871,7 +1667,7 @@ async fn create_deployment_registry_types_round_trip() {
 			Some("docker.io"),
 		),
 	] {
-		let mut body = patr_body(repo.id, runner.id, mt);
+		let mut body = patr_body(repo.id, runner.id);
 		body.registry = registry.clone();
 		let name = body.name.clone();
 		let id = send_create(&setup, &user.access_token, workspace.id, body)
@@ -1954,7 +1750,6 @@ async fn create_deployment_untyped_registry_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for registry in [
 		serde_json::json!({
@@ -1966,7 +1761,7 @@ async fn create_deployment_untyped_registry_400() {
 			"imageName": "library/nginx",
 		}),
 	] {
-		let body = patr_body(repo.id, runner.id, mt);
+		let body = patr_body(repo.id, runner.id);
 		let mut raw_body = serde_json::to_value(&body).unwrap();
 		let fields = raw_body.as_object_mut().unwrap();
 		fields.remove("registryType");
@@ -2008,7 +1803,6 @@ async fn create_deployment_incomplete_registry_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for registry in [
 		serde_json::json!({
@@ -2032,7 +1826,7 @@ async fn create_deployment_incomplete_registry_400() {
 			"imageName": "library/nginx",
 		}),
 	] {
-		let body = patr_body(repo.id, runner.id, mt);
+		let body = patr_body(repo.id, runner.id);
 		let mut raw_body = serde_json::to_value(&body).unwrap();
 		let fields = raw_body.as_object_mut().unwrap();
 		fields.remove("registryType");
@@ -2074,13 +1868,12 @@ async fn deployment_registry_constraint_refuses_mixed_rows() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	let internal = send_create(
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(repo.id, runner.id, mt),
+		patr_body(repo.id, runner.id),
 	)
 	.await
 	.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
@@ -2141,7 +1934,6 @@ async fn external_deployment_on_patr_registry_host_stays_external() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let api_token = setup
 		.create_test_api_token(
 			&user.access_token,
@@ -2149,7 +1941,7 @@ async fn external_deployment_on_patr_registry_host_stays_external() {
 		)
 		.await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.deploy_on_push = true;
 	body.deploy_on_create = true;
 	let internal = send_create(&setup, &user.access_token, workspace.id, body)
@@ -2163,7 +1955,7 @@ async fn external_deployment_on_patr_registry_host_stays_external() {
 		registry: models::utils::Instance::Cloud.registry(),
 		image_name: format!("{}/{}", workspace.id, repo.name),
 	};
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.registry = registry.clone();
 	body.running_details.deploy_on_push = true;
 	body.deploy_on_create = true;
@@ -2206,9 +1998,8 @@ async fn deploy_on_create_sets_deploying() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.deploy_on_create = true;
 	let created = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
@@ -2235,9 +2026,8 @@ async fn create_deployment_image_tag_keeps_case() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.image_tag = "Latest-V2".to_string();
 	let created = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
@@ -2259,17 +2049,16 @@ async fn create_deployment_reusable_after_delete() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let name = random_name(8);
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.name = name.clone();
 	let created = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
 		.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
 		.response;
 
-	let mut dup = patr_body(repo.id, runner.id, mt);
+	let mut dup = patr_body(repo.id, runner.id);
 	dup.name = name.clone();
 	let dup_resp = send_create(&setup, &user.access_token, workspace.id, dup).await;
 	assert_eq!(
@@ -2282,7 +2071,7 @@ async fn create_deployment_reusable_after_delete() {
 		.await
 		.assert_json(&ApiSuccessResponseBody::new(DeleteDeploymentResponse));
 
-	let mut readd = patr_body(repo.id, runner.id, mt);
+	let mut readd = patr_body(repo.id, runner.id);
 	readd.name = name;
 	let readd_resp = send_create(&setup, &user.access_token, workspace.id, readd).await;
 	assert!(
@@ -2305,9 +2094,8 @@ async fn create_deployment_tcp_port_rejected() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let body = patr_body(repo.id, runner.id, mt);
+	let body = patr_body(repo.id, runner.id);
 	let mut raw_body = serde_json::to_value(&body).unwrap();
 	raw_body["ports"] = serde_json::json!({ "5432": "tcp" });
 	let resp = setup
@@ -2343,9 +2131,8 @@ async fn create_deployment_startup_probe_roundtrip() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details
 		.ports
 		.insert(StringifiedU16::new(8080), ExposedPortType::Http);
@@ -2379,9 +2166,8 @@ async fn create_deployment_config_mount_roundtrip() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.config_mounts.insert(
 		"/etc/app/conf".to_string(),
 		Base64String::from(b"hello config\n".to_vec()),
@@ -2413,7 +2199,6 @@ async fn create_deployment_name_length_bounds() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for (name, expect_ok) in [
 		("a".to_string(), false),
@@ -2421,7 +2206,7 @@ async fn create_deployment_name_length_bounds() {
 		("a".repeat(255), true),
 		("a".repeat(256), false),
 	] {
-		let mut body = patr_body(repo.id, runner.id, mt);
+		let mut body = patr_body(repo.id, runner.id);
 		body.name = name.clone();
 		let resp = send_create(&setup, &user.access_token, workspace.id, body).await;
 		if expect_ok {
@@ -2453,9 +2238,8 @@ async fn create_deployment_name_charset() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut bad = patr_body(repo.id, runner.id, mt);
+	let mut bad = patr_body(repo.id, runner.id);
 	bad.name = "a/b/c".to_string();
 	assert_eq!(
 		400,
@@ -2466,7 +2250,7 @@ async fn create_deployment_name_charset() {
 		"a slash in the name should be rejected"
 	);
 
-	let mut ok = patr_body(repo.id, runner.id, mt);
+	let mut ok = patr_body(repo.id, runner.id);
 	ok.name = "My App-1_v.2".to_string();
 	assert!(
 		send_create(&setup, &user.access_token, workspace.id, ok)
@@ -2488,10 +2272,9 @@ async fn create_deployment_name_trimmed() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let name = random_name(8);
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.name = format!("  {name}  ");
 	let created = send_create(&setup, &user.access_token, workspace.id, body)
 		.await
@@ -2510,13 +2293,12 @@ async fn create_deployment_nonexistent_repo_500() {
 	let runner = setup
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	let resp = send_create(
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(Uuid::nil(), runner.id, mt),
+		patr_body(Uuid::nil(), runner.id),
 	)
 	.await;
 	assert!(
@@ -2534,7 +2316,6 @@ async fn create_deployment_cross_workspace_repo_500() {
 	let runner = setup
 		.create_test_runner(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	let other = setup.create_test_user().await;
 	let other_ws = setup.create_test_workspace(&other.access_token).await;
@@ -2546,7 +2327,7 @@ async fn create_deployment_cross_workspace_repo_500() {
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(other_repo.id, runner.id, mt),
+		patr_body(other_repo.id, runner.id),
 	)
 	.await;
 	assert!(
@@ -2566,13 +2347,12 @@ async fn create_deployment_nonexistent_runner_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	let resp = send_create(
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(repo.id, Uuid::nil(), mt),
+		patr_body(repo.id, Uuid::nil()),
 	)
 	.await;
 	assert_eq!(
@@ -2617,7 +2397,6 @@ async fn create_deployment_cross_workspace_runner_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	let other = setup.create_test_user().await;
 	let other_ws = setup.create_test_workspace(&other.access_token).await;
@@ -2629,7 +2408,7 @@ async fn create_deployment_cross_workspace_runner_400() {
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(repo.id, other_runner.id, mt),
+		patr_body(repo.id, other_runner.id),
 	)
 	.await;
 	assert_eq!(
@@ -2673,32 +2452,6 @@ async fn update_deployment_cross_workspace_runner_400() {
 }
 
 #[tokio::test]
-async fn create_deployment_nonexistent_machine_500() {
-	let setup = setup().await.expect("failed to setup test server");
-	let user = setup.create_test_user().await;
-	let workspace = setup.create_test_workspace(&user.access_token).await;
-	let runner = setup
-		.create_test_runner(&user.access_token, workspace.id)
-		.await;
-	let repo = setup
-		.create_test_container_repo(&user.access_token, workspace.id)
-		.await;
-
-	let resp = send_create(
-		&setup,
-		&user.access_token,
-		workspace.id,
-		patr_body(repo.id, runner.id, Uuid::nil()),
-	)
-	.await;
-	assert!(
-		resp.status_code().is_server_error(),
-		"a nonexistent machine type should fail the FK → 500, got {}",
-		resp.status_code()
-	);
-}
-
-#[tokio::test]
 async fn create_deployment_min_scale_zero_400() {
 	let setup = setup().await.expect("failed to setup test server");
 	let user = setup.create_test_user().await;
@@ -2709,11 +2462,10 @@ async fn create_deployment_min_scale_zero_400() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	// Both create and update reject minHorizontalScale=0 — a deployment can't
 	// run zero replicas.
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.min_horizontal_scale = 0;
 	assert!(
 		send_create(&setup, &user.access_token, workspace.id, body)
@@ -2735,9 +2487,8 @@ async fn create_deployment_max_less_than_min_500() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.min_horizontal_scale = 5;
 	body.running_details.max_horizontal_scale = 2;
 	assert!(
@@ -2760,9 +2511,8 @@ async fn create_deployment_unexposed_probe_port_500() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details
 		.ports
 		.insert(StringifiedU16::new(80), ExposedPortType::Http);
@@ -3764,7 +3514,6 @@ async fn deploy_on_push_redeploys_deployments_that_should_run() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let api_token = setup
 		.create_test_api_token(
 			&user.access_token,
@@ -3775,7 +3524,7 @@ async fn deploy_on_push_redeploys_deployments_that_should_run() {
 	let mut deployments = Vec::new();
 	for (should_run, observed_status) in [(true, "errored"), (true, "crashing"), (false, "stopped")]
 	{
-		let mut body = patr_body(repo.id, runner.id, mt);
+		let mut body = patr_body(repo.id, runner.id);
 		body.running_details.deploy_on_push = true;
 		let id = send_create(&setup, &user.access_token, workspace.id, body)
 			.await
@@ -4006,10 +3755,9 @@ async fn update_deployment_startup_probe_set_then_cleared() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	// Need an exposed port for the probe FK.
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details
 		.ports
 		.insert(StringifiedU16::new(8080), ExposedPortType::Http);
@@ -4070,7 +3818,6 @@ async fn update_deployment_nonexistent_401() {
 		name: "x-y-z".to_string(),
 		image_tag: "latest".to_string(),
 		runner: Uuid::nil(),
-		machine_type: Uuid::nil(),
 		running_details: DeploymentRunningDetails {
 			deploy_on_push: false,
 			min_horizontal_scale: 1,
@@ -4166,10 +3913,9 @@ async fn create_deployment_rejects_invalid_env_vars() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	for (key, value) in invalid_env_vars() {
-		let mut body = patr_body(repo.id, runner.id, mt);
+		let mut body = patr_body(repo.id, runner.id);
 		body.running_details
 			.environment_variables
 			.insert(key.clone(), value.clone());
@@ -4194,12 +3940,11 @@ async fn update_deployment_rejects_invalid_env_vars() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let deployment = send_create(
 		&setup,
 		&user.access_token,
 		workspace.id,
-		patr_body(repo.id, runner.id, mt),
+		patr_body(repo.id, runner.id),
 	)
 	.await
 	.json::<ApiSuccessResponseBody<CreateDeploymentResponse>>()
@@ -4237,14 +3982,13 @@ async fn create_deployment_with_foreign_secret_is_refused() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
 	// The secret exists and the user can see it — it just lives elsewhere.
 	let foreign_secret = setup
 		.create_test_secret(&user.access_token, other_workspace.id)
 		.await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.environment_variables.insert(
 		"API_KEY".to_string(),
 		EnvironmentVariableValue::Secret {
@@ -4272,12 +4016,11 @@ async fn create_deployment_with_own_secret_works() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 	let secret = setup
 		.create_test_secret(&user.access_token, workspace.id)
 		.await;
 
-	let mut body = patr_body(repo.id, runner.id, mt);
+	let mut body = patr_body(repo.id, runner.id);
 	body.running_details.environment_variables.insert(
 		"API_KEY".to_string(),
 		EnvironmentVariableValue::Secret {
@@ -4306,9 +4049,8 @@ async fn update_deployment_with_foreign_secret_is_refused() {
 	let repo = setup
 		.create_test_container_repo(&user.access_token, workspace.id)
 		.await;
-	let mt = first_machine_type(&setup, workspace.id).await;
 
-	let mut create_body = patr_body(repo.id, runner.id, mt);
+	let mut create_body = patr_body(repo.id, runner.id);
 	create_body.running_details.environment_variables.insert(
 		"FOO".to_string(),
 		EnvironmentVariableValue::String("bar".to_string()),

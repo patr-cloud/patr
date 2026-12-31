@@ -55,9 +55,8 @@ pub(crate) async fn upsert(
 				name: _,
 				registry,
 				image_tag,
-				status: _, // TODO handle paused deployments
+				status: _,
 				should_run,
-				machine_type: _, // TODO
 				runner: _,
 				current_live_digest,
 			},

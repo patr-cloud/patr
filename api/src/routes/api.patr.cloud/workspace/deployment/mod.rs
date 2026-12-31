@@ -9,7 +9,6 @@ mod delete_deployment;
 mod get_deployment_info;
 mod get_deployment_logs;
 mod get_deployment_metric;
-mod list_all_deployment_machine_types;
 mod list_deployment;
 mod start_deployment;
 mod stop_deployment;
@@ -22,7 +21,6 @@ use self::{
 	get_deployment_info::*,
 	get_deployment_logs::*,
 	get_deployment_metric::*,
-	list_all_deployment_machine_types::*,
 	list_deployment::*,
 	start_deployment::*,
 	stop_deployment::*,
@@ -41,7 +39,6 @@ Figure out how to structure:
 pub async fn setup_routes(state: &AppState, host_client_types: &[ActorClientType]) -> Router {
 	Router::new()
 		.merge(deploy_history::setup_routes(state, host_client_types).await)
-		.mount_endpoint(machine_type, state, host_client_types)
 		.mount_auth_endpoint(list_deployment, state, host_client_types)
 		.mount_auth_endpoint(create_deployment, state, host_client_types)
 		.mount_auth_endpoint(get_deployment_info, state, host_client_types)

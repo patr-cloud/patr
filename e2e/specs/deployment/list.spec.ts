@@ -1,5 +1,4 @@
 import { test, expect, newContext, createUserWithWorkspace, loginAs } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
@@ -8,10 +7,6 @@ import { openDeploymentList, emptyStateHeading, deploymentRow } from '@/helpers/
 // List ordering, pagination, page-out-of-bounds (400) and filters at the API
 // layer live in the Rust API suite (api/tests/api/workspace/deployment/mod.rs).
 // Here we cover the dashboard list + its out-of-bounds recovery.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('deployment > list [UI]', () => {
 	test('rows render with the deployment name', async ({ browser, api }) => {

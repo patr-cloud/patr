@@ -19,7 +19,7 @@ const NOT_TEXT: &[u8] = &[0xff, 0xfe, b'\n', 0x00];
 async fn mount_config_mounts(server: &MockServer, ids: &Ids) {
 	let deployment = WithId::new(
 		ids.deployment,
-		external_deployment(DEPLOYMENT_NAME, ids.runner, ids.machine_type, "1.27"),
+		external_deployment(DEPLOYMENT_NAME, ids.runner, "1.27"),
 	);
 
 	mount_deployment_list(server, ids.workspace, vec![deployment.clone()]).await;

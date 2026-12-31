@@ -61,7 +61,6 @@ pub async fn list_deployment(
 			) AS "status!",
 			should_run,
 			deployment.runner,
-			machine_type,
 			current_live_digest,
 			COUNT(*) OVER() AS "total_count!"
 		FROM
@@ -136,7 +135,6 @@ pub async fn list_deployment(
 				status: row.status,
 				should_run: row.should_run,
 				runner: row.runner,
-				machine_type: row.machine_type,
 				current_live_digest: row.current_live_digest,
 			},
 		)

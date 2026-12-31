@@ -9,7 +9,6 @@ import {
 	RunnerHandle,
 } from '@/prelude';
 import type { ApiClient, DockerVersion, UserHandle } from '@/prelude';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushCommandImage } from '@/helpers/registry';
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { waitFor } from '@/helpers/process';
@@ -31,10 +30,6 @@ import {
 // Mimir. The e2e stack points both at the observability stub keyed by
 // x-scope-orgid = workspace id. A deployment row (API-created) is enough to
 // drive the read path — no runner needed.
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 async function setup(api: ApiClient) {
 	const user = await createUserWithWorkspace(api);

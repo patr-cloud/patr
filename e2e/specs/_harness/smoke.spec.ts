@@ -2,7 +2,6 @@ import { test, expect, createUserWithWorkspace, RunnerHandle } from '@/prelude';
 import type { DockerVersion } from '@/prelude';
 import type { IngressResponse } from '@/helpers/dind';
 import { isRunnerConnected } from '@/helpers/runner';
-import { seedMachineType } from '@/helpers/db';
 import { createContainerRepo, pushImageToPatrRegistry } from '@/helpers/registry';
 import {
 	createPatrDeployment,
@@ -44,7 +43,6 @@ test.describe('@docker harness smoke', () => {
 		test.setTimeout(240_000);
 		const dockerVersion = (testInfo.project.metadata.dockerVersion ?? '26') as DockerVersion;
 
-		await seedMachineType();
 		await using user = await createUserWithWorkspace(api);
 		await using runner = await RunnerHandle.connect({
 			api,

@@ -136,7 +136,7 @@ async fn mount_names(server: &MockServer, ids: &Ids) {
 		ids.workspace,
 		vec![WithId::new(
 			ids.deployment,
-			external_deployment(DEPLOYMENT_NAME, setup::uuid(7), setup::uuid(8), "1.27"),
+			external_deployment(DEPLOYMENT_NAME, setup::uuid(7), "1.27"),
 		)],
 	)
 	.await;

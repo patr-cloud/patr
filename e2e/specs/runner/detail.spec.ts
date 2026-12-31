@@ -2,7 +2,6 @@ import { test, expect, newContext, createUserWithWorkspace, loginAs, expectUrl }
 import { createRunnerAPI } from '@/helpers/runner-api';
 import { createDeploymentAPI } from '@/helpers/deployment-api';
 import { createContainerRepo } from '@/helpers/registry';
-import { seedMachineType } from '@/helpers/db';
 import {
 	openRunnerDetail,
 	statusBadge,
@@ -37,10 +36,6 @@ async function withDetail(
 		await context.close();
 	}
 }
-
-test.beforeAll(async () => {
-	await seedMachineType();
-});
 
 test.describe('runner > detail [UI]', () => {
 	test('detail shows the four tabs and a Not set up badge for a fresh runner', async ({

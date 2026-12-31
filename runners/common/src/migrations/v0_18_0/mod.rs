@@ -8,3 +8,4 @@ mod m005_secret_table;
 mod m006_deployment_volumes;
 mod m007_deployment_should_run;
 mod m008_deployment_registry_nullable;
+mod m009_remove_deployment_machine_type;

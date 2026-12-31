@@ -36,9 +36,6 @@ macros::declare_api_endpoint!(
 		/// The runner to use to run the deployment
 		#[preprocess(none)]
 		pub runner: Uuid,
-		/// The machine type the deployment pod will run on
-		#[preprocess(none)]
-		pub machine_type: Uuid,
 		/// The details of the deployment which contains information related to configuration
 		#[preprocess(custom = "validate_running_details")]
 		#[serde(flatten)]

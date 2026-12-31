@@ -65,7 +65,6 @@ pub const STATUS_LABELS: [(DeploymentStatus, &str); 11] = [
 struct Ids {
 	workspace: Uuid,
 	runner: Uuid,
-	machine_type: Uuid,
 }
 
 impl Ids {
@@ -73,7 +72,6 @@ impl Ids {
 		Self {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000002").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000003").unwrap(),
 		}
 	}
 }
@@ -86,12 +84,7 @@ pub fn deployment_id(index: usize) -> Uuid {
 /// Mount `GET /workspace/{id}/deployment` returning one deployment on
 /// `runner_id` per [`STATUS_LABELS`] entry, and `GET
 /// /workspace/{id}/runner/{runner_id}` for the runner name each row shows.
-pub async fn mount_deployment_per_status(
-	server: &MockServer,
-	workspace_id: Uuid,
-	runner_id: Uuid,
-	machine_type: Uuid,
-) {
+pub async fn mount_deployment_per_status(server: &MockServer, workspace_id: Uuid, runner_id: Uuid) {
 	mount_deployment_list(
 		server,
 		workspace_id,
@@ -103,12 +96,7 @@ pub async fn mount_deployment_per_status(
 					deployment_id(index),
 					Deployment {
 						status: *status,
-						..external_deployment(
-							&format!("deployment-{index}"),
-							runner_id,
-							machine_type,
-							"1.27",
-						)
+						..external_deployment(&format!("deployment-{index}"), runner_id, "1.27")
 					},
 				)
 			})
@@ -147,7 +135,6 @@ pub async fn mount_deployment_pages(
 	server: &MockServer,
 	workspace_id: Uuid,
 	runner_id: Uuid,
-	machine_type: Uuid,
 	total: usize,
 ) {
 	setup::mount_pages(
@@ -159,12 +146,7 @@ pub async fn mount_deployment_pages(
 				.map(|index| {
 					WithId::new(
 						deployment_id(index),
-						external_deployment(
-							&format!("deployment-{index}"),
-							runner_id,
-							machine_type,
-							"1.27",
-						),
+						external_deployment(&format!("deployment-{index}"), runner_id, "1.27"),
 					)
 				})
 				.collect(),
@@ -186,7 +168,6 @@ pub async fn mount_deployment_per_registry(
 	server: &MockServer,
 	workspace_id: Uuid,
 	runner_id: Uuid,
-	machine_type: Uuid,
 ) {
 	let repository_id = Uuid::parse_str(REPOSITORY_ID).unwrap();
 
@@ -198,12 +179,12 @@ pub async fn mount_deployment_per_registry(
 				deployment_id(0),
 				Deployment {
 					registry: DeploymentRegistry::Internal { repository_id },
-					..external_deployment("in-the-patr-registry", runner_id, machine_type, "v2")
+					..external_deployment("in-the-patr-registry", runner_id, "v2")
 				},
 			),
 			WithId::new(
 				deployment_id(1),
-				external_deployment("on-docker-hub", runner_id, machine_type, "1.27"),
+				external_deployment("on-docker-hub", runner_id, "1.27"),
 			),
 			WithId::new(
 				deployment_id(2),
@@ -212,7 +193,7 @@ pub async fn mount_deployment_per_registry(
 						registry: "ghcr.io".to_string(),
 						image_name: "org/app".to_string(),
 					},
-					..external_deployment("in-another-registry", runner_id, machine_type, "v3")
+					..external_deployment("in-another-registry", runner_id, "v3")
 				},
 			),
 		],
@@ -281,7 +262,6 @@ pub async fn mount_self_hosted_deployment(
 	server: &MockServer,
 	workspace_id: Uuid,
 	runner_id: Uuid,
-	machine_type: Uuid,
 ) -> String {
 	let repository_id = setup::uuid(0x200);
 	let route = format!("/workspace/{workspace_id}");
@@ -289,7 +269,7 @@ pub async fn mount_self_hosted_deployment(
 		deployment_id(0),
 		Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment("backend", runner_id, machine_type, "v2")
+			..external_deployment("backend", runner_id, "v2")
 		},
 	);
 	let listed = deployment.clone();
@@ -361,7 +341,7 @@ async fn shows_a_label_for_every_status() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	mount_deployment_per_status(server, ids.workspace, ids.runner, ids.machine_type).await;
+	mount_deployment_per_status(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(setup::state(ids.workspace), &["deployments"])
 		.await
@@ -375,7 +355,7 @@ async fn shows_the_image_of_each_kind_of_registry() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	mount_deployment_per_registry(server, ids.workspace, ids.runner, ids.machine_type).await;
+	mount_deployment_per_registry(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(setup::state(ids.workspace), &["deployments"])
 		.await
@@ -389,7 +369,7 @@ async fn reads_every_page() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	mount_deployment_pages(server, ids.workspace, ids.runner, ids.machine_type, 45).await;
+	mount_deployment_pages(server, ids.workspace, ids.runner, 45).await;
 	mount_runner_info(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(setup::state(ids.workspace), &["deployments"])
@@ -424,12 +404,7 @@ async fn stops_at_an_empty_page() {
 					.map(|index| {
 						WithId::new(
 							deployment_id(index),
-							external_deployment(
-								&format!("deployment-{index}"),
-								ids.runner,
-								ids.machine_type,
-								"1.27",
-							),
+							external_deployment(&format!("deployment-{index}"), ids.runner, "1.27"),
 						)
 					})
 					.collect(),
@@ -469,8 +444,7 @@ async fn shows_an_image_on_the_registry_of_a_self_hosted_server() {
 	let ids = Ids::new();
 	let server = setup::reset().await;
 
-	let image =
-		mount_self_hosted_deployment(server, ids.workspace, ids.runner, ids.machine_type).await;
+	let image = mount_self_hosted_deployment(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(setup::self_hosted_state(ids.workspace), &["deployments"])
 		.await

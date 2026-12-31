@@ -346,26 +346,6 @@ impl TestSetup {
 	) -> TestDeployment {
 		let name = random_name(8);
 
-		// First get a valid machine type
-		let machine_types = self
-			.make_web_dashboard_call(
-				ApiRequest::<ListAllDeploymentMachineTypeRequest>::builder()
-					.path(ListAllDeploymentMachineTypePath { workspace_id })
-					.headers(ListAllDeploymentMachineTypeRequestHeaders {
-						user_agent: TEST_USER_AGENT,
-					})
-					.build(),
-			)
-			.await
-			.json::<ApiSuccessResponseBody<ListAllDeploymentMachineTypeResponse>>();
-
-		let machine_type_id = machine_types
-			.response
-			.machine_types
-			.first()
-			.expect("no machine types available")
-			.id;
-
 		let response = self
 			.make_web_dashboard_call(
 				ApiRequest::<CreateDeploymentRequest>::builder()
@@ -382,7 +362,6 @@ impl TestSetup {
 						},
 						image_tag: "latest".to_string(),
 						runner: runner_id,
-						machine_type: machine_type_id,
 						running_details: DeploymentRunningDetails {
 							deploy_on_push: false,
 							min_horizontal_scale: 1,

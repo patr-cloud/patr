@@ -38,7 +38,6 @@ pub async fn create_deployment(
 						registry,
 						image_tag,
 						runner,
-						machine_type,
 						running_details:
 							DeploymentRunningDetails {
 								deploy_on_push,
@@ -131,7 +130,6 @@ pub async fn create_deployment(
 				runner,
 				min_horizontal_scale,
 				max_horizontal_scale,
-				machine_type,
 				deploy_on_push,
 				startup_probe_port,
 				startup_probe_path,
@@ -159,8 +157,7 @@ pub async fn create_deployment(
 				$15,
 				$16,
 				$17,
-				$18,
-				$19
+				$18
 			);
 		"#,
 		deployment_id,
@@ -174,7 +171,6 @@ pub async fn create_deployment(
 		runner,
 		min_horizontal_scale as i32,
 		max_horizontal_scale as i32,
-		machine_type,
 		deploy_on_push,
 		startup_probe.as_ref().map(|probe| probe.port as i32),
 		startup_probe.as_ref().map(|probe| probe.path.as_str()),

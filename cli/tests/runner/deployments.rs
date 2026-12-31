@@ -22,7 +22,6 @@ use crate::{
 struct Ids {
 	workspace: Uuid,
 	runner: Uuid,
-	machine_type: Uuid,
 }
 
 impl Ids {
@@ -30,7 +29,6 @@ impl Ids {
 		Self {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000002").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000003").unwrap(),
 		}
 	}
 }
@@ -41,7 +39,7 @@ async fn shows_a_label_for_every_status() {
 	let server = setup::reset().await;
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_deployment_per_status(server, ids.workspace, ids.runner, ids.machine_type).await;
+	mount_deployment_per_status(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(
 		setup::state(ids.workspace),
@@ -59,7 +57,7 @@ async fn shows_the_image_of_each_kind_of_registry() {
 	let server = setup::reset().await;
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_deployment_per_registry(server, ids.workspace, ids.runner, ids.machine_type).await;
+	mount_deployment_per_registry(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(
 		setup::state(ids.workspace),
@@ -77,7 +75,7 @@ async fn reads_every_page() {
 	let server = setup::reset().await;
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_deployment_pages(server, ids.workspace, ids.runner, ids.machine_type, 45).await;
+	mount_deployment_pages(server, ids.workspace, ids.runner, 45).await;
 	mount_runner_info(server, ids.workspace, ids.runner).await;
 
 	let output = setup::run(
@@ -115,8 +113,7 @@ async fn lists_as_the_runner_on_the_server_in_its_config() {
 		setup::state_on_both(ids.workspace, ids.workspace),
 	] {
 		let server = setup::reset().await;
-		let image =
-			mount_self_hosted_deployment(server, ids.workspace, ids.runner, setup::uuid(3)).await;
+		let image = mount_self_hosted_deployment(server, ids.workspace, ids.runner).await;
 
 		let output = setup::run(
 			state,

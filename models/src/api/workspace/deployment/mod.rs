@@ -19,8 +19,6 @@ mod get_deployment_info;
 mod get_deployment_logs;
 /// The endpoint to get the metrics of a deployment
 mod get_deployment_metric;
-/// The endpoint to list all the machine types for deployments
-mod list_all_deployment_machine_type;
 /// The endpoint to list all the deployments in a workspace
 mod list_deployment;
 /// The endpoint to start a deployment
@@ -38,7 +36,6 @@ pub use self::{
 	get_deployment_info::*,
 	get_deployment_logs::*,
 	get_deployment_metric::*,
-	list_all_deployment_machine_type::*,
 	list_deployment::*,
 	start_deployment::*,
 	stop_deployment::*,
@@ -46,23 +43,6 @@ pub use self::{
 	update_deployment::*,
 };
 use crate::prelude::*;
-
-/// The type of machine a deployment can run on.
-///
-/// This can be classified by the number of CPU and Memory allocated to the
-/// deployment. The machine type can be used to classify the deployment based on
-/// the resources it requires.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-pub struct DeploymentMachineType {
-	/// The number of CPU nodes allocated to the deployment. This is the number
-	/// of vCPUs in case of cloud deployments and the number of physical CPUs in
-	/// case of on-prem deployments.
-	pub cpu_count: u16,
-	/// The amount of memory allocated to the deployment. This is the amount of
-	/// RAM in 0.25 GB increments. So for a 4 GB machine, the memory count will
-	/// be 16. This is the same for both cloud and on-prem deployments
-	pub memory_count: u32,
-}
 
 /// Deployment information
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ListableResource, JsonSchema, TS)]
@@ -90,10 +70,6 @@ pub struct Deployment {
 	/// The runner the deployment is running on
 	#[search(ty = "resource", resource = "Runner")]
 	pub runner: Uuid,
-	/// The deployment machine type ID
-	/// Machine type can be classified by CPU and Memory nodes
-	#[search(skip)]
-	pub machine_type: Uuid,
 	/// The current image digest the deployment is running
 	pub current_live_digest: Option<String>,
 }
@@ -609,7 +585,6 @@ mod tests {
 				status: DeploymentStatus::Observed(ObservedDeploymentStatus::Running),
 				should_run: true,
 				runner: Uuid::nil(),
-				machine_type: Uuid::nil(),
 				current_live_digest: None,
 			},
 		)
@@ -663,7 +638,6 @@ mod tests {
 					registry,
 					image_tag: "latest".to_string(),
 					runner: Uuid::nil(),
-					machine_type: Uuid::nil(),
 					running_details: details(&["/data"], &[]),
 					deploy_on_create: true,
 				},

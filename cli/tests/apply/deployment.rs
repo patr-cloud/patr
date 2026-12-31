@@ -11,8 +11,7 @@ use super::*;
 use crate::setup;
 
 /// A config file describing the deployment the tests operate on. Note it says
-/// nothing about machine types or volumes — the IaaC schema has no such
-/// fields.
+/// nothing about volumes — the IaaC schema has no such field.
 const CONFIG: &str = r#"
 - type: Deployment
   name: "test-deployment"
@@ -32,10 +31,6 @@ struct Ids {
 	workspace: Uuid,
 	runner: Uuid,
 	deployment: Uuid,
-	/// The machine type the existing deployment runs on.
-	machine_type: Uuid,
-	/// The machine type `ListAllDeploymentMachineType` returns first.
-	other_machine_type: Uuid,
 }
 
 impl Ids {
@@ -44,30 +39,21 @@ impl Ids {
 			workspace: Uuid::parse_str("00000000000000000000000000000001").unwrap(),
 			runner: Uuid::parse_str("00000000000000000000000000000002").unwrap(),
 			deployment: Uuid::parse_str("00000000000000000000000000000003").unwrap(),
-			machine_type: Uuid::parse_str("00000000000000000000000000000005").unwrap(),
-			other_machine_type: Uuid::parse_str("00000000000000000000000000000006").unwrap(),
 		}
 	}
 }
 
 /// Mount everything the update path reads, for a deployment that already
-/// exists with a volume attached and a non-list-first machine type.
+/// exists with a volume attached.
 async fn mount_existing(ids: &Ids) -> &'static wiremock::MockServer {
 	let server = setup::reset().await;
 
 	let existing = WithId::new(
 		ids.deployment,
-		external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26"),
+		external_deployment("test-deployment", ids.runner, "1.26"),
 	);
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![existing.clone()]).await;
 	mount_deployment_info(
 		server,
@@ -87,10 +73,9 @@ fn config_with_image(image: &str) -> String {
 }
 
 /// Mount what an apply reads and writes where [`setup::self_hosted`] has it,
-/// under `/api`: the runner, the machine types, `existing` as the workspace's
-/// one deployment, if it has one, and `my-app` as its one repository. A
-/// workspace with the deployment takes its update, and one without it takes
-/// its create.
+/// under `/api`: the runner, `existing` as the workspace's one deployment, if
+/// it has one, and `my-app` as its one repository. A workspace with the
+/// deployment takes its update, and one without it takes its create.
 async fn mount_self_hosted(
 	ids: &Ids,
 	repository_id: Uuid,
@@ -138,20 +123,6 @@ async fn mount_self_hosted(
 		))
 		.mount(server)
 		.await;
-	setup::mount_self_hosted(
-		server,
-		&format!("{workspace}/deployment/machine-type"),
-		ListAllDeploymentMachineTypeResponse {
-			machine_types: vec![WithId::new(
-				ids.other_machine_type,
-				DeploymentMachineType {
-					cpu_count: 1,
-					memory_count: 4,
-				},
-			)],
-		},
-	)
-	.await;
 
 	match existing {
 		Some(existing) => {
@@ -188,10 +159,9 @@ async fn mount_self_hosted(
 }
 
 /// The regression this whole change exists for: applying a config file that
-/// says nothing about volumes must not detach them, and must not move the
-/// deployment onto a different machine type.
+/// says nothing about volumes must not detach them.
 #[tokio::test]
-async fn update_preserves_volumes_and_machine_type() {
+async fn update_preserves_volumes() {
 	let ids = Ids::new();
 	let server = mount_existing(&ids).await;
 
@@ -210,10 +180,6 @@ async fn update_preserves_volumes_and_machine_type() {
 		body.running_details.volumes,
 		running_details_with_volume().volumes,
 		"apply detached the volume the config file doesn't describe"
-	);
-	assert_eq!(
-		body.machine_type, ids.machine_type,
-		"apply moved the deployment off its machine type"
 	);
 }
 
@@ -298,7 +264,7 @@ async fn update_rejects_a_registry_change() {
 				registry: "ghcr.io".to_string(),
 				image_name: "library/nginx".to_string(),
 			},
-			..external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26")
+			..external_deployment("test-deployment", ids.runner, "1.26")
 		},
 	);
 
@@ -340,7 +306,7 @@ async fn registry_change_error_spells_out_a_patr_repository() {
 		ids.deployment,
 		Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26")
+			..external_deployment("test-deployment", ids.runner, "1.26")
 		},
 	);
 
@@ -383,13 +349,6 @@ async fn patr_image_resolves_the_repository_after_the_workspace() {
 	let repository_id = Uuid::parse_str("00000000000000000000000000000007").unwrap();
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_repository_list(server, ids.workspace, repository_id, "my-app").await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
@@ -463,13 +422,6 @@ async fn patr_image_keeps_a_slashed_repository_name() {
 	let repository_id = Uuid::parse_str("00000000000000000000000000000007").unwrap();
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_repository_list(server, ids.workspace, repository_id, "team/my-app").await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
@@ -619,7 +571,7 @@ async fn self_hosted_update_on_its_own_host_is_not_a_registry_change() {
 		repository_id,
 		Some(Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26")
+			..external_deployment("test-deployment", ids.runner, "1.26")
 		}),
 	)
 	.await;
@@ -659,7 +611,7 @@ async fn self_hosted_registry_change_error_spells_out_its_own_host() {
 		repository_id,
 		Some(Deployment {
 			registry: DeploymentRegistry::Internal { repository_id },
-			..external_deployment("test-deployment", ids.runner, ids.machine_type, "1.26")
+			..external_deployment("test-deployment", ids.runner, "1.26")
 		}),
 	)
 	.await;
@@ -726,7 +678,6 @@ async fn self_hosted_dry_run_resolves_the_repository_and_does_not_write() {
 			format!("GET {workspace}/container-registry"),
 			format!("GET {workspace}/runner"),
 			format!("GET {workspace}/deployment"),
-			format!("GET {workspace}/deployment/machine-type"),
 		]
 	);
 
@@ -743,13 +694,6 @@ async fn patr_cloud_keeps_another_host_external() {
 	let host = setup::self_hosted().registry();
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_repository_list(server, ids.workspace, setup::uuid(7), "my-app").await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
@@ -787,13 +731,6 @@ async fn create_when_no_deployment_matches() {
 	let server = setup::reset().await;
 
 	mount_runner(server, ids.workspace, ids.runner).await;
-	mount_machine_types(
-		server,
-		ids.workspace,
-		ids.other_machine_type,
-		ids.machine_type,
-	)
-	.await;
 	mount_deployment_list(server, ids.workspace, vec![]).await;
 	mount_deployment_create(server, ids.workspace, ids.deployment).await;
 
@@ -817,9 +754,6 @@ async fn create_when_no_deployment_matches() {
 			image_name: "library/nginx".to_string(),
 		}
 	);
-	// Nothing declares a machine type, so a new deployment lands on the first
-	// one the workspace lists.
-	assert_eq!(body.machine_type, ids.other_machine_type);
 	assert!(body.running_details.volumes.is_empty());
 }
 

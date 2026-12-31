@@ -3,14 +3,10 @@
 [common]
 database-url-var = "RUNNER_DATABASE_URL"
 
-[macros.table-overrides.'deployment_machine_type']
-'id' = "models::prelude::Uuid"
-
 [macros.table-overrides.'deployment']
 'id'                       = "models::prelude::Uuid"
 'liveness_probe_port'      = "u16"
 'liveness_probe_port_type' = "models::api::workspace::deployment::ExposedPortType"
-'machine_type'             = "models::prelude::Uuid"
 'max_horizontal_scale'     = "u16"
 'min_horizontal_scale'     = "u16"
 'repository_id'            = "models::prelude::Uuid"

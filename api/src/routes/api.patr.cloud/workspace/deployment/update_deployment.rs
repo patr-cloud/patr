@@ -23,10 +23,9 @@ use crate::{
 };
 
 /// Update deployment details. This endpoint is used to update the deployment
-/// details. The deployment details that can be updated are the name, machine
-/// type, deploy on push, min horizontal scale, max horizontal scale, ports,
-/// environment variables, startup probe, liveness probe, config mounts, and
-/// volumes.
+/// details. The deployment details that can be updated are the name, deploy on
+/// push, min horizontal scale, max horizontal scale, ports, environment
+/// variables, startup probe, liveness probe, config mounts, and volumes.
 pub async fn update_deployment(
 	AuthenticatedAppRequest {
 		request:
@@ -45,7 +44,6 @@ pub async fn update_deployment(
 					UpdateDeploymentRequestProcessed {
 						name,
 						image_tag,
-						machine_type,
 						runner,
 						running_details:
 							DeploymentRunningDetails {
@@ -181,30 +179,28 @@ pub async fn update_deployment(
 		SET
 			name = $1,
 			image_tag = $2,
-			machine_type = $3,
-			deploy_on_push = $4,
-			runner = $5,
+			deploy_on_push = $3,
+			runner = $4,
 			observed_status = CASE
-				WHEN runner = $5 THEN observed_status
+				WHEN runner = $4 THEN observed_status
 				ELSE NULL
 			END,
-			min_horizontal_scale = $6,
-			max_horizontal_scale = $7,
-			startup_probe_port = $8,
-			startup_probe_path = $9,
-			startup_probe_port_type = $10,
-			liveness_probe_port = $11,
-			liveness_probe_path = $12,
-			liveness_probe_port_type = $13
+			min_horizontal_scale = $5,
+			max_horizontal_scale = $6,
+			startup_probe_port = $7,
+			startup_probe_path = $8,
+			startup_probe_port_type = $9,
+			liveness_probe_port = $10,
+			liveness_probe_path = $11,
+			liveness_probe_port_type = $12
 		WHERE
-			id = $14
+			id = $13
 		RETURNING
 			runner,
 			should_run;
 		"#,
 		name as _,
 		image_tag as _,
-		machine_type,
 		deploy_on_push,
 		runner,
 		min_horizontal_scale as i16,
