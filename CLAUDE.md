@@ -27,6 +27,7 @@ The same codebase builds two flavors. The **cloud** build is the public `patr.cl
 - **Frontend:** `VITE_CLOUD_MODE` (default off). `pnpm build` = self-hosted bundle; `VITE_CLOUD_MODE=true pnpm build` = cloud. See `frontend/CLAUDE.md`.
 - **CLI and runner:** not built per flavor. One binary talks to either, and which one is a runtime value: a `models` `Instance` (`models/src/utils/instance.rs`), which is Patr Cloud or the address a self-hosted instance's dashboard is opened at. The CLI keeps a login per server and takes the instance from `--server`/`PATR_SERVER`, or else from the only server it is logged in to, or Patr Cloud when it is logged in to none; logged in to several, a command has to be told which. The runner takes it from `serverUrl` in `runner.json`, and is Patr Cloud's when that is left out. The address of each service comes from its methods (`api()`, `dashboard()`, `loki()`, `mimir()`, `openbao()`, `assets()`, `registry()`), which mirror the two routers above, so a host or a path prefix that changes there changes in `Instance` too. A debug build's `Instance::Cloud` is the local API's debug ports. The Patr registry is at the instance's `registry()`, and a deployment says whether its image is in it with `registryType` (`internal` or `external`), never with a host: `registry.patr.cloud` means nothing on a self-hosted instance.
 - **Builds:** API cloud `cargo build --release -p api --locked`; API self-hosted add `--no-default-features`; CLI `cargo build --release -p cli --locked`.
+- **Images:** `publish.yml` pushes both flavours of `patrcloud/api` and `patrcloud/frontend`. The plain tags (`alpha`, `latest`, a version) are the self-hosted build; the cloud build is the same tag with `-cloud`, which is what alpha pulls. `patrcloud/cli` is one image for both.
 
 ## Build & test
 
@@ -69,7 +70,7 @@ Copy `config/api.sample.json` → `config/api.json` (and `config/runner.sample.j
 ## Git
 
 - Branches: `feature/<name>`, `fix/<name>`, `refactor/<name>`.
-- Flow: `develop` → `staging` → `master`. `develop` auto-deploys to alpha once the CLI's release is out (`deploy` needs `github-release` in `publish.yml`), so a failed CLI build holds the deploy back.
+- Flow: `develop` → `staging` → `master`. `develop` auto-deploys to alpha once the CLI's release and the images of both flavours are out (`deploy` needs `github-release` and the manifest jobs in `publish.yml`), so a failed CLI build or a failed self-hosted build holds the deploy back.
 - Commits: sentence case, lazy in tone but grammatically correct; small change = one short line. No `Co-Authored-By`, no headers, no emoji.
 
 ## Area agents

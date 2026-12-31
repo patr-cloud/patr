@@ -5,8 +5,9 @@ WORKDIR /app
 COPY . .
 
 ARG PATR_BUILD_VERSION
+ARG CARGO_FLAGS=""
 ENV SQLX_OFFLINE=true
-RUN cargo build --release --package api --locked
+RUN cargo build --release --package api --locked $CARGO_FLAGS
 
 FROM ubuntu:noble
 

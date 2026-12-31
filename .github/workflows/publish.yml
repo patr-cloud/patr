@@ -70,18 +70,23 @@ jobs:
           fi
 
   build-api:
-    name: Build api (${{ matrix.arch }})
+    name: Build api (${{ matrix.flavor }}, ${{ matrix.arch }})
     needs: [version]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
+        flavor: [self-hosted, cloud]
         include:
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+          - flavor: self-hosted
+            cargo_flags: --no-default-features
+          - flavor: cloud
+            suffix: -cloud
     steps:
       - uses: actions/checkout@v6
         with:
@@ -96,16 +101,17 @@ jobs:
           VERSION_MINOR="${{ needs.version.outputs.minor }}"
           VERSION_MAJOR="${{ needs.version.outputs.major }}"
           ARCH="${{ matrix.arch }}"
+          SUFFIX="${{ matrix.suffix }}"
 
           case "$BRANCH" in
             master)
-              TAGS="${IMAGE}:${VERSION_MAJOR}-${ARCH},${IMAGE}:${VERSION_MINOR}-${ARCH},${IMAGE}:${VERSION_FULL}-${ARCH},${IMAGE}:latest-${ARCH},${IMAGE}:stable-${ARCH}"
+              TAGS="${IMAGE}:${VERSION_MAJOR}${SUFFIX}-${ARCH},${IMAGE}:${VERSION_MINOR}${SUFFIX}-${ARCH},${IMAGE}:${VERSION_FULL}${SUFFIX}-${ARCH},${IMAGE}:latest${SUFFIX}-${ARCH},${IMAGE}:stable${SUFFIX}-${ARCH}"
               ;;
             staging)
-              TAGS="${IMAGE}:${VERSION_MAJOR}-beta-${ARCH},${IMAGE}:${VERSION_MINOR}-beta-${ARCH},${IMAGE}:${VERSION_FULL}-beta-${ARCH},${IMAGE}:staging-${ARCH},${IMAGE}:beta-${ARCH}"
+              TAGS="${IMAGE}:${VERSION_MAJOR}-beta${SUFFIX}-${ARCH},${IMAGE}:${VERSION_MINOR}-beta${SUFFIX}-${ARCH},${IMAGE}:${VERSION_FULL}-beta${SUFFIX}-${ARCH},${IMAGE}:staging${SUFFIX}-${ARCH},${IMAGE}:beta${SUFFIX}-${ARCH}"
               ;;
             develop)
-              TAGS="${IMAGE}:develop-${ARCH},${IMAGE}:alpha-${ARCH}"
+              TAGS="${IMAGE}:develop${SUFFIX}-${ARCH},${IMAGE}:alpha${SUFFIX}-${ARCH}"
               ;;
             *)
               echo "::error::Branch '$BRANCH' is not allowed for Docker publishing. Use master, staging, or develop."
@@ -128,24 +134,28 @@ jobs:
 
           docker build $TAG_FLAGS \
             --build-arg PATR_BUILD_VERSION=${{ needs.version.outputs.build_version }} \
+            --build-arg CARGO_FLAGS=${{ matrix.cargo_flags }} \
             -f api/Dockerfile .
           for TAG in "${TAG_ARRAY[@]}"; do
             docker push "$TAG"
           done
 
   build-frontend:
-    name: Build frontend (${{ matrix.arch }})
+    name: Build frontend (${{ matrix.flavor }}, ${{ matrix.arch }})
     needs: [version]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
+        flavor: [self-hosted, cloud]
         include:
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+          - flavor: cloud
+            suffix: -cloud
     steps:
       - uses: actions/checkout@v6
         with:
@@ -160,16 +170,17 @@ jobs:
           VERSION_MINOR="${{ needs.version.outputs.minor }}"
           VERSION_MAJOR="${{ needs.version.outputs.major }}"
           ARCH="${{ matrix.arch }}"
+          SUFFIX="${{ matrix.suffix }}"
 
           case "$BRANCH" in
             master)
-              TAGS="${IMAGE}:${VERSION_MAJOR}-${ARCH},${IMAGE}:${VERSION_MINOR}-${ARCH},${IMAGE}:${VERSION_FULL}-${ARCH},${IMAGE}:latest-${ARCH},${IMAGE}:stable-${ARCH}"
+              TAGS="${IMAGE}:${VERSION_MAJOR}${SUFFIX}-${ARCH},${IMAGE}:${VERSION_MINOR}${SUFFIX}-${ARCH},${IMAGE}:${VERSION_FULL}${SUFFIX}-${ARCH},${IMAGE}:latest${SUFFIX}-${ARCH},${IMAGE}:stable${SUFFIX}-${ARCH}"
               ;;
             staging)
-              TAGS="${IMAGE}:${VERSION_MAJOR}-beta-${ARCH},${IMAGE}:${VERSION_MINOR}-beta-${ARCH},${IMAGE}:${VERSION_FULL}-beta-${ARCH},${IMAGE}:staging-${ARCH},${IMAGE}:beta-${ARCH}"
+              TAGS="${IMAGE}:${VERSION_MAJOR}-beta${SUFFIX}-${ARCH},${IMAGE}:${VERSION_MINOR}-beta${SUFFIX}-${ARCH},${IMAGE}:${VERSION_FULL}-beta${SUFFIX}-${ARCH},${IMAGE}:staging${SUFFIX}-${ARCH},${IMAGE}:beta${SUFFIX}-${ARCH}"
               ;;
             develop)
-              TAGS="${IMAGE}:develop-${ARCH},${IMAGE}:alpha-${ARCH}"
+              TAGS="${IMAGE}:develop${SUFFIX}-${ARCH},${IMAGE}:alpha${SUFFIX}-${ARCH}"
               ;;
             *)
               echo "::error::Branch '$BRANCH' is not allowed for Docker publishing. Use master, staging, or develop."
@@ -191,8 +202,8 @@ jobs:
           done
 
           docker build $TAG_FLAGS \
-            --build-arg VITE_CLOUD_MODE=true \
-            --build-arg VITE_TURNSTILE_SITE_KEY=${{ secrets.VITE_TURNSTILE_SITE_KEY }} \
+            --build-arg VITE_CLOUD_MODE=${{ matrix.flavor == 'cloud' }} \
+            --build-arg VITE_TURNSTILE_SITE_KEY=${{ matrix.flavor == 'cloud' && secrets.VITE_TURNSTILE_SITE_KEY || '' }} \
             -f frontend/Dockerfile .
           for TAG in "${TAG_ARRAY[@]}"; do
             docker push "$TAG"
@@ -383,10 +394,12 @@ jobs:
           esac
 
           for TAG in $BASE_TAGS; do
-            docker manifest create "${IMAGE}:${TAG}" \
-              "${IMAGE}:${TAG}-amd64" \
-              "${IMAGE}:${TAG}-arm64"
-            docker manifest push "${IMAGE}:${TAG}"
+            for SUFFIX in "" "-cloud"; do
+              docker manifest create "${IMAGE}:${TAG}${SUFFIX}" \
+                "${IMAGE}:${TAG}${SUFFIX}-amd64" \
+                "${IMAGE}:${TAG}${SUFFIX}-arm64"
+              docker manifest push "${IMAGE}:${TAG}${SUFFIX}"
+            done
           done
 
   manifest-frontend:
@@ -422,10 +435,12 @@ jobs:
           esac
 
           for TAG in $BASE_TAGS; do
-            docker manifest create "${IMAGE}:${TAG}" \
-              "${IMAGE}:${TAG}-amd64" \
-              "${IMAGE}:${TAG}-arm64"
-            docker manifest push "${IMAGE}:${TAG}"
+            for SUFFIX in "" "-cloud"; do
+              docker manifest create "${IMAGE}:${TAG}${SUFFIX}" \
+                "${IMAGE}:${TAG}${SUFFIX}-amd64" \
+                "${IMAGE}:${TAG}${SUFFIX}-arm64"
+              docker manifest push "${IMAGE}:${TAG}${SUFFIX}"
+            done
           done
 
   deploy:
