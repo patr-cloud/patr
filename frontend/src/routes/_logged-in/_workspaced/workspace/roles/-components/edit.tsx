@@ -1,4 +1,13 @@
-import { Alert, Button, ButtonVariant, Input, UnsavedChangesGuard, useToast } from "~/components";
+import {
+	Alert,
+	Button,
+	ButtonVariant,
+	FieldError,
+	Input,
+	LoadingState,
+	UnsavedChangesGuard,
+	useToast,
+} from "~/components";
 import { Color } from "~/utils/color";
 import PermissionPicker from "./permission-picker";
 import { createMemo, createSignal, Show, Suspense } from "solid-js";
@@ -96,7 +105,7 @@ const EditPermissions = () => {
 	});
 
 	return (
-		<Suspense fallback={<div class="text-gray-400 text-center py-8">Loading role information...</div>}>
+		<Suspense fallback={<LoadingState label="Loading role information..." />}>
 			<div class="flex flex-col gap-4">
 				<div class="flex justify-between items-center">
 					<h3 class="text-lg text-white">{isReadOnly() ? "View Role" : "Edit Role"}</h3>
@@ -106,9 +115,11 @@ const EditPermissions = () => {
 							<Button
 								variant={ButtonVariant.Contained}
 								onClick={() => handleUpdateRole().catch(() => {})}
-								disabled={isUpdating() || permissions().size === 0}
+								disabled={permissions().size === 0}
+								loading={isUpdating()}
+								loadingContent={() => <span>Saving Changes...</span>}
 							>
-								{isUpdating() ? "Saving Changes..." : "Save Changes"}
+								Save Changes
 							</Button>
 						</div>
 					</Show>
@@ -120,38 +131,40 @@ const EditPermissions = () => {
 
 				<div class="flex flex-col gap-2">
 					<label class="text-white text-sm">Role Name</label>
-					<Input
-						type="text"
-						placeholder="Enter Name"
-						value={form.draft().name}
-						disabled={isReadOnly()}
-						onInput={(e) => {
-							const name = e.currentTarget.value;
-							form.setDraft((draft) => ({ ...draft, name }));
-							setRoleNameError(undefined);
-						}}
-					/>
-					<Show when={roleNameError()}>
-						<Alert message={roleNameError()!} type="error" />
-					</Show>
+					<div>
+						<Input
+							id="role-name"
+							type="text"
+							placeholder="Enter Name"
+							value={form.draft().name}
+							disabled={isReadOnly()}
+							onInput={(e) => {
+								const name = e.currentTarget.value;
+								form.setDraft((draft) => ({ ...draft, name }));
+								setRoleNameError(undefined);
+							}}
+						/>
+						<FieldError message={roleNameError()} for="role-name" />
+					</div>
 				</div>
 
 				<div class="flex flex-col gap-2">
 					<label class="text-white text-sm">Description</label>
-					<Input
-						type="text"
-						placeholder="Enter Description (optional)"
-						value={form.draft().description}
-						disabled={isReadOnly()}
-						onInput={(e) => {
-							const description = e.currentTarget.value;
-							form.setDraft((draft) => ({ ...draft, description }));
-							setRoleDescriptionError(undefined);
-						}}
-					/>
-					<Show when={roleDescriptionError()}>
-						<Alert message={roleDescriptionError()!} type="error" />
-					</Show>
+					<div>
+						<Input
+							id="role-description"
+							type="text"
+							placeholder="Enter Description (optional)"
+							value={form.draft().description}
+							disabled={isReadOnly()}
+							onInput={(e) => {
+								const description = e.currentTarget.value;
+								form.setDraft((draft) => ({ ...draft, description }));
+								setRoleDescriptionError(undefined);
+							}}
+						/>
+						<FieldError message={roleDescriptionError()} for="role-description" />
+					</div>
 				</div>
 
 				<div class="flex flex-col gap-2">

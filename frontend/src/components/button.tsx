@@ -1,8 +1,7 @@
-import { JSX, ParentProps, mergeProps } from "solid-js";
+import { JSX, ParentProps, Show, mergeProps } from "solid-js";
 import { Color, ButtonVariantEnum, ButtonVariant } from "~/utils/color";
-import { get, getColorClasses } from "~/utils/func";
+import { buttonVariantClass, get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
-import { LoadingSpinner } from "./loading-spinner";
 
 type ButtonProps = {
 	/**
@@ -30,11 +29,13 @@ type ButtonProps = {
 	 */
 	onClick?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
 	/**
-	 * Loading state for the button, if true, shows a loading spinner and disables the button
+	 * Loading state for the button, if true, fades the label into a spinner and
+	 * disables the button
 	 */
 	loading?: MaybeAccessor<boolean>;
 	/**
-	 * Loading Content
+	 * What the button is doing while it loads, such as "Deleting...". Only screen
+	 * readers get it, since the spinner takes the label's place.
 	 */
 	loadingContent?: () => JSX.Element;
 	/**
@@ -56,41 +57,33 @@ const Button = (rawProps: ParentProps<ButtonProps>) => {
 		rawProps
 	);
 
-	let derivedClass = () => {
-		const variant = () => {
-			const colors = getColorClasses(props.color);
-
-			switch (props.variant) {
-				case ButtonVariant.Outlined:
-					return `border-2 font-thin ${colors.border} py-xs px-md ${colors.text} rounded-xs ${colors.hoverBg} enabled:hover:text-secondary enabled:hover:cursor-pointer transition-all duration-200`;
-				case ButtonVariant.Plain:
-					return `bg-transparent ${colors.text}`;
-				case ButtonVariant.Contained:
-					return `${colors.bg} text-secondary py-xs px-md rounded-xs font-thin border-2  ${colors.border} \
-						${colors.hoverBorder} enabled:hover:cursor-pointer enabled:hover:bg-transparent ${colors.hoverText} \
-						disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200`;
-			}
-		};
-
-		return `flex items-center ${variant()} justify-center ${get(props.class) ?? ""}`;
+	const derivedClass = () => {
+		const weight = props.variant === ButtonVariant.Plain ? "" : "font-thin";
+		return `flex items-center justify-center ${weight} ${buttonVariantClass(props.variant, props.color)} ${get(props.class) ?? ""}`;
 	};
+
+	const isBusy = () => !!get(props.loading);
 
 	return (
 		<button
-			disabled={props.disabled || get(props.loading)}
+			disabled={props.disabled || isBusy()}
 			type={props.type}
-			class={derivedClass()}
+			class={`${derivedClass()} ${props.loading === undefined ? "" : "busy-button"} ${isBusy() ? "disabled:opacity-100" : ""}`}
+			data-busy={isBusy()}
 			aria-label={props["aria-label"]}
 			onClick={(e) => props.onClick?.(e)}
 		>
-			{get(props.loading) && props.loadingContent ? (
-				<div class="flex items-center gap-2">
-					<LoadingSpinner size={20} />
-					{props.loadingContent()}
-				</div>
-			) : (
-				props.children
-			)}
+			<Show when={props.loading !== undefined} fallback={props.children}>
+				<span class="busy-button-label" aria-hidden={isBusy() && !!props.loadingContent}>
+					{props.children}
+				</span>
+				<svg class="busy-button-spinner" viewBox="0 0 24 24" aria-hidden="true">
+					<circle cx="12" cy="12" r="9" />
+				</svg>
+				<Show when={isBusy() && props.loadingContent}>
+					<span class="sr-only">{props.loadingContent?.()}</span>
+				</Show>
+			</Show>
 		</button>
 	);
 };

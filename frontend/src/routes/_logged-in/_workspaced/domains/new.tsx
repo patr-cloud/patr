@@ -1,8 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import {
-	Alert,
+	Collapse,
+	FieldError,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
@@ -31,7 +32,8 @@ function extractHostname(input: string): string {
 
 const CreateDomainPage = () => {
 	const [domainInput, setDomainInput] = createSignal("");
-	const [error, setError] = createSignal("");
+	const [domainError, setDomainError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 	const [suggestedDomain, setSuggestedDomain] = createSignal("");
 	const navigate = useNavigate();
 	const toast = useToast();
@@ -39,7 +41,8 @@ const CreateDomainPage = () => {
 	const handleSuggestionClick = () => {
 		const suggested = suggestedDomain();
 		setDomainInput(suggested);
-		setError("");
+		setDomainError("");
+		setRequestError("");
 		setSuggestedDomain("");
 	};
 
@@ -47,13 +50,13 @@ const CreateDomainPage = () => {
 		const domain = domainInput().trim();
 
 		if (!domain) {
-			setError("Domain is required.");
+			setDomainError("Domain is required.");
 			return;
 		}
 
 		if (looksLikeUrl(domain)) {
 			const hostname = extractHostname(domain);
-			setError("Enter a base domain only, without protocols, paths, or query strings.");
+			setDomainError("Enter a base domain only, without protocols, paths, or query strings.");
 			setSuggestedDomain(hostname);
 			return;
 		}
@@ -71,7 +74,7 @@ const CreateDomainPage = () => {
 		);
 
 		if (!response.ok) {
-			setError("Failed to add domain. Please try again.");
+			setRequestError("Failed to add domain. Please try again.");
 			return;
 		}
 
@@ -109,28 +112,26 @@ const CreateDomainPage = () => {
 										value={domainInput()}
 										onInput={(e) => {
 											setDomainInput(e.currentTarget.value);
-											setError("");
+											setDomainError("");
+											setRequestError("");
 											setSuggestedDomain("");
 										}}
 									/>
-									<Show when={error()}>
-										<div class="mt-1">
-											<Alert message={error()} type="error" />
-										</div>
-									</Show>
-									<Show when={suggestedDomain()}>
-										<p class="text-grey text-sm mt-1">
-											Did you mean{" "}
+									<FieldError message={domainError()} for="domain-name" />
+									<FieldError message={requestError()} />
+									<Collapse when={!!suggestedDomain()}>
+										<p class="text-grey text-sm pt-1">
+											Did you mean&nbsp;
 											<button
 												type="button"
 												onClick={handleSuggestionClick}
-												class="text-primary hover:underline font-medium"
+												class="interactive-flat text-primary cursor-pointer hover:underline font-medium"
 											>
 												{suggestedDomain()}
 											</button>
 											?
 										</p>
-									</Show>
+									</Collapse>
 									<div class="mt-3 bg-secondary-dark p-4 rounded border border-primary/40">
 										<h4 class="text-white text-sm font-semibold mb-2">Domain Requirements:</h4>
 										<ul class="text-grey text-sm space-y-1 list-disc list-inside">

@@ -4,6 +4,7 @@ import { createSignal, ErrorBoundary, Show } from "solid-js";
 import {
 	Button,
 	ButtonVariant,
+	ErrorState,
 	Modal,
 	ModalContainer,
 	PageContainer,
@@ -34,7 +35,8 @@ const ContainerManifestDetail = () => {
 	const repoInfoQuery = useContainerRegistryInfoQuery(() => params().id);
 	const canDelete = useIsAllowed("containerRegistryRepository", "deleteManifest", () => params().id);
 
-	const repoName = () => repoInfoQuery.data?.repository?.name;
+	// Not read while it's pending, which would suspend the whole page.
+	const repoName = () => (repoInfoQuery.isPending ? undefined : repoInfoQuery.data?.repository?.name);
 	const imagePath = () => `${registryHost()}/${workspaceId() ?? ""}/${repoName() ?? ""}`;
 
 	const [deleting, setDeleting] = createSignal(false);
@@ -77,7 +79,7 @@ const ContainerManifestDetail = () => {
 					breadcrumbs={[
 						{ label: "Container Repositories", url: "/container-registry" },
 						{
-							label: repoName() || "Loading...",
+							label: repoName(),
 							url: `/container-registry/${params().id}?tab=images`,
 						},
 						{ label: shortDigest(params().digest) },
@@ -85,7 +87,7 @@ const ContainerManifestDetail = () => {
 					subText="Details for this exact image"
 					class="justify-between items-center"
 					actions={() => (
-						<Show when={canDelete()}>
+						<Show when={canDelete() && repoName()}>
 							<Modal
 								renderTrigger={(setOpen) => (
 									<Button
@@ -127,12 +129,7 @@ const ContainerManifestDetail = () => {
 				<PageContainerBody class="flex flex-col gap-8">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading image: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading image: ${err.message}`} onRetry={reset} />
 						)}
 					>
 						<ManifestDetail

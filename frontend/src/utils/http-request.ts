@@ -1,5 +1,5 @@
 import { RenewAccessTokenResponse } from "~/bindings";
-import { ErrorResponse, FetchResult } from "./types";
+import { ErrorResponse, FetchResult } from "~/utils/types";
 import { getRequestEvent, isServer } from "solid-js/web";
 import { cookieStorage } from "@solid-primitives/storage";
 import type { AuthState } from "~/hooks/state-hooks";

@@ -1,8 +1,17 @@
 import { createFileRoute, Outlet, useLocation } from "@tanstack/solid-router";
-import { createEffect, ErrorBoundary, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createSignal, ErrorBoundary, Match, on, Switch } from "solid-js";
 import { useWorkspacesQuery, useUserPermissionsQuery } from "~/hooks/fetch";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
-import { Alert, Button, ButtonVariant, NoWorkspace, Sidebar } from "~/components";
+import {
+	Alert,
+	Button,
+	ButtonVariant,
+	ErrorState,
+	NoWorkspace,
+	Presence,
+	Sidebar,
+	createPageMotion,
+} from "~/components";
 import { useSidebar } from "~/components/sidebar/context";
 
 const WorkspacedLayout = () => {
@@ -11,6 +20,8 @@ const WorkspacedLayout = () => {
 	const location = useLocation();
 	const [workspaceId, setWorkspaceId] = useLastWorkspaceId();
 	const sidebar = useSidebar();
+	const [pageArea, setPageArea] = createSignal<HTMLElement>();
+	createPageMotion(pageArea);
 
 	createEffect(() => {
 		if (!workspacesQuery.isPending) {
@@ -49,24 +60,29 @@ const WorkspacedLayout = () => {
 	return (
 		<div class="flex h-full">
 			<Sidebar />
-			<Show when={sidebar.isMobileOpen()}>
+			<Presence when={sidebar.isMobileOpen()}>
 				<div
 					class="fixed inset-0 bg-black/50 z-30 md:hidden"
 					onClick={() => sidebar.setMobileOpen(false)}
 					aria-hidden="true"
 				/>
-			</Show>
-			<div class="flex-1 min-w-0 overflow-auto">
+			</Presence>
+			<div
+				ref={setPageArea}
+				class="flex-1 min-w-0 overflow-x-hidden overflow-y-auto"
+				data-scroll-area
+				data-scroll-restoration-id="page"
+			>
 				<ErrorBoundary
 					fallback={(err) => (
-						<div class="flex items-center justify-center h-full text-white">
-							<p>Something went wrong: {err.message}</p>
+						<div class="flex items-center justify-center h-full">
+							<ErrorState message={`Something went wrong: ${err.message}`} />
 						</div>
 					)}
 				>
 					<Switch fallback={<Outlet />}>
 						<Match when={failedToLoad()}>
-							<div class="flex flex-col items-center justify-center gap-4 h-full p-8">
+							<div class="flex flex-col items-center justify-center gap-4 h-full p-8 animate-fade-in">
 								<Alert message="Couldn't load your workspaces." type="error" />
 								<Button
 									variant={ButtonVariant.Outlined}

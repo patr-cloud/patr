@@ -1,7 +1,6 @@
 import { createSignal, JSX } from "solid-js";
 import { useToast } from "~/components/toast";
-import { useAuthState } from "./state-hooks";
-import { useLastWorkspaceId } from "./state-hooks";
+import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 
 function createAsyncAction<TArgs extends unknown[], TReturn>(fn: (...args: TArgs) => Promise<TReturn>) {
 	const [isLoading, setIsLoading] = createSignal(false);

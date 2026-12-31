@@ -97,7 +97,7 @@ const StatusChip = (props: StatusChipProps) => {
 
 	return (
 		<span
-			class={`inline-flex items-center gap-1.5 font-medium rounded-xs border tracking-wide ${sizeClasses()} ${config().bg} ${config().border} ${config().text} ${get(props.class) ?? ""}`}
+			class={`motion-loop inline-flex items-center gap-1.5 font-medium rounded-xs border tracking-wide transition-colors duration-200 ${sizeClasses()} ${config().bg} ${config().border} ${config().text} ${get(props.class) ?? ""}`}
 			style={chipAnimation()}
 		>
 			<StatusDot status={props.status} size={size()} />

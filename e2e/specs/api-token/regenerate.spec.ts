@@ -14,6 +14,7 @@ import {
 	submitRegenerate,
 	readNewTokenFromModal,
 } from '@/helpers/ui/api-token';
+import { holdRequests } from '@/helpers/ui/requests';
 
 async function withDetail(
 	browser: import('@playwright/test').Browser,
@@ -54,6 +55,27 @@ test.describe('api token > regenerate', () => {
 		expect(oldR.status).toBe(401);
 		const newR = await callWithApiToken(api, newToken, { clientIp: user.clientIp });
 		expect(newR.status).toBe(200);
+	});
+
+	test('pressing Enter twice regenerates once', async ({ browser, api }) => {
+		await using user = await createUserWithWorkspace(api);
+		const original = await createApiTokenAPI(api, user, {
+			superAdminOf: [user.workspaceId],
+		});
+		await withDetail(browser, user, original.id, async (page) => {
+			const regenerates = await holdRequests(page, 'POST', /\/regenerate$/);
+			await clickRegenerate(page);
+			await fillRegenerateConfirmName(page, original.name);
+			await page.keyboard.press('Enter');
+			await page.keyboard.press('Enter');
+			await expect.poll(regenerates.count).toBe(1);
+
+			regenerates.release();
+			const token = await readNewTokenFromModal(page);
+			const response = await callWithApiToken(api, token, { clientIp: user.clientIp });
+			expect(response.status).toBe(200);
+			expect(regenerates.count()).toBe(1);
+		});
 	});
 
 	test('disables the regenerate confirm submit until the typed name matches exactly', async ({

@@ -6,9 +6,20 @@ import {
 	UpdateManagedURLResponse,
 	WithId,
 } from "~/bindings";
-import { Button, ButtonVariant, Input, InputDropdown, Link, LoadingSpinner, useToast, InfoPopup } from "~/components";
+import {
+	Button,
+	ButtonVariant,
+	IconButton,
+	Input,
+	InputDropdown,
+	Link,
+	LoadingSpinner,
+	useToast,
+	InfoPopup,
+} from "~/components";
 import { createAuthenticatedAction, createFormAction, useGetPermissions } from "~/hooks";
 import { useApiEnvironmentQuery } from "~/hooks/fetch";
+import { Color } from "~/utils/color";
 import { DEPLOYMENT_DOMAIN, IS_CLOUD } from "~/utils/env";
 import { httpRequest } from "~/utils/http-request";
 import { managedUrlName } from "~/utils/func";
@@ -22,14 +33,16 @@ type urlTypeT = "proxyUrl" | "redirect" | "proxyDeployment";
 interface ManageUrlRowProps {
 	managedUrl: WithId<ManagedUrl>;
 	domainInfo: GetDomainInfoInWorkspaceResponse;
-	onUpdate: () => void;
+	onUpdate: () => void | Promise<void>;
 	/** Name of a deployment by id; "…" while loading, undefined if it's gone. */
 	deploymentName: (deploymentId: string) => string | undefined;
 }
 
 const ManageUrlRow = (props: ManageUrlRowProps) => {
-	const [openEdit, setOpenEdit] = createSignal(false);
-	const [shouldDelete, setShouldDelete] = createSignal(false);
+	// Both are undefined until first used, so that a row only fades in when it
+	// comes back from one of them, not when the list loads.
+	const [openEdit, setOpenEdit] = createSignal<boolean>();
+	const [shouldDelete, setShouldDelete] = createSignal<boolean>();
 
 	const toast = useToast();
 	const apiEnvironment = useApiEnvironmentQuery();
@@ -62,7 +75,7 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 		}
 
 		toast("Managed URL deleted successfully", "success");
-		props.onUpdate?.();
+		await props.onUpdate?.();
 	});
 
 	const onDelete = async (e: EventT<MouseEvent, HTMLButtonElement>) => {
@@ -73,7 +86,7 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 	return (
 		<>
 			{openEdit() ? (
-				<tr class="flex items-center justify-center border border-border-color  min-h-10 w-full h">
+				<tr class="flex items-center justify-center border border-border-color  min-h-10 w-full h animate-fade-in">
 					<td class="w-full" colspan={4}>
 						<ManagedUrlComponent
 							domainInfo={props.domainInfo}
@@ -84,7 +97,12 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 					</td>
 				</tr>
 			) : (
-				<tr class="table-row cursor-auto">
+				<tr
+					inert={isDeleting()}
+					class={`table-row cursor-auto ${openEdit() === false ? "animate-fade-in" : ""} ${
+						isDeleting() ? "opacity-50" : ""
+					}`}
+				>
 					<td class="flex-4 flex items-center justify-center">
 						<a
 							href={`https://${managedUrlName(props.managedUrl.subDomain, props.domainInfo.name)}${props.managedUrl.path}`}
@@ -126,7 +144,7 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 								<>
 									<span class="text-yellow-400 text-sm">No</span>
 									<InfoPopup
-										triggerIcon={() => <FiAlertCircle color="text-warning" size={18} />}
+										triggerIcon={() => <FiAlertCircle class="text-warning" size={18} />}
 										title="Configuration Required"
 										content={() => (
 											<div>
@@ -156,53 +174,47 @@ const ManageUrlRow = (props: ManageUrlRowProps) => {
 					</td>
 
 					<td class="flex-2 flex items-center justify-center">
-						<div class="flex gap-2 items-center">
-							{shouldDelete() ? (
-								<>
-									{isDeleting() ? (
-										<>
-											<LoadingSpinner size={20} />
-										</>
-									) : (
-										<>
-											<button onClick={onDelete} class="text-red-500 cursor-pointer">
-												Delete
-											</button>
-											<button class="cursor-pointer" onClick={() => setShouldDelete(false)}>
-												Cancel
-											</button>
-										</>
-									)}
-								</>
-							) : (
-								<>
-									<Show when={permissions().edit}>
+						{shouldDelete() ? (
+							<div class="flex gap-2 items-center animate-fade-in">
+								{isDeleting() ? (
+									<>
+										<LoadingSpinner size={20} />
+									</>
+								) : (
+									<>
 										<button
-											aria-label="Edit managed URL"
-											onClick={() => {
-												console.log("Edit clicked");
-												setOpenEdit(true);
-											}}
-											class="text-gray-400 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
+											onClick={onDelete}
+											class="interactive text-red-500 cursor-pointer hover:opacity-75"
 										>
-											<FiEdit2 size={18} />
+											Delete
 										</button>
-									</Show>
-									<Show when={permissions().delete}>
 										<button
-											aria-label="Delete managed URL"
-											onClick={(e) => {
-												e.stopPropagation();
-												setShouldDelete(true);
-											}}
-											class="text-red-500 hover:bg-white/10 p-1 rounded transition-colors cursor-pointer"
+											class="interactive cursor-pointer hover:opacity-75"
+											onClick={() => setShouldDelete(false)}
 										>
-											<FiTrash size={18} />
+											Cancel
 										</button>
-									</Show>
-								</>
-							)}
-						</div>
+									</>
+								)}
+							</div>
+						) : (
+							<div class={`flex gap-2 items-center ${shouldDelete() === false ? "animate-fade-in" : ""}`}>
+								<Show when={permissions().edit}>
+									<IconButton label="Edit managed URL" onClick={() => setOpenEdit(true)}>
+										<FiEdit2 size={18} />
+									</IconButton>
+								</Show>
+								<Show when={permissions().delete}>
+									<IconButton
+										label="Delete managed URL"
+										color={Color.Error}
+										onClick={() => setShouldDelete(true)}
+									>
+										<FiTrash size={18} />
+									</IconButton>
+								</Show>
+							</div>
+						)}
 					</td>
 				</tr>
 			)}
@@ -214,7 +226,7 @@ interface ManagedUrlComponentProps {
 	domainInfo: GetDomainInfoInWorkspaceResponse;
 	managedUrl: WithId<ManagedUrl>;
 	close: () => void;
-	onUpdate: () => void;
+	onUpdate: () => void | Promise<void>;
 }
 
 const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
@@ -253,7 +265,8 @@ const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
 			}
 
 			toast("Managed URL updated successfully", "success");
-			props.onUpdate?.();
+			await props.onUpdate?.();
+			props.close();
 		},
 		() => {
 			const urlTypeVal = urlType();
@@ -288,15 +301,9 @@ const ManagedUrlComponent = (props: ManagedUrlComponentProps) => {
 			<div class="mb-3 w-full flex items-center justify-between">
 				<h1 class="text-lg">Update Managed URL</h1>
 
-				<button
-					onClick={(e) => {
-						e.stopPropagation();
-						props.close();
-					}}
-					class="text-primary text-sm hover:underline cursor-pointer"
-				>
+				<IconButton label="Close" color={Color.Primary} onClick={() => props.close()}>
 					<FiX size={18} />
-				</button>
+				</IconButton>
 			</div>
 			<div class="flex flex-col items-start justify-center gap-2 w-full">
 				<div class="flex items-center justify-center gap-3 w-full">

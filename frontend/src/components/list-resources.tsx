@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { get, parseCamelCase } from "~/utils/func";
 import { useWorkspaceResourcesQuery } from "~/hooks/fetch/resources";
-import InputDropdownCheckbox from "./input-dropdown-checkbox";
+import InputDropdownCheckbox from "~/components/input-dropdown-checkbox";
 import { MaybeAccessor } from "~/utils/types";
 
 const ListResources = (props: {
@@ -33,7 +33,11 @@ const ListResources = (props: {
 	return (
 		<Show
 			when={allResources().length > 0 || resourcesQuery.isFetching}
-			fallback={<span class="text-gray-400 text-sm">No {getResourceTypeLabel().toLowerCase()} found</span>}
+			fallback={
+				<span class="text-gray-400 text-sm animate-fade-in">
+					No {getResourceTypeLabel().toLowerCase()} found
+				</span>
+			}
 		>
 			<InputDropdownCheckbox
 				onToggle={props.toggleResource}

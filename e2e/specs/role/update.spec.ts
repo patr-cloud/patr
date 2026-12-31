@@ -18,7 +18,7 @@ import {
 	clickClearAllPermissions,
 	expectUnsavedChangesModal,
 } from '@/helpers/ui/role';
-import { refocusTab } from '@/helpers/ui/workspace';
+import { answerLeaveModal, refocusTab } from '@/helpers/ui/workspace';
 
 // Role update at the API layer (rename, description, add/remove/replace
 // permissions, empty-body/empty-perms rejection) lives in the Rust API suite
@@ -157,7 +157,7 @@ test.describe('role > update [UI]', () => {
 			await openRoleUsersTab(page);
 			await expectUnsavedChangesModal(page);
 
-			await page.getByRole('button', { name: /^Stay$/ }).click();
+			await answerLeaveModal(page, 'Stay');
 			// Blocker reset — still on the edit tab with the edit still pending.
 			await expect(page.getByRole('button', { name: /^Save Changes$/ })).toBeVisible();
 			await expect(page.getByPlaceholder('Enter Name')).toHaveValue(`${roleName}-edited`);
@@ -186,7 +186,7 @@ test.describe('role > update [UI]', () => {
 			await openRoleUsersTab(page);
 			await expectUnsavedChangesModal(page);
 
-			await page.getByRole('button', { name: /^Leave$/ }).click();
+			await answerLeaveModal(page, 'Leave');
 			// Navigation proceeded to the Users tab (role has no members).
 			await expect(page.getByText(/No users have this role yet/i)).toBeVisible({
 				timeout: 10_000,

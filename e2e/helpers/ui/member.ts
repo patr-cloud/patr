@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { pickFromDropdown } from '@/helpers/ui/dropdown';
 
 // Frontend:
 //   frontend/src/routes/_logged-in/_workspaced/workspace/members.tsx
@@ -35,24 +36,6 @@ export async function fillInviteEmail(page: Page, email: string): Promise<void> 
 
 export async function submitInvite(page: Page): Promise<void> {
 	await page.getByRole('button', { name: /^(Send invite|Sending\.\.\.)$/ }).click();
-}
-
-/**
- * Picks an option from an `InputDropdown`. The list is portalled to the body
- * with `position: fixed`, so it is not a descendant of the input — scope the
- * option lookup to the page, not to the trigger.
- */
-async function pickFromDropdown(page: Page, trigger: ReturnType<Page['locator']>, label: string) {
-	await trigger.click();
-	// The role picker loads a page at a time, so the option may not be loaded
-	// yet. Typing searches the server for it.
-	await trigger.fill(label);
-	const option = page
-		.locator('div.cursor-pointer')
-		.filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
-		.first();
-	await option.scrollIntoViewIfNeeded({ timeout: 10_000 });
-	await option.click();
 }
 
 /**

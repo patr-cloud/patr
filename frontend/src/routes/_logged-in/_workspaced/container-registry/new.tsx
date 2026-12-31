@@ -1,14 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { FiInfo } from "solid-icons/fi";
-import { createSignal, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import { CreateContainerRepositoryRequest, CreateContainerRepositoryResponse } from "~/bindings";
 import {
-	Alert,
 	Button,
 	ButtonVariant,
+	Collapse,
 	CopyableField,
 	CopyableFieldVariant,
+	FieldError,
 	Input,
 	InputType,
 	Label,
@@ -30,6 +31,7 @@ const CreateContainerRepository = () => {
 
 	const [repositoryName, setRepositoryName] = createSignal("");
 	const [nameError, setNameError] = createSignal("");
+	const [requestError, setRequestError] = createSignal("");
 
 	const { onSubmit, isLoading } = createFormAction(async ({ workspaceId: wsId }) => {
 		if (!repositoryName().trim()) {
@@ -50,7 +52,11 @@ const CreateContainerRepository = () => {
 		);
 
 		if (!response.ok) {
-			setNameError("Failed to create repository. Please try a different name.");
+			if (response.data.error === "resourceAlreadyExists" || response.data.error === "wrongParameters") {
+				setNameError("Failed to create repository. Please try a different name.");
+			} else {
+				setRequestError("Failed to create repository. Please try again.");
+			}
 			return;
 		}
 
@@ -76,7 +82,7 @@ const CreateContainerRepository = () => {
 				/>
 				<PageContainerBody class="flex flex-col">
 					<form noValidate onSubmit={onSubmit} class="flex flex-col gap-8 w-full">
-						<div class="flex flex-col gap-6 w-full">
+						<div class="flex flex-col w-full">
 							<div class="flex gap-8 items-center w-full">
 								<Label parentClass="flex-2" for="repository-name" label="Repository Name" />
 								<div class="flex-10 flex flex-col">
@@ -85,21 +91,19 @@ const CreateContainerRepository = () => {
 										onInput={(e) => {
 											setRepositoryName(e.currentTarget.value);
 											setNameError("");
+											setRequestError("");
 										}}
 										id="repository-name"
 										name="repository-name"
 										placeholder="Enter Repository Name"
 										type={InputType.Text}
 									/>
-									<Show when={nameError()}>
-										<div class="mt-1">
-											<Alert message={nameError()} type="error" />
-										</div>
-									</Show>
+									<FieldError message={nameError()} for="repository-name" />
+									<FieldError message={requestError()} />
 								</div>
 							</div>
-							<Show when={repositoryName().trim()}>
-								<div class="flex items-start w-full gap-8">
+							<Collapse when={!!repositoryName().trim()}>
+								<div class="flex items-start w-full gap-8 pt-6">
 									<div class="flex-2" />
 									<div class="flex-10 flex items-center gap-2">
 										<FiInfo size={14} class="text-grey shrink-0" aria-hidden="true" />
@@ -113,7 +117,7 @@ const CreateContainerRepository = () => {
 										/>
 									</div>
 								</div>
-							</Show>
+							</Collapse>
 						</div>
 
 						<div class="w-full flex justify-end">

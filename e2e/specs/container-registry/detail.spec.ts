@@ -136,6 +136,64 @@ test.describe('container registry > detail [UI]', () => {
 		}
 	});
 
+	test('an image opened to its platforms stays open when the list reloads', async ({
+		browser,
+		api,
+	}) => {
+		await using user = await createUserWithWorkspace(api);
+		const repo = await createContainerRepo(api, user, user.workspaceId);
+		// Pushing a multi-platform image needs Docker, so the images are faked. A
+		// newer one shows up on the second load, above the one that is open.
+		const image = (digit: string, tags: string[], kind = 'index') => ({
+			digest: `sha256:${digit.repeat(64)}`,
+			size: 1024,
+			kind,
+			platforms: [{ os: 'linux', architecture: 'amd64' }],
+			artifactType: null,
+			created: new Date().toISOString(),
+			tags,
+		});
+		const older = image('1', ['v1']);
+		let loads = 0;
+
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await page.route(
+				new RegExp(`/container-registry/${repo.id}/manifest(/[^/]+)?$`),
+				async (route) => {
+					const isList = route.request().url().endsWith('/manifest');
+					if (isList) loads++;
+					const list = { manifests: loads > 1 ? [image('2', ['v2']), older] : [older] };
+					const details = {
+						...older,
+						referencedManifests: [image('3', [], 'image')],
+						layers: [],
+					};
+					await route.fulfill({
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify(isList ? list : details),
+					});
+				},
+			);
+			await openRegistryDetail(page, repo.id, 'images');
+
+			await page.getByRole('row').filter({ hasText: 'v1' }).click();
+			const platform = page.getByRole('button', { name: /linux\/amd64/ });
+			await expect(platform).toBeVisible();
+			// Opening an image mustn't go to its page: that's what the platform is for.
+			await expectUrl(page, /\?tab=images$/);
+
+			await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+			await expect(page.getByText('v2', { exact: true })).toBeVisible();
+			await expect(platform).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
 	test('?tab=images shows the empty "No images yet" state', async ({ browser, api }) => {
 		await using user = await createUserWithWorkspace(api);
 		const repo = await createContainerRepo(api, user, user.workspaceId);

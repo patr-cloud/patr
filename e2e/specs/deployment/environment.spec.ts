@@ -12,6 +12,11 @@ import {
 	updateButton,
 	unsavedChangesNote,
 	fillFirstEnv,
+	envKeys,
+	envValueInput,
+	removeEnv,
+	uploadEnvFile,
+	submitEnvUpload,
 	convertEnv,
 	convertModalHeading,
 	convertNameInput,
@@ -286,6 +291,73 @@ test.describe('deployment > environment [UI]', () => {
 			await expect(convertValueInput(page)).toHaveValue(
 				'postgresql://user:hunter2@localhost:5432/app',
 			);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('typing stays in its field after another variable is removed', async ({
+		browser,
+		api,
+	}) => {
+		const { user, dep } = await setup(api, { environmentVariables: { ONE: '1', TWO: '2' } });
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await expect.poll(() => envKeys(page)).toEqual(['ONE', 'TWO', '']);
+
+			await removeEnv(page);
+			await expect.poll(() => envKeys(page)).toEqual(['TWO', '']);
+
+			// Key by key, since each one could take the focus away from the next.
+			await envValueInput(page).fill('');
+			await page.keyboard.type('345');
+			await expect(envValueInput(page)).toBeFocused();
+			await expect(envValueInput(page)).toHaveValue('345');
+			expect(await envKeys(page)).toEqual(['TWO', '']);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('saving, uploading and converting keep each variable in its own row', async ({
+		browser,
+		api,
+	}) => {
+		const { user, dep } = await setup(api, {
+			environmentVariables: { API_TOKEN: 's3cr3t-value-goes-here', LOG_LEVEL: 'info' },
+		});
+		const context = await newContext(browser, user.clientIp);
+		await loginAs(context, user, { workspaceId: user.workspaceId });
+		const page = await context.newPage();
+		try {
+			await openDeploymentDetail(page, dep.id, 'environment');
+			await expect.poll(() => envKeys(page)).toEqual(['API_TOKEN', 'LOG_LEVEL', '']);
+			const field = await envValueInput(page, 1).elementHandle();
+
+			await envValueInput(page, 1).fill('debug');
+			await updateButton(page).click();
+			await expectToast(page, /Deployment updated successfully/i);
+			await expect(unsavedChangesNote(page)).toHaveCount(0);
+			expect(await envKeys(page)).toEqual(['API_TOKEN', 'LOG_LEVEL', '']);
+
+			await uploadEnvFile(page, 'LOG_LEVEL=warn\nREGION=eu\n');
+			await submitEnvUpload(page);
+			await expect(envValueInput(page, 1)).toHaveValue('warn');
+			expect(await envKeys(page)).toEqual(['API_TOKEN', 'LOG_LEVEL', 'REGION', '']);
+
+			await convertEnv(page);
+			await convertNameInput(page).fill(randomSecretName());
+			await convertSubmitButton(page).click();
+			await expect(convertModalHeading(page)).toHaveCount(0);
+			await expect(envSecretPicker(page)).toBeVisible();
+			expect(await envKeys(page)).toEqual(['API_TOKEN', 'LOG_LEVEL', 'REGION', '']);
+
+			// Still the field from the start. A row that was rebuilt along the way
+			// would have dropped the focus of whoever was typing in it.
+			expect(await field!.evaluate((input) => input.isConnected)).toBe(true);
 		} finally {
 			await context.close();
 		}

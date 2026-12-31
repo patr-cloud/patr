@@ -1,7 +1,17 @@
 import { FiPlus, FiTrash } from "solid-icons/fi";
-import { createEffect, createMemo, createSignal, createUniqueId, Index, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { VolumeConfig } from "~/bindings";
-import { Button, ButtonVariant, Input, Label, InputType } from "~/components";
+import {
+	Button,
+	ButtonVariant,
+	Collapse,
+	FieldError,
+	IconButton,
+	Input,
+	Label,
+	InputType,
+	MotionList,
+} from "~/components";
 import { Color } from "~/utils/color";
 import { get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -46,8 +56,16 @@ const pathError = (path: string): string | undefined => {
 	return undefined;
 };
 
+/**
+ * The rows for `paths`. A path that is already in `shown` keeps its row's ID, so
+ * only rows that really come or go animate and a focused field keeps its focus.
+ */
+const seedRows = (paths: string[], shown: Row[]): Row[] =>
+	paths.map((path) => ({ id: shown.find((row) => row.path === path)?.id ?? createUniqueId(), path }));
+
 const VolumeMount = (props: VolumeMountProps) => {
-	const [rows, setRows] = createSignal<Row[]>([]);
+	const initial = untrack(() => Object.keys(get(props.value) ?? {}));
+	const [rows, setRows] = createSignal<Row[]>(seedRows(initial, []));
 	const [draftPath, setDraftPath] = createSignal<string>("");
 	const [error, setError] = createSignal<string | null>(null);
 
@@ -62,19 +80,17 @@ const VolumeMount = (props: VolumeMountProps) => {
 		return out;
 	};
 
-	// Seed from props.value on mount and whenever the incoming map *itself*
-	// changes (e.g. the parent refetches after a save). This effect must not
-	// read our own committed state — doing so would make it re-run on every
-	// keystroke and clobber the user's edits.
-	let lastSeeded: string[] | null = null;
+	// Re-seed from props.value whenever the incoming map *itself* changes (e.g.
+	// the parent refetches after a save). This effect must not read our own
+	// committed state — doing so would make it re-run on every keystroke and
+	// clobber the user's edits.
+	let lastSeeded = initial;
 	createEffect(() => {
 		const incoming = Object.keys(get(props.value) ?? {});
-		if (lastSeeded !== null) {
-			const same = incoming.length === lastSeeded.length && incoming.every((path, i) => path === lastSeeded![i]);
-			if (same) return;
-		}
-		lastSeeded = [...incoming];
-		setRows(incoming.map((path) => ({ id: createUniqueId(), path })));
+		const same = incoming.length === lastSeeded.length && incoming.every((path, i) => path === lastSeeded[i]);
+		if (same) return;
+		lastSeeded = incoming;
+		setRows((prev) => seedRows(incoming, prev));
 	});
 
 	const pathCounts = createMemo(() => {
@@ -147,7 +163,7 @@ const VolumeMount = (props: VolumeMountProps) => {
 							comments="Directories kept across restarts and stops. Single replica only."
 						/>
 					</Show>
-					<div class="flex-10 flex flex-col gap-1 w-full">
+					<div class="flex-10 w-full">
 						<section class="flex items-center gap-4 w-full">
 							<Input
 								type={InputType.Text}
@@ -169,6 +185,7 @@ const VolumeMount = (props: VolumeMountProps) => {
 								type="button"
 								variant={ButtonVariant.Contained}
 								class="flex-1"
+								aria-label="Add volume"
 								onClick={(e) => {
 									e.preventDefault();
 									addDraft();
@@ -178,9 +195,7 @@ const VolumeMount = (props: VolumeMountProps) => {
 							</Button>
 						</section>
 
-						<Show when={error()}>
-							<p class="text-sm text-error">{error()}</p>
-						</Show>
+						<FieldError message={error()} for="deployment-volume-path" />
 					</div>
 				</div>
 			</Show>
@@ -192,66 +207,73 @@ const VolumeMount = (props: VolumeMountProps) => {
 				</div>
 			</Show>
 
-			<Index each={rows()}>
-				{(row) => {
-					const err = () => rowError(row());
-					return (
-						<div class="flex flex-col gap-1 w-full mt-3">
-							<div class="flex gap-8 items-center w-full">
-								<Show when={showLabel()}>
-									<div class="flex-2" />
-								</Show>
-								<section class="flex-10 flex items-center gap-4 w-full">
-									<Input
-										class={`flex-12 ${err() ? "border-error!" : ""}`}
-										disabled={get(props.disabled)}
-										type={InputType.Text}
-										name="deployment-volume-path"
-										placeholder="Mount path"
-										value={row().path}
-										onInput={(e) => updateRowPath(row().id, e.currentTarget.value)}
-									/>
+			<MotionList>
+				<For each={rows().map((r) => r.id)}>
+					{(id) => {
+						// A removed row keeps its last contents while it closes.
+						const row = createMemo<Row>((last) => rows().find((r) => r.id === id) ?? last!);
+						const err = () => rowError(row());
+						return (
+							<div class="motion-collapse">
+								<div>
+									<div class="flex gap-8 items-center w-full pt-3">
+										<Show when={showLabel()}>
+											<div class="flex-2" />
+										</Show>
+										<section class="flex-10 flex items-center gap-4 w-full">
+											<Input
+												id={`deployment-volume-path-${id}`}
+												class={`flex-12 ${err() ? "border-error!" : ""}`}
+												disabled={get(props.disabled)}
+												type={InputType.Text}
+												name="deployment-volume-path"
+												placeholder="Mount path"
+												value={row().path}
+												onInput={(e) => updateRowPath(id, e.currentTarget.value)}
+											/>
 
-									<Show when={!get(props.disabled)} fallback={<div class="flex-1" />}>
-										<Button
-											type="button"
-											variant={ButtonVariant.Contained}
-											color={Color.Error}
-											class="flex-1"
-											onClick={(e) => {
-												e.preventDefault();
-												removeRow(row().id);
-											}}
-										>
-											<FiTrash size={16} />
-										</Button>
-									</Show>
-								</section>
-							</div>
-							<Show when={err()}>
-								<div class="flex gap-8 w-full">
-									<Show when={showLabel()}>
-										<div class="flex-2" />
-									</Show>
-									<div class="flex-10 text-error text-sm">{err()}</div>
+											{/* As wide as the Add button above, so the columns line up. */}
+											<div class="flex-1 min-w-13 px-4.5 flex justify-center">
+												<Show when={!get(props.disabled)}>
+													<IconButton
+														label="Remove volume"
+														color={Color.Error}
+														onClick={() => removeRow(id)}
+													>
+														<FiTrash size={16} />
+													</IconButton>
+												</Show>
+											</div>
+										</section>
+									</div>
+									<div class="flex gap-8 w-full">
+										<Show when={showLabel()}>
+											<div class="flex-2" />
+										</Show>
+										<div class="flex-10">
+											<FieldError message={err()} for={`deployment-volume-path-${id}`} />
+										</div>
+									</div>
 								</div>
-							</Show>
-						</div>
-					);
-				}}
-			</Index>
+							</div>
+						);
+					}}
+				</For>
+			</MotionList>
 
-			<Show when={!get(props.disabled) && rows().length > 0}>
-				<div class="flex gap-8 w-full mt-2">
-					<Show when={showLabel()}>
-						<div class="flex-2" />
-					</Show>
-					<small class="flex-10 text-xxs text-grey">
-						Volumes are kept while the deployment is stopped and deleted with it. Moving it to another
-						runner deletes them from the old runner; the data isn't copied over. Removing a path keeps its
-						volume, and re-adding the path restores it.
-					</small>
-				</div>
+			<Show when={!get(props.disabled)}>
+				<Collapse when={rows().length > 0}>
+					<div class="flex gap-8 w-full pt-2">
+						<Show when={showLabel()}>
+							<div class="flex-2" />
+						</Show>
+						<small class="flex-10 text-xxs text-grey">
+							Volumes are kept while the deployment is stopped and deleted with it. Moving it to another
+							runner deletes them from the old runner; the data isn't copied over. Removing a path keeps
+							its volume, and re-adding the path restores it.
+						</small>
+					</div>
+				</Collapse>
 			</Show>
 		</div>
 	);

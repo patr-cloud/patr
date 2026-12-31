@@ -55,21 +55,22 @@ const Radio = (rawProps: RadioProps) => {
 						props.onChange();
 					}
 				}}
-				class="sr-only"
+				class="peer sr-only"
 			/>
 			<span
 				class={`
 					${sizeClasses().outer}
 					inline-flex items-center justify-center shrink-0
-					rounded-full border transition-all duration-200
+					rounded-full border interactive-flat
+					peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary
 					${isChecked() ? "border-primary" : "border-grey hover:border-primary"}
 				`}
 			>
 				<span
 					class={`
 						${sizeClasses().inner}
-						rounded-full transition-all duration-200
-						${isChecked() ? "bg-primary scale-100" : "bg-transparent scale-0"}
+						rounded-full bg-primary transition-[scale,opacity] ease-out-quint
+						${isChecked() ? "" : "opacity-0 scale-(--motion-icon-scale)"}
 					`}
 				/>
 			</span>

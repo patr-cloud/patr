@@ -1,6 +1,18 @@
 import { FiTrash2, FiUploadCloud } from "solid-icons/fi";
-import { Accessor, createMemo, createSignal, createUniqueId, Index, Setter, Show } from "solid-js";
-import { Alert, Button, ButtonVariant, Input, InputType, Modal, ModalContainer } from "~/components";
+import { Accessor, createMemo, createSignal, createUniqueId, For, Setter, Show } from "solid-js";
+import {
+	Alert,
+	Button,
+	ButtonVariant,
+	Collapse,
+	FieldError,
+	IconButton,
+	Input,
+	InputType,
+	Modal,
+	ModalContainer,
+	MotionList,
+} from "~/components";
 import { Color } from "~/utils/color";
 
 interface EnvUploadModalProps {
@@ -87,8 +99,9 @@ const EnvUploadModal = (props: EnvUploadModalProps) => {
 		const parsed = parseDotEnv(text);
 		const seeded: Row[] = parsed.map((p) => ({ id: createUniqueId(), ...p }));
 		seeded.push(makeDraft());
-		setFileName(file.name);
+		// Rows first: the name shows the list, and rows added after that would animate in.
 		setRows(seeded);
+		setFileName(file.name);
 	};
 
 	const onFileChange = async (e: Event & { currentTarget: HTMLInputElement }) => {
@@ -165,8 +178,9 @@ const EnvUploadModal = (props: EnvUploadModalProps) => {
 			if (r.key === "" || r.value === "") continue;
 			entries.push({ key: r.key, value: r.value });
 		}
-		props.onSubmit(entries);
+		// Closed first, or every row would warn that its value exists while the modal leaves.
 		props.setIsOpen(false);
+		props.onSubmit(entries);
 		reset();
 	};
 
@@ -188,7 +202,7 @@ const EnvUploadModal = (props: EnvUploadModalProps) => {
 					<Show
 						when={fileName() !== null}
 						fallback={
-							<>
+							<div class="animate-fade-in">
 								<input
 									ref={fileInputRef}
 									type="file"
@@ -213,10 +227,11 @@ const EnvUploadModal = (props: EnvUploadModalProps) => {
 									}}
 									onDragLeave={() => setIsDragging(false)}
 									onDrop={onDrop}
-									class={`flex flex-col items-center justify-center gap-3 px-6 py-10 border-2 border-dashed rounded-md cursor-pointer transition-colors ${
+									// No transition during a drag. There's no `:hover` then to make it instant.
+									class={`flex flex-col items-center justify-center gap-3 px-6 py-10 border-2 border-dashed rounded-md cursor-pointer ${
 										isDragging()
 											? "border-primary bg-primary/8"
-											: "border-primary/30 hover:border-primary/60 hover:bg-primary/4"
+											: "interactive-flat border-primary/30 hover:border-primary/60 hover:bg-primary/4"
 									}`}
 								>
 									<FiUploadCloud size={40} class="text-white" />
@@ -227,82 +242,101 @@ const EnvUploadModal = (props: EnvUploadModalProps) => {
 										</p>
 									</div>
 								</div>
-							</>
+							</div>
 						}
 					>
-						<div class="flex items-center justify-between mb-3 text-sm">
-							<span class="text-white">
-								Parsed <strong>{nonEmptyCount()}</strong>{" "}
-								{nonEmptyCount() === 1 ? "variable" : "variables"} from{" "}
-								<span class="font-mono">{fileName()}</span>
-							</span>
-							<button type="button" class="text-primary hover:underline" onClick={reset}>
-								Choose a different file
-							</button>
-						</div>
+						<div class="animate-fade-in">
+							<div class="flex items-center justify-between mb-3 text-sm">
+								<span class="text-white">
+									Parsed <strong>{nonEmptyCount()}</strong>{" "}
+									{nonEmptyCount() === 1 ? "variable" : "variables"} from{" "}
+									<span class="font-mono">{fileName()}</span>
+								</span>
+								<button
+									type="button"
+									class="interactive text-primary hover:underline cursor-pointer"
+									onClick={reset}
+								>
+									Choose a different file
+								</button>
+							</div>
 
-						<div class="flex flex-col gap-3 max-h-[50vh] overflow-y-auto pr-1">
-							<Index each={rows()}>
-								{(row) => {
-									const errs = () => rowError(row());
-									const warn = () => rowWarning(row());
-									const isDraftTrailing = () =>
-										row().key === "" &&
-										row().value === "" &&
-										rows()[rows().length - 1]?.id === row().id;
-									return (
-										<div class="flex flex-col gap-1">
-											<div class="flex flex-col sm:flex-row sm:items-center gap-3">
-												<Input
-													styleVariant="medium"
-													class={`flex-5 ${errs().key ? "border-error!" : ""}`}
-													placeholder="KEY"
-													type={InputType.Text}
-													value={row().key}
-													onInput={(e) => updateRow(row().id, { key: e.currentTarget.value })}
-												/>
-												<Input
-													styleVariant="medium"
-													class={`flex-7 ${errs().value ? "border-error!" : ""}`}
-													placeholder="value"
-													type={InputType.Text}
-													value={row().value}
-													onInput={(e) =>
-														updateRow(row().id, { value: e.currentTarget.value })
-													}
-												/>
-												<Show
-													when={!isDraftTrailing()}
-													fallback={<div class="hidden sm:block w-9" />}
-												>
-													<Button
-														type="button"
-														onClick={() => removeRow(row().id)}
-														variant={ButtonVariant.Outlined}
-														color={Color.Error}
-														class="h-full flex items-center justify-center"
-													>
-														<FiTrash2 size={16} />
-													</Button>
-												</Show>
-											</div>
-											<Show when={errs().key || errs().value || warn()}>
-												<div class="flex flex-col gap-0.5">
-													<Show when={errs().key}>
-														{(msg) => <Alert type="error" message={msg()} />}
-													</Show>
-													<Show when={errs().value}>
-														{(msg) => <Alert type="error" message={msg()} />}
-													</Show>
-													<Show when={warn()}>
-														{(msg) => <Alert type="warning" message={msg()} />}
-													</Show>
+							{/* The last row's spacing is given back, so the list ends where its last row does. */}
+							<div class="flex flex-col max-h-[50vh] overflow-y-auto pr-1 -mb-3">
+								<MotionList>
+									<For each={rows().map((r) => r.id)}>
+										{(id) => {
+											// A removed row keeps its last contents while it closes.
+											const row = createMemo<Row>(
+												(last) => rows().find((r) => r.id === id) ?? last!
+											);
+											const errs = () => rowError(row());
+											const warn = () => rowWarning(row());
+											const isDraftTrailing = () =>
+												row().key === "" &&
+												row().value === "" &&
+												rows()[rows().length - 1]?.id === id;
+											return (
+												<div class="motion-collapse">
+													<div>
+														<div class="pb-3">
+															<div class="flex flex-col sm:flex-row sm:items-center gap-3">
+																<Input
+																	id={`env-upload-key-${id}`}
+																	styleVariant="medium"
+																	class={`flex-5 ${errs().key ? "border-error!" : ""}`}
+																	placeholder="KEY"
+																	type={InputType.Text}
+																	value={row().key}
+																	onInput={(e) =>
+																		updateRow(id, { key: e.currentTarget.value })
+																	}
+																/>
+																<Input
+																	id={`env-upload-value-${id}`}
+																	styleVariant="medium"
+																	class={`flex-7 ${errs().value ? "border-error!" : ""}`}
+																	placeholder="value"
+																	type={InputType.Text}
+																	value={row().value}
+																	onInput={(e) =>
+																		updateRow(id, { value: e.currentTarget.value })
+																	}
+																/>
+																<Show
+																	when={!isDraftTrailing()}
+																	fallback={<div class="hidden sm:block w-7" />}
+																>
+																	<IconButton
+																		label="Remove variable"
+																		color={Color.Error}
+																		onClick={() => removeRow(id)}
+																	>
+																		<FiTrash2 size={16} />
+																	</IconButton>
+																</Show>
+															</div>
+															<FieldError
+																message={errs().key}
+																for={`env-upload-key-${id}`}
+															/>
+															<FieldError
+																message={errs().value}
+																for={`env-upload-value-${id}`}
+															/>
+															<Collapse when={!!warn()}>
+																<div class="pt-1">
+																	<Alert type="warning" message={warn() ?? ""} />
+																</div>
+															</Collapse>
+														</div>
+													</div>
 												</div>
-											</Show>
-										</div>
-									);
-								}}
-							</Index>
+											);
+										}}
+									</For>
+								</MotionList>
+							</div>
 						</div>
 					</Show>
 

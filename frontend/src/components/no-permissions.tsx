@@ -1,6 +1,6 @@
-import PageContainerBody from "./page/body";
-import PageContainer from "./page/container";
-import PageContainerHead from "./page/head";
+import PageContainerBody from "~/components/page/body";
+import PageContainer from "~/components/page/container";
+import PageContainerHead from "~/components/page/head";
 
 const NoPermissionPage = (props: { title: string; subTitle?: string; titleUrl?: string; message: string }) => {
 	return (
@@ -12,7 +12,7 @@ const NoPermissionPage = (props: { title: string; subTitle?: string; titleUrl?: 
 				subText={props.subTitle || ""}
 			/>
 			<PageContainerBody>
-				<div class="p-6 bg-red-100 text-error rounded">{props.message}</div>
+				<div class="p-6 bg-red-100 text-error rounded animate-fade-in">{props.message}</div>
 			</PageContainerBody>
 		</PageContainer>
 	);

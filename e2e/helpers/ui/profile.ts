@@ -23,24 +23,20 @@ export async function openProfile(page: Page): Promise<void> {
 	});
 }
 
+// The button that opens the user menu. It's named after the user, and is always
+// the last one in the top bar.
+export function userMenuButton(page: Page) {
+	return page.getByRole('banner').getByRole('button').last();
+}
+
+export function logoutButton(page: Page) {
+	return page.getByRole('button', { name: 'Logout', exact: true });
+}
+
 // Opens the user dropdown and clicks Logout. Works from any logged-in page.
 export async function signOut(page: Page): Promise<void> {
-	// The dropdown trigger button shows the user's display name; the safest
-	// selector is the chevron-less button that contains an Initials avatar.
-	// We rely on the Logout button text being unique once the dropdown opens.
-	const logout = page.getByRole('button', { name: /Logout/ });
-	if (!(await logout.isVisible().catch(() => false))) {
-		// Open the dropdown — click the topbar button whose only role-friendly
-		// identifier is the user's name; we use a more permissive locator that
-		// matches any button containing the avatar + name pair. The avatar's
-		// Initials component has no test id, so we fall back to selecting any
-		// button in the topbar that opens a menu containing "Logout".
-		const dropdownButton = page
-			.locator('button')
-			.filter({ has: page.locator('span.text-sm.font-medium.text-white') });
-		await dropdownButton.first().click();
-	}
-	await page.getByRole('button', { name: /Logout/ }).click();
+	if (!(await logoutButton(page).isVisible())) await userMenuButton(page).click();
+	await logoutButton(page).click();
 	await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 });
 }
 
@@ -92,6 +88,9 @@ export async function submitMfaModal(page: Page): Promise<void> {
 	const submit = page.getByRole('button', { name: /^Verify$/ });
 	await expect(submit).toBeEnabled();
 	await submit.click();
+	// Right or wrong, the modal closes. Opened again while it still is, there
+	// would be two of them on the page.
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 // --- Account info (name) section ---

@@ -81,7 +81,8 @@ export const createDropdownPosition = (
 		if (!el || typeof window === "undefined") return;
 		const rect = el.getBoundingClientRect();
 		if (window.innerHeight - rect.bottom - VIEWPORT_MARGIN_PX >= MIN_USABLE_PX) return;
-		el.scrollIntoView({ block: "center", behavior: "smooth" });
+		const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		el.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
 	};
 
 	createEffect(() => {

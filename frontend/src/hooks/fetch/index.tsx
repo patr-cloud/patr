@@ -1,21 +1,27 @@
-import useApiEnvironmentQuery, { useRegistryHost, useServerUrl } from "./api-environment";
-import usePermissionsQuery from "./permissions";
-import useResourcesInfoQuery from "./resources";
-import useWorkspacesQuery from "./workspaces";
-import useUserPermissionsQuery from "./user-permissions";
-import { useDeploymentsQuery, useDeploymentInfoQuery } from "./deployments";
+import useApiEnvironmentQuery, { useRegistryHost, useServerUrl } from "~/hooks/fetch/api-environment";
+import usePermissionsQuery from "~/hooks/fetch/permissions";
+import useResourcesInfoQuery from "~/hooks/fetch/resources";
+import useWorkspacesQuery from "~/hooks/fetch/workspaces";
+import useUserPermissionsQuery from "~/hooks/fetch/user-permissions";
+import { useDeploymentsQuery, useDeploymentInfoQuery } from "~/hooks/fetch/deployments";
 import {
 	useRunnersQuery,
 	useRunnersInfiniteQuery,
 	useRunnerInfoQuery,
 	useRunnersListQuery,
 	useRunnerDeploymentsQuery,
-} from "./runners";
-import { useWorkspaceInfoQuery } from "./workspace";
-import { useRolesQuery, useAllRolesQuery, useRolePicker, useRoleInfoQuery, useRoleBindingsQuery } from "./roles";
-import { useMembersQuery } from "./members";
-import { useInvitesQuery, useUserInvitesQuery } from "./invitations";
-import { useApiTokensQuery, useApiTokenInfoQuery } from "./api-tokens";
+} from "~/hooks/fetch/runners";
+import { useWorkspaceInfoQuery } from "~/hooks/fetch/workspace";
+import {
+	useRolesQuery,
+	useAllRolesQuery,
+	useRolePicker,
+	useRoleInfoQuery,
+	useRoleBindingsQuery,
+} from "~/hooks/fetch/roles";
+import { useMembersQuery } from "~/hooks/fetch/members";
+import { useInvitesQuery, useUserInvitesQuery } from "~/hooks/fetch/invitations";
+import { useApiTokensQuery, useApiTokenInfoQuery } from "~/hooks/fetch/api-tokens";
 import {
 	useContainerRegistriesQuery,
 	useContainerRegistriesInfiniteQuery,
@@ -26,14 +32,14 @@ import {
 	useContainerRegistryUsageQuery,
 	useContainerTagsInfiniteQuery,
 	useContainerTagExistsQuery,
-} from "./container-registry";
-import { useDomainsQuery, useDomainInfoQuery } from "./domains";
-import { useSecretsQuery, useSecretInfoQuery, useSecretDeploymentsQuery } from "./secrets";
-import { useServiceAccountsQuery, useServiceAccountQuery } from "./service-accounts";
-import { useManagedUrlsQuery } from "./managed-urls";
-import { useRunnerMetricsQuery, useDeploymentMetricsQuery } from "./metrics";
-import { useUserInfoQuery, useMfaSecretQuery } from "./user";
-import { useApiVersionQuery } from "./version";
+} from "~/hooks/fetch/container-registry";
+import { useDomainsQuery, useDomainInfoQuery } from "~/hooks/fetch/domains";
+import { useSecretsQuery, useSecretInfoQuery, useSecretDeploymentsQuery } from "~/hooks/fetch/secrets";
+import { useServiceAccountsQuery, useServiceAccountQuery } from "~/hooks/fetch/service-accounts";
+import { useManagedUrlsQuery } from "~/hooks/fetch/managed-urls";
+import { useRunnerMetricsQuery, useDeploymentMetricsQuery } from "~/hooks/fetch/metrics";
+import { useUserInfoQuery, useMfaSecretQuery } from "~/hooks/fetch/user";
+import { useApiVersionQuery } from "~/hooks/fetch/version";
 
 export {
 	useApiEnvironmentQuery,

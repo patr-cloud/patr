@@ -1,4 +1,3 @@
-import { createInfiniteQuery, createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import {
 	ContainerRepository,
@@ -12,8 +11,10 @@ import {
 	WithId,
 } from "~/bindings";
 
+import { createInfiniteQuery, createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
 import { containerRegistryKeys, keepPreviousPagesWithin, keepPreviousWithin } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useContainerRegistriesQuery = (
@@ -22,14 +23,18 @@ export const useContainerRegistriesQuery = (
 ) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ repositories: WithId<ContainerRepository>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = containerRegistryKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: containerRegistryKeys.list(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch container registries" },
 			queryFn: async () => {
@@ -143,13 +148,16 @@ export const useContainerRegistryInfoQuery = (id: Accessor<string>) => {
 export const useContainerManifestsQuery = (repoId: Accessor<string>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("digest");
 
 	return createQuery<ListContainerRepositoryManifestsResponse>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const id = repoId();
+		const queryKey = containerRegistryKeys.manifests(wsId ?? "", id);
 		return {
-			queryKey: containerRegistryKeys.manifests(wsId ?? "", id),
+			queryKey,
+			reconcile: mergeRows(queryKey),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
 			meta: { errorMessage: "Failed to fetch manifests" },
 			queryFn: async () => {

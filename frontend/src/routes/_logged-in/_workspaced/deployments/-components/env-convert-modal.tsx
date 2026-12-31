@@ -1,7 +1,18 @@
-import { Accessor, createEffect, createSignal, Setter, Show, untrack } from "solid-js";
+import { Accessor, createEffect, createSignal, on, Setter } from "solid-js";
 import { CreateSecretRequest, CreateSecretResponse } from "~/bindings";
 import { useQueryClient } from "@tanstack/solid-query";
-import { Alert, Button, ButtonVariant, Input, InputType, InputWithLabel, Modal, ModalContainer } from "~/components";
+import {
+	Alert,
+	Button,
+	ButtonVariant,
+	Collapse,
+	FieldError,
+	Input,
+	InputType,
+	InputWithLabel,
+	Modal,
+	ModalContainer,
+} from "~/components";
 import { secretKeys } from "~/hooks/query-keys";
 import { useLastWorkspaceId } from "~/hooks/state-hooks";
 import { httpRequest } from "~/utils/http-request";
@@ -32,16 +43,19 @@ const EnvConvertModal = (props: EnvConvertModalProps) => {
 	const [error, setError] = createSignal("");
 
 	// Seeded on open rather than on mount, since the modal stays mounted
-	// between openings.
-	createEffect(() => {
-		if (!props.isOpen()) return;
-		untrack(() => {
-			setName("");
-			setValue(props.entry()?.value ?? "");
-			setSubmitted(false);
-			setError("");
-		});
-	});
+	// between openings. On close too, or the last attempt's errors would still
+	// be there to slide shut the next time it opens.
+	createEffect(
+		on(
+			() => props.isOpen(),
+			() => {
+				setName("");
+				setValue(props.entry()?.value ?? "");
+				setSubmitted(false);
+				setError("");
+			}
+		)
+	);
 
 	// Only nags once the user has tried to convert, not the moment it opens.
 	const needsName = () => submitted() && name().trim() === "";
@@ -108,20 +122,40 @@ const EnvConvertModal = (props: EnvConvertModalProps) => {
 						}}
 						class="flex flex-col gap-4"
 					>
-						<InputWithLabel label="Secret name" for="convert-secret-name">
-							<Input
-								id="convert-secret-name"
-								name="convert-secret-name"
-								class={needsName() ? "border-error!" : ""}
-								disabled={submitting()}
-								placeholder="e.g. Production database URL"
-								type={InputType.Text}
-								value={name()}
-								onInput={(e) => {
-									setName(e.currentTarget.value);
-									setError("");
-								}}
-							/>
+						{/* Aligned to the top, so an error under the input doesn't move the label. */}
+						<InputWithLabel
+							label="Secret name"
+							for="convert-secret-name"
+							class="md:items-start"
+							labelClass="md:pt-1.5"
+						>
+							<div>
+								<Input
+									id="convert-secret-name"
+									name="convert-secret-name"
+									class={needsName() ? "border-error!" : ""}
+									disabled={submitting()}
+									placeholder="e.g. Production database URL"
+									type={InputType.Text}
+									value={name()}
+									onInput={(e) => {
+										setName(e.currentTarget.value);
+										setError("");
+									}}
+								/>
+								<FieldError
+									message={needsName() ? "Give this secret a name" : undefined}
+									for="convert-secret-name"
+								/>
+								<Collapse when={!needsName() && isTaken()}>
+									<div class="pt-1">
+										<Alert
+											type="warning"
+											message={`A secret named "${name().trim()}" already exists in this workspace`}
+										/>
+									</div>
+								</Collapse>
+							</div>
 						</InputWithLabel>
 
 						<InputWithLabel label="Value" for="convert-secret-value">
@@ -136,36 +170,28 @@ const EnvConvertModal = (props: EnvConvertModalProps) => {
 							/>
 						</InputWithLabel>
 
-						<Show when={needsName()}>
-							<Alert type="error" message="Give this secret a name" />
-						</Show>
-						<Show when={!needsName() && isTaken()}>
-							<Alert
-								type="warning"
-								message={`A secret named "${name().trim()}" already exists in this workspace`}
-							/>
-						</Show>
-						<Show when={error()}>
-							<Alert type="error" message={error()} />
-						</Show>
-
-						<div class="flex justify-between gap-3 mt-2">
-							<Button
-								type="button"
-								variant={ButtonVariant.Plain}
-								onClick={handleClose}
-								class="cursor-pointer"
-							>
-								Cancel
-							</Button>
-							<Button
-								type="submit"
-								variant={ButtonVariant.Contained}
-								disabled={submitting() || value() === ""}
-								class="cursor-pointer"
-							>
-								{submitting() ? "Converting…" : "Convert"}
-							</Button>
+						<div>
+							<FieldError message={error()} />
+							<div class="flex justify-between gap-3 mt-2">
+								<Button
+									type="button"
+									variant={ButtonVariant.Plain}
+									onClick={handleClose}
+									class="cursor-pointer"
+								>
+									Cancel
+								</Button>
+								<Button
+									type="submit"
+									variant={ButtonVariant.Contained}
+									disabled={submitting() || value() === ""}
+									loading={submitting()}
+									loadingContent={() => <span>Converting…</span>}
+									class="cursor-pointer"
+								>
+									Convert
+								</Button>
+							</div>
 						</div>
 					</form>
 				</ModalContainer>

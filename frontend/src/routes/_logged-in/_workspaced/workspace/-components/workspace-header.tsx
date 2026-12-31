@@ -1,6 +1,6 @@
-import { Link as RouterLink, useLocation } from "@tanstack/solid-router";
+import { linkOptions, useLocation } from "@tanstack/solid-router";
 import { JSX } from "solid-js";
-import { ButtonVariant, Link, PageContainerHead } from "~/components";
+import { ButtonVariant, HeadTab, Link, PageContainerHead } from "~/components";
 import { useIsAllowed } from "~/hooks";
 
 interface WorkspaceHeaderProps {
@@ -53,35 +53,20 @@ const WorkspaceHeader = (props: WorkspaceHeaderProps) => {
 				</>
 			)}
 			bottomContent={() => (
-				<div class="w-full text-white flex gap-4">
-					<RouterLink
-						to="/workspace"
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "general" ? "border-primary" : "border-transparent"}`}
-					>
-						General
-					</RouterLink>
-
-					<RouterLink
-						to="/workspace/members"
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "members" ? "border-primary" : "border-transparent"}`}
-					>
-						Members
-					</RouterLink>
-
-					<RouterLink
-						to="/workspace/service-accounts"
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "serviceAccounts" ? "border-primary" : "border-transparent"}`}
-					>
-						Service Accounts
-					</RouterLink>
-
-					<RouterLink
-						to="/workspace/roles"
-						class={`pb-2 px-2 border-b-2 ${props.activeTab === "roles" ? "border-primary" : "border-transparent"}`}
-					>
-						Roles
-					</RouterLink>
-				</div>
+				<HeadTab
+					group="workspace"
+					tab={() => props.activeTab}
+					tabItems={[
+						{ label: "General", value: "general", link: linkOptions({ to: "/workspace" }) },
+						{ label: "Members", value: "members", link: linkOptions({ to: "/workspace/members" }) },
+						{
+							label: "Service Accounts",
+							value: "serviceAccounts",
+							link: linkOptions({ to: "/workspace/service-accounts" }),
+						},
+						{ label: "Roles", value: "roles", link: linkOptions({ to: "/workspace/roles" }) },
+					]}
+				/>
 			)}
 		/>
 	);

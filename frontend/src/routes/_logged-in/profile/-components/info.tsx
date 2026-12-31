@@ -1,6 +1,6 @@
-import { Show, createEffect, createSignal } from "solid-js";
-import { Alert, Button, ButtonVariant, Input, InputType, InputWithLabel, Modal, useToast } from "~/components";
-import { useAuthState } from "~/hooks";
+import { createEffect, createSignal } from "solid-js";
+import { Button, ButtonVariant, FieldError, Input, InputType, InputWithLabel, Modal, useToast } from "~/components";
+import { createAsyncAction, useAuthState } from "~/hooks";
 import { useUserInfoQuery } from "~/hooks/fetch";
 import { userInfoKeys } from "~/hooks/query-keys";
 import { useQueryClient } from "@tanstack/solid-query";
@@ -25,7 +25,6 @@ const UserSettingsInfoSection = () => {
 	const [lastName, setLastName] = createSignal<string | undefined>();
 	const [firstNameError, setFirstNameError] = createSignal<string | undefined>(undefined);
 	const [lastNameError, setLastNameError] = createSignal<string | undefined>(undefined);
-	const [submitting, setSubmitting] = createSignal(false);
 
 	createEffect(() => {
 		const info = userInfoQuery.data;
@@ -36,26 +35,7 @@ const UserSettingsInfoSection = () => {
 
 	const refetchUserInfo = () => queryClient.invalidateQueries({ queryKey: userInfoKeys.current() });
 
-	const onUpdateName = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
-		e.preventDefault();
-		const auth = authState();
-
-		if (!auth || auth.type !== "LoggedIn") {
-			toast("You must be logged in to update your name", "error");
-			return;
-		}
-
-		const fnErr = validateNameField(firstName() ?? "");
-		const lnErr = validateNameField(lastName() ?? "");
-		setFirstNameError(fnErr);
-		setLastNameError(lnErr);
-		if (fnErr || lnErr) return;
-
-		// Prevent overlapping submits: a second submit while one is in flight
-		// would fire two concurrent PATCHes with no commit-ordering guarantee.
-		if (submitting()) return;
-		setSubmitting(true);
-
+	const { execute: updateName, isLoading: submitting } = createAsyncAction(async () => {
 		try {
 			const body: UpdateUserInfoRequest = {
 				firstName: firstName() ?? "",
@@ -77,9 +57,28 @@ const UserSettingsInfoSection = () => {
 		} catch (error) {
 			console.error("Failed to update user info:", error);
 			toast("Failed to update user info", "error");
-		} finally {
-			setSubmitting(false);
 		}
+	});
+
+	const onUpdateName = async (e: EventT<SubmitEvent, HTMLFormElement>) => {
+		e.preventDefault();
+		const auth = authState();
+
+		if (!auth || auth.type !== "LoggedIn") {
+			toast("You must be logged in to update your name", "error");
+			return;
+		}
+
+		const fnErr = validateNameField(firstName() ?? "");
+		const lnErr = validateNameField(lastName() ?? "");
+		setFirstNameError(fnErr);
+		setLastNameError(lnErr);
+		if (fnErr || lnErr) return;
+
+		// Prevent overlapping submits: a second submit while one is in flight
+		// would fire two concurrent PATCHes with no commit-ordering guarantee.
+		if (submitting()) return;
+		await updateName();
 	};
 	return (
 		<>
@@ -112,16 +111,12 @@ const UserSettingsInfoSection = () => {
 								setLastNameError(undefined);
 							}}
 						/>
-						<Button type="submit" variant={ButtonVariant.Contained} disabled={submitting()}>
+						<Button type="submit" variant={ButtonVariant.Contained} loading={submitting()}>
 							Update
 						</Button>
 					</div>
-					<Show when={firstNameError()}>
-						<Alert message={firstNameError()!} type="error" />
-					</Show>
-					<Show when={lastNameError()}>
-						<Alert message={lastNameError()!} type="error" />
-					</Show>
+					<FieldError message={firstNameError()} for="first-name" />
+					<FieldError message={lastNameError()} for="last-name" />
 				</InputWithLabel>
 			</form>
 

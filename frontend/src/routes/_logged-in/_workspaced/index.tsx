@@ -16,20 +16,20 @@ const QuickActionCard = (props: QuickActionProps) => {
 	return (
 		<Link
 			to={props.href}
-			class="group relative flex flex-col gap-4 rounded-sm bg-secondary-light p-6 border border-white/5 transition-all duration-300 hover:border-primary/30 hover:bg-secondary-medium/50"
+			class="group relative flex flex-col gap-4 rounded-sm bg-secondary-light p-6 border border-white/5 interactive-card hover:border-primary/30 hover:bg-secondary-medium/50"
 		>
 			<div class={`flex h-12 w-12 items-center justify-center rounded-xs ${props.color}`}>
 				<props.icon />
 			</div>
 			<div class="flex flex-col gap-1">
-				<h3 class="text-base font-medium text-white group-hover:text-primary transition-colors">
+				<h3 class="text-base font-medium text-white group-hover:text-primary transition-colors group-hover:duration-0">
 					{props.title}
 				</h3>
 				<p class="text-sm text-grey leading-relaxed">{props.description}</p>
 			</div>
-			<div class="flex items-center gap-1 text-sm text-primary opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+			<div class="flex items-center gap-1 text-sm text-primary opacity-0 group-hover:opacity-100 transition-opacity group-hover:duration-0">
 				<span>Get started</span>
-				<FiArrowRight class="transition-transform group-hover:translate-x-1" />
+				<FiArrowRight class="transition-[translate] ease-out-quint motion-safe:group-hover:translate-x-1" />
 			</div>
 		</Link>
 	);
@@ -46,16 +46,16 @@ const ResourceLink = (props: ResourceLinkProps) => {
 	return (
 		<Link
 			to={props.href}
-			class="group flex items-center gap-4 rounded-xs bg-secondary-light/50 p-4 border border-white/5 transition-all duration-200 hover:bg-secondary-medium/30 hover:border-white/10"
+			class="group flex items-center gap-4 rounded-xs bg-secondary-light/50 p-4 border border-white/5 interactive-card hover:bg-secondary-medium/30 hover:border-white/10"
 		>
-			<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xs bg-white/5 text-grey group-hover:text-primary transition-colors">
+			<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xs bg-white/5 text-grey group-hover:text-primary transition-colors group-hover:duration-0">
 				<props.icon />
 			</div>
 			<div class="flex flex-col gap-0.5 min-w-0">
 				<span class="text-sm font-medium text-white">{props.title}</span>
 				<span class="text-xs text-grey">{props.description}</span>
 			</div>
-			<FiArrowRight class="ml-auto shrink-0 text-grey group-hover:text-primary transition-colors" />
+			<FiArrowRight class="ml-auto shrink-0 text-grey group-hover:text-primary transition-colors group-hover:duration-0" />
 		</Link>
 	);
 };

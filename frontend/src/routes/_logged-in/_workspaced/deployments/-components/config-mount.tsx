@@ -1,7 +1,17 @@
 import { FiPlus, FiTrash } from "solid-icons/fi";
-import { createEffect, createMemo, createSignal, createUniqueId, Index, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { Base64String } from "~/bindings";
-import { Button, ButtonVariant, FileInput, Input, Label, InputType } from "~/components";
+import {
+	Button,
+	ButtonVariant,
+	FieldError,
+	FileInput,
+	IconButton,
+	Input,
+	Label,
+	InputType,
+	MotionList,
+} from "~/components";
 import { Color } from "~/utils/color";
 import { convertFileToBase64, get } from "~/utils/func";
 import { MaybeAccessor } from "~/utils/types";
@@ -27,8 +37,21 @@ interface ConfigMountProps {
 
 type Row = { id: string; path: string; content: Base64String; fileLabel: string };
 
+/**
+ * The rows for `incoming`. A path that is already in `shown` keeps its row's ID, so
+ * only rows that really come or go animate and a focused field keeps its focus.
+ */
+const seedRows = (incoming: Record<string, Base64String>, shown: Row[]): Row[] =>
+	Object.entries(incoming).map(([path, content]) => ({
+		id: shown.find((row) => row.path === path)?.id ?? createUniqueId(),
+		path,
+		content,
+		fileLabel: "",
+	}));
+
 const ConfigMount = (props: ConfigMountProps) => {
-	const [rows, setRows] = createSignal<Row[]>([]);
+	const initial = untrack(() => ({ ...get(props.value) }));
+	const [rows, setRows] = createSignal<Row[]>(seedRows(initial, []));
 	const [draftPath, setDraftPath] = createSignal<string>("");
 	const [draftContent, setDraftContent] = createSignal<Base64String | null>(null);
 	const [draftFileLabel, setDraftFileLabel] = createSignal<string>("");
@@ -51,29 +74,20 @@ const ConfigMount = (props: ConfigMountProps) => {
 		return out;
 	};
 
-	// Seed from props.value on mount and whenever the incoming map *itself*
-	// changes (e.g. the parent refetches after a save). This effect must not
-	// read our own committed state — doing so would make it re-run on every
-	// keystroke and clobber the user's edits.
-	let lastSeeded: Record<string, Base64String> | null = null;
+	// Re-seed from props.value whenever the incoming map *itself* changes (e.g.
+	// the parent refetches after a save). This effect must not read our own
+	// committed state — doing so would make it re-run on every keystroke and
+	// clobber the user's edits.
+	let lastSeeded: Record<string, Base64String> = initial;
 	createEffect(() => {
 		const incoming = get(props.value) ?? {};
-		if (lastSeeded !== null) {
-			const incomingKeys = Object.keys(incoming);
-			const same =
-				incomingKeys.length === Object.keys(lastSeeded).length &&
-				incomingKeys.every((k) => incoming[k] === lastSeeded![k]);
-			if (same) return;
-		}
+		const incomingKeys = Object.keys(incoming);
+		const same =
+			incomingKeys.length === Object.keys(lastSeeded).length &&
+			incomingKeys.every((k) => incoming[k] === lastSeeded[k]);
+		if (same) return;
 		lastSeeded = { ...incoming };
-		setRows(
-			Object.entries(incoming).map(([path, content]) => ({
-				id: createUniqueId(),
-				path,
-				content,
-				fileLabel: "",
-			}))
-		);
+		setRows((prev) => seedRows(incoming, prev));
 	});
 
 	const pathCounts = createMemo(() => {
@@ -186,6 +200,7 @@ const ConfigMount = (props: ConfigMountProps) => {
 							type="button"
 							variant={ButtonVariant.Contained}
 							class="flex-1"
+							aria-label="Add config file"
 							onClick={(e) => {
 								e.preventDefault();
 								addDraft();
@@ -196,14 +211,14 @@ const ConfigMount = (props: ConfigMountProps) => {
 					</section>
 				</div>
 
-				<Show when={error()}>
-					<div class="flex gap-8 w-full mt-1">
-						<Show when={showLabel()}>
-							<div class="flex-2" />
-						</Show>
-						<p class="flex-10 text-sm text-error">{error()}</p>
+				<div class="flex gap-8 w-full">
+					<Show when={showLabel()}>
+						<div class="flex-2" />
+					</Show>
+					<div class="flex-10">
+						<FieldError message={error()} for="deployment-config-filename" />
 					</div>
-				</Show>
+				</div>
 			</Show>
 
 			<Show when={showLabel() && get(props.disabled) && rows().length > 0}>
@@ -213,73 +228,78 @@ const ConfigMount = (props: ConfigMountProps) => {
 				</div>
 			</Show>
 
-			<Index each={rows()}>
-				{(row) => {
-					const err = () => rowError(row());
-					return (
-						<div class="flex flex-col gap-1 w-full mt-3">
-							<div class="flex gap-8 items-center w-full">
-								<Show when={showLabel()}>
-									<div class="flex-2" />
-								</Show>
-								<section class="flex-10 flex items-center gap-4 w-full">
-									<Input
-										class={`flex-5 ${err() ? "border-error!" : ""}`}
-										disabled={get(props.disabled)}
-										type={InputType.Text}
-										name="deployment-config-filename"
-										placeholder="Mount path"
-										value={row().path}
-										onInput={(e) => updateRowPath(row().id, e.currentTarget.value)}
-									/>
-									<Show
-										when={!get(props.disabled)}
-										fallback={
+			<MotionList>
+				<For each={rows().map((r) => r.id)}>
+					{(id) => {
+						// A removed row keeps its last contents while it closes.
+						const row = createMemo<Row>((last) => rows().find((r) => r.id === id) ?? last!);
+						const err = () => rowError(row());
+						return (
+							<div class="motion-collapse">
+								<div>
+									<div class="flex gap-8 items-center w-full pt-3">
+										<Show when={showLabel()}>
+											<div class="flex-2" />
+										</Show>
+										<section class="flex-10 flex items-center gap-4 w-full">
 											<Input
+												id={`deployment-config-filename-${id}`}
+												class={`flex-5 ${err() ? "border-error!" : ""}`}
+												disabled={get(props.disabled)}
 												type={InputType.Text}
-												value={row().fileLabel || "File uploaded"}
-												class="flex-7"
-												disabled
+												name="deployment-config-filename"
+												placeholder="Mount path"
+												value={row().path}
+												onInput={(e) => updateRowPath(id, e.currentTarget.value)}
 											/>
-										}
-									>
-										<FileInput
-											name="deployment-config"
-											onChange={(e) => replaceRowFile(row().id, e)}
-											class="flex-7"
-											fileName={row().fileLabel}
-											placeholder="File uploaded"
-										/>
-									</Show>
+											<Show
+												when={!get(props.disabled)}
+												fallback={
+													<Input
+														type={InputType.Text}
+														value={row().fileLabel || "File uploaded"}
+														class="flex-7"
+														disabled
+													/>
+												}
+											>
+												<FileInput
+													name="deployment-config"
+													onChange={(e) => replaceRowFile(id, e)}
+													class="flex-7"
+													fileName={row().fileLabel}
+													placeholder="File uploaded"
+												/>
+											</Show>
 
-									<Show when={!get(props.disabled)} fallback={<div class="flex-1" />}>
-										<Button
-											type="button"
-											variant={ButtonVariant.Contained}
-											color={Color.Error}
-											class="flex-1"
-											onClick={(e) => {
-												e.preventDefault();
-												removeRow(row().id);
-											}}
-										>
-											<FiTrash size={16} />
-										</Button>
-									</Show>
-								</section>
-							</div>
-							<Show when={err()}>
-								<div class="flex gap-8 w-full">
-									<Show when={showLabel()}>
-										<div class="flex-2" />
-									</Show>
-									<div class="flex-10 text-error text-sm">{err()}</div>
+											{/* As wide as the Add button above, so the columns line up. */}
+											<div class="flex-1 min-w-13 px-4.5 flex justify-center">
+												<Show when={!get(props.disabled)}>
+													<IconButton
+														label="Remove config file"
+														color={Color.Error}
+														onClick={() => removeRow(id)}
+													>
+														<FiTrash size={16} />
+													</IconButton>
+												</Show>
+											</div>
+										</section>
+									</div>
+									<div class="flex gap-8 w-full">
+										<Show when={showLabel()}>
+											<div class="flex-2" />
+										</Show>
+										<div class="flex-10">
+											<FieldError message={err()} for={`deployment-config-filename-${id}`} />
+										</div>
+									</div>
 								</div>
-							</Show>
-						</div>
-					);
-				}}
-			</Index>
+							</div>
+						);
+					}}
+				</For>
+			</MotionList>
 		</div>
 	);
 };

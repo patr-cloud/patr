@@ -1,22 +1,27 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
-import { GetServiceAccountInfoResponse, ListServiceAccountsResponse } from "~/bindings";
+import { GetServiceAccountInfoResponse, ListServiceAccountsResponse, ServiceAccount, WithId } from "~/bindings";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { serviceAccountKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, serviceAccountKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export const useServiceAccountsQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("id");
 
-	return createQuery(() => {
+	return createQuery<{ serviceAccounts: WithId<ServiceAccount>[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = serviceAccountKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: serviceAccountKeys.list(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch service accounts" },
 			queryFn: async () => {

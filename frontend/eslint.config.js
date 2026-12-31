@@ -70,5 +70,22 @@ export default [
 			"solid/no-destructure": "warn",
 		},
 	},
+	{
+		files: ["src/**/*.{ts,tsx}"],
+		ignores: ["src/bindings/**"],
+		rules: {
+			"no-restricted-imports": [
+				"error",
+				{ patterns: [{ regex: "^\\.{1,2}/", message: "Import it with `~/`." }] },
+			],
+		},
+	},
+	{
+		// Files that belong to one route sit next to it, so they import each other with `./`.
+		files: ["src/routes/**/*.{ts,tsx}"],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [{ regex: "^\\.\\./", message: "Import it with `~/`." }] }],
+		},
+	},
 	prettierConfig,
 ];

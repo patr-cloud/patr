@@ -1,6 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/solid-router";
 import { clearPendingInvite, readPendingInvite } from "~/utils/pending-invite";
-import { useAuthState } from "./state-hooks";
+import { useAuthState } from "~/hooks/state-hooks";
 
 /**
  * The last step of every way to log in: stores the tokens and leaves the auth

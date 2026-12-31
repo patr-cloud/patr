@@ -1,6 +1,5 @@
-import { Show } from "solid-js";
-import Alert from "~/components/alert";
 import Button from "~/components/button";
+import FieldError from "~/components/field-error";
 import Input, { InputType } from "~/components/input";
 import { useToast } from "~/components/toast";
 import { useCreateWorkspace } from "~/hooks/use-create-workspace";
@@ -14,7 +13,7 @@ interface CreateFirstWorkspaceProps {
 /** The create-workspace form of the no-workspace screen. */
 const CreateFirstWorkspace = (props: CreateFirstWorkspaceProps) => {
 	const toast = useToast();
-	const { workspaceName, setWorkspaceName, nameError, setNameError, isLoading, submit } = useCreateWorkspace();
+	const { workspaceName, onNameInput, nameError, requestError, isLoading, submit } = useCreateWorkspace();
 
 	return (
 		<form
@@ -40,17 +39,11 @@ const CreateFirstWorkspace = (props: CreateFirstWorkspaceProps) => {
 						name="workspace-name"
 						id="workspace-name"
 						value={workspaceName}
-						onInput={(e: Event) => {
-							setWorkspaceName((e.currentTarget as HTMLInputElement).value);
-							setNameError("");
-						}}
+						onInput={(e: Event) => onNameInput((e.currentTarget as HTMLInputElement).value)}
 						styleVariant="medium"
 					/>
-					<Show when={nameError()}>
-						<div class="mt-1">
-							<Alert message={nameError()} type="error" />
-						</div>
-					</Show>
+					<FieldError message={nameError()} for="workspace-name" />
+					<FieldError message={requestError()} />
 				</div>
 
 				<div class="flex items-center justify-end">

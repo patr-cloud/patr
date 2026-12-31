@@ -1,10 +1,11 @@
-import { createQuery } from "@tanstack/solid-query";
 import { Accessor } from "solid-js";
 import { RoleBindingGrant } from "~/bindings/RoleBindingGrant";
 import { ListUsersInWorkspaceResponse } from "~/bindings/ListUsersInWorkspaceResponse";
 
+import { createQuery } from "~/hooks/create-query";
 import { useAuthState, useLastWorkspaceId } from "~/hooks/state-hooks";
-import { memberKeys } from "~/hooks/query-keys";
+import { keepPreviousWithin, memberKeys } from "~/hooks/query-keys";
+import { createRowMerger } from "~/hooks/row-merger";
 import { httpRequest } from "~/utils/http-request";
 
 export type WorkspaceMember = {
@@ -25,14 +26,18 @@ export type WorkspaceMember = {
 export const useMembersQuery = (page: Accessor<string | undefined>, count: Accessor<string | undefined>) => {
 	const [authState] = useAuthState();
 	const [workspaceId] = useLastWorkspaceId();
+	const mergeRows = createRowMerger("userId");
 
-	return createQuery(() => {
+	return createQuery<{ members: WorkspaceMember[]; totalCount: number }>(() => {
 		const auth = authState();
 		const wsId = workspaceId();
 		const p = page();
 		const c = count();
+		const queryKey = memberKeys.list(wsId ?? "", p, c);
 		return {
-			queryKey: memberKeys.list(wsId ?? "", p, c),
+			queryKey,
+			reconcile: mergeRows(queryKey),
+			placeholderData: keepPreviousWithin(queryKey.slice(0, -2)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch members" },
 			queryFn: async () => {

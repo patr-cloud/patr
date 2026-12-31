@@ -20,7 +20,6 @@ import Table from "~/components/table";
 import ExpandableRow from "~/components/expandable-row";
 import StatusBadge from "~/components/status-badge";
 import UsageBar from "~/components/usage-bar";
-import ContainerGrid from "~/components/container-grid";
 import BgOnboard from "~/components/bg-onboard";
 import { ToastProvider, useToast } from "~/components/toast";
 import Turnstile, { type TurnstileHandle } from "~/components/turnstile";
@@ -29,10 +28,7 @@ import Modal from "~/components/modal";
 import { ModalContainer } from "~/components/modal";
 import Link from "~/components/link";
 import ListResources from "~/components/list-resources";
-import BindingRows from "~/components/binding-rows";
-import AccessRow from "~/components/access-row";
-import TokenPermissionEditor from "~/components/token-permission-editor";
-import ScopePicker from "~/components/scope-picker";
+import BindingRows, { createBindingsDraft, type Binding } from "~/components/binding-rows";
 import DeleteModal from "~/components/modal/delete-resource-modal";
 import NoPermissionsPage from "~/components/no-permissions";
 import NoWorkspace from "~/components/no-workspace";
@@ -45,7 +41,6 @@ import EmptyState from "~/components/empty-state";
 import Pagination from "~/components/pagination";
 import Checkbox from "~/components/checkbox";
 import Radio from "~/components/radio";
-import LogLine from "~/components/log-line";
 import LogTerminal from "~/components/log-terminal";
 import RangeSlider from "~/components/range-slider";
 import StatusChip from "~/components/status-chip";
@@ -56,6 +51,17 @@ import PasswordStrength from "~/components/password-strength";
 import Sidebar from "~/components/sidebar";
 import TopBar from "~/components/top-bar";
 import UnsavedChangesGuard from "~/components/unsaved-changes-guard";
+import Presence from "~/components/motion/presence";
+import Collapse from "~/components/motion/collapse";
+import MotionList from "~/components/motion/motion-list";
+import { createIndicator } from "~/components/motion/indicator";
+import IconSwap from "~/components/motion/icon-swap";
+import { createPageMotion, fadeNextPage, morphCard, morphTarget } from "~/components/motion/navigation";
+import IconButton from "~/components/icon-button";
+import FieldError from "~/components/field-error";
+import LoadingState from "~/components/loading-state";
+import ErrorState from "~/components/error-state";
+import { ClickableCard, ClickableRow } from "~/components/clickable";
 export {
 	Alert,
 	PageContainer,
@@ -77,7 +83,6 @@ export {
 	ExpandableRow,
 	StatusBadge,
 	UsageBar,
-	ContainerGrid,
 	ToastProvider,
 	useToast,
 	Turnstile,
@@ -90,9 +95,8 @@ export {
 	type AutocompleteSuggestion,
 	ListResources,
 	BindingRows,
-	AccessRow,
-	TokenPermissionEditor,
-	ScopePicker,
+	createBindingsDraft,
+	type Binding,
 	DeleteModal,
 	NoPermissionsPage,
 	NoWorkspace,
@@ -107,7 +111,6 @@ export {
 	Checkbox,
 	Radio,
 	RangeSlider,
-	LogLine,
 	LogTerminal,
 	StatusChip,
 	StatusDot,
@@ -117,4 +120,19 @@ export {
 	Sidebar,
 	TopBar,
 	UnsavedChangesGuard,
+	Presence,
+	Collapse,
+	MotionList,
+	createIndicator,
+	createPageMotion,
+	fadeNextPage,
+	morphCard,
+	morphTarget,
+	IconSwap,
+	IconButton,
+	FieldError,
+	LoadingState,
+	ErrorState,
+	ClickableCard,
+	ClickableRow,
 };

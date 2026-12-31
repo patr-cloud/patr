@@ -24,7 +24,7 @@ const DeploymentOption = (props: DeploymentOptionProps) => {
 	const deploymentInfo = () => (deploymentInfoQuery.isSuccess ? deploymentInfoQuery.data : undefined);
 
 	return (
-		<div class="flex items-center gap-2 flex-4">
+		<div class="flex items-center gap-2 flex-4 animate-fade-in">
 			<InputDropdown
 				class={deploymentInfo() ? `flex-2` : `flex-4`}
 				onSelect={(value) => {
@@ -41,7 +41,7 @@ const DeploymentOption = (props: DeploymentOptionProps) => {
 
 			<Show when={deploymentInfo()}>
 				<InputDropdown
-					class="flex-2"
+					class="flex-2 animate-fade-in"
 					styleVariant="medium"
 					placeholder="Port"
 					onSelect={(value) => {

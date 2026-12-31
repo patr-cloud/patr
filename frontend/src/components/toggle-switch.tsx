@@ -88,8 +88,8 @@ const ToggleSwitch = (rawProps: ToggleSwitchProps) => {
 				class={`
 					${sizeClasses().container}
 					relative inline-flex items-center rounded-full
-					transition-colors duration-200 ease-in-out
-					focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-${props.color}
+					interactive-flat
+					focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary
 					disabled:opacity-50 disabled:cursor-not-allowed
 					${isChecked() ? `bg-${props.color} hover:opacity-90` : "bg-grey hover:bg-grey/80"}
 					${!props.disabled ? "cursor-pointer" : ""}
@@ -99,7 +99,7 @@ const ToggleSwitch = (rawProps: ToggleSwitchProps) => {
 					class={`
 						${sizeClasses().circle}
 						inline-block rounded-full bg-white shadow-lg
-						transform transition-transform duration-200 ease-in-out
+						transition-[translate] ease-out-quint motion-reduce:transition-none
 						${isChecked() ? sizeClasses().translate : ""}
 					`}
 				/>

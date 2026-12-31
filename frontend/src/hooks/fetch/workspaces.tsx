@@ -1,7 +1,7 @@
-import { createQuery } from "@tanstack/solid-query";
 import { ListUserWorkspacesResponse } from "~/bindings";
 
 import { useAuthState } from "~/hooks";
+import { createQuery } from "~/hooks/create-query";
 import { workspacesKeys } from "~/hooks/query-keys";
 import { httpRequest } from "~/utils/http-request";
 

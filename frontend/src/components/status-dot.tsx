@@ -42,7 +42,12 @@ const StatusDot = (props: StatusDotProps) => {
 
 	const size = () => (props.size === "md" ? "w-1.75 h-1.75" : "w-1.5 h-1.5");
 
-	return <span class={`rounded-full shrink-0 ${size()} ${color()}`} style={animation()} />;
+	return (
+		<span
+			class={`motion-loop rounded-full shrink-0 transition-[background-color,box-shadow,opacity] duration-200 ${size()} ${color()}`}
+			style={animation()}
+		/>
+	);
 };
 
 export default StatusDot;

@@ -1,4 +1,5 @@
 import { createSignal, onMount, onCleanup } from "solid-js";
+import { IS_CLOUD } from "~/utils/env";
 
 declare global {
 	interface Window {
@@ -94,7 +95,8 @@ const Turnstile = (props: TurnstileProps) => {
 
 	return (
 		<div class={`${props.class ?? ""} scale-90 origin-center`}>
-			<div ref={containerRef} />
+			{/* As tall as the widget, which loads late and would otherwise make the form jump. */}
+			<div ref={containerRef} class={IS_CLOUD ? "min-h-[71px]" : ""} />
 		</div>
 	);
 };

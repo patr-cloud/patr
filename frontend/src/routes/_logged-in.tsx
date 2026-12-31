@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/solid-router";
 import { createSignal } from "solid-js";
-import { TopBar } from "~/components";
+import { TopBar, createPageMotion } from "~/components";
 import { SidebarContext } from "~/components/sidebar/context";
 
 const LoggedInLayout = () => {
@@ -8,6 +8,9 @@ const LoggedInLayout = () => {
 	// layout that renders the sidebar and the topbar that toggles it — so the
 	// topbar's mobile menu button can drive the sidebar in the workspaced zone.
 	const [isMobileOpen, setMobileOpen] = createSignal(false);
+	const [main, setMain] = createSignal<HTMLElement>();
+	createPageMotion(main);
+
 	const sidebarCtx = {
 		isMobileOpen,
 		setMobileOpen,
@@ -18,7 +21,12 @@ const LoggedInLayout = () => {
 		<SidebarContext.Provider value={sidebarCtx}>
 			<div class="bg-secondary w-full h-screen flex flex-col">
 				<TopBar />
-				<main class="flex-1 min-h-0 overflow-auto">
+				<main
+					ref={setMain}
+					class="flex-1 min-h-0 overflow-x-hidden overflow-y-auto"
+					data-scroll-area
+					data-scroll-restoration-id="main"
+				>
 					<Outlet />
 				</main>
 			</div>

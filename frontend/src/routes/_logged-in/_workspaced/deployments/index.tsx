@@ -1,39 +1,37 @@
-import { createFileRoute } from "@tanstack/solid-router";
+import { createFileRoute, linkOptions } from "@tanstack/solid-router";
 import { useNavigate, Link as RouterLink } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
 import { FiLink } from "solid-icons/fi";
-import { createEffect, createMemo, ErrorBoundary, For, Show, Suspense } from "solid-js";
+import { createEffect, ErrorBoundary, For, Show, Suspense } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
 import {
-	Button,
 	ButtonVariant,
+	ClickableCard,
+	ClickableRow,
 	CopyableField,
 	CopyableFieldVariant,
 	EmptyState,
+	ErrorState,
 	Link,
-	LoadingSpinner,
+	LoadingState,
 	PageContainer,
 	PageContainerBody,
 	PageContainerHead,
 	Pagination,
 	StatusChip,
 	Table,
+	morphTarget,
 } from "~/components";
 import { useDeploymentsQuery, useRunnersQuery } from "~/hooks/fetch";
 import { useIsAllowed, createPaginationState, recoverFromOutOfBounds, paginationSearch } from "~/hooks";
 
-/**
- * Links to a deployment's runner. Sits inside a clickable row or card, so it
- * stops clicks and keys from also opening the deployment.
- */
+/** Links to a deployment's runner. */
 const RunnerLink = (props: { runnerId: string; runnerName: string }) => (
 	<RouterLink
 		to="/runners/$id"
 		params={{ id: props.runnerId }}
 		search={{ tab: "deployments" }}
-		onClick={(e) => e.stopPropagation()}
-		onKeyDown={(e) => e.stopPropagation()}
-		class="flex items-center gap-1.5 min-w-0 cursor-pointer hover:text-primary transition-colors"
+		class="interactive-flat flex items-center gap-1.5 min-w-0 cursor-pointer hover:text-primary"
 	>
 		<FiLink size={14} class="shrink-0" />
 		<span class="truncate">{props.runnerName}</span>
@@ -41,25 +39,15 @@ const RunnerLink = (props: { runnerId: string; runnerName: string }) => (
 );
 
 const DeploymentCard = (props: { item: WithId<Deployment>; runnerName: string }) => {
-	const navigate = useNavigate();
-	const goToDetail = () => navigate({ to: `/deployments/${props.item.id}` });
-
 	return (
-		<article
-			role="button"
-			tabIndex={0}
-			aria-label={`Open deployment ${props.item.name}`}
-			onClick={goToDetail}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
-					goToDetail();
-				}
-			}}
-			class="bg-secondary-light rounded-xs p-md border border-border-color cursor-pointer hover:bg-secondary-medium focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 transition-colors"
+		<ClickableCard
+			label={`Open deployment ${props.item.name}`}
+			link={linkOptions({ to: "/deployments/$id", params: { id: props.item.id }, search: { tab: "metrics" } })}
 		>
 			<div class="flex justify-between items-start gap-2 mb-2">
-				<h3 class="font-medium text-white truncate min-w-0">{props.item.name}</h3>
+				<h3 data-morph={morphTarget(props.item.id)} class="font-medium text-white truncate min-w-0">
+					{props.item.name}
+				</h3>
 				<StatusChip status={props.item.status} resourceType="deployment" />
 			</div>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-grey">
@@ -68,7 +56,7 @@ const DeploymentCard = (props: { item: WithId<Deployment>; runnerName: string })
 					<RunnerLink runnerId={props.item.runner} runnerName={props.runnerName} />
 				</dd>
 				<dt>ID</dt>
-				<dd class="min-w-0" onClick={(e) => e.stopPropagation()}>
+				<dd class="min-w-0" data-no-open>
 					<CopyableField
 						variant={CopyableFieldVariant.Text}
 						value={props.item.id}
@@ -77,30 +65,19 @@ const DeploymentCard = (props: { item: WithId<Deployment>; runnerName: string })
 					/>
 				</dd>
 			</dl>
-		</article>
+		</ClickableCard>
 	);
 };
 
 const DeploymentListRow = (props: { item: WithId<Deployment>; runnerName: string }) => {
-	const navigate = useNavigate();
-
-	const goToDetail = () => navigate({ to: `/deployments/${props.item.id}` });
-
 	return (
-		<tr
-			role="row"
-			tabIndex={0}
-			onClick={goToDetail}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") {
-					e.preventDefault();
-					goToDetail();
-				}
-			}}
-			class="table-row cursor-pointer focus-visible:outline-primary"
+		<ClickableRow
+			link={linkOptions({ to: "/deployments/$id", params: { id: props.item.id }, search: { tab: "metrics" } })}
 		>
 			<td role="cell" class="flex-4 flex items-center justify-start min-w-0">
-				<span class="truncate font-medium text-white">{props.item.name}</span>
+				<span data-morph={morphTarget(props.item.id)} class="truncate font-medium text-white">
+					{props.item.name}
+				</span>
 			</td>
 			<td role="cell" class="flex-2 flex items-center justify-center min-w-0">
 				<StatusChip status={props.item.status} resourceType="deployment" />
@@ -116,7 +93,7 @@ const DeploymentListRow = (props: { item: WithId<Deployment>; runnerName: string
 					innerClass="text-grey font-log text-xs"
 				/>
 			</td>
-		</tr>
+		</ClickableRow>
 	);
 };
 
@@ -149,7 +126,8 @@ const ListDeploymentsPage = () => {
 		pagination
 	);
 
-	const runnerNameMap = createMemo(() => new Map((runnersQuery.data?.runners || []).map((r) => [r.id, r.name])));
+	// Read by the rows, so that the list waits for the names and not the whole page.
+	const runnerName = (id: string) => runnersQuery.data?.runners.find((runner) => runner.id === id)?.name ?? "Unknown";
 
 	return (
 		<>
@@ -180,70 +158,61 @@ const ListDeploymentsPage = () => {
 				<PageContainerBody class="flex flex-col justify-between">
 					<ErrorBoundary
 						fallback={(err, reset) => (
-							<div class="flex flex-col items-center justify-center gap-4 py-16">
-								<p class="text-error text-sm">Error loading deployments: {err.message}</p>
-								<Button variant={ButtonVariant.Outlined} onClick={reset}>
-									Retry
-								</Button>
-							</div>
+							<ErrorState message={`Error loading deployments: ${err.message}`} onRetry={reset} />
 						)}
 					>
-						<Suspense
-							fallback={
-								<div class="flex items-center justify-center gap-2 py-16 text-grey">
-									<LoadingSpinner size={20} />
-									<span class="text-sm">Loading deployments...</span>
-								</div>
-							}
-						>
+						<Suspense fallback={<LoadingState label="Loading deployments..." />}>
 							<Show
 								when={(deploymentsQuery.data?.deployments?.length ?? 0) > 0}
 								fallback={
-									<EmptyState
-										title="No Deployments Added"
-										description={
-											isAllowedCreate()
-												? "Deploy a containerized application to get started."
-												: undefined
-										}
-										action={
-											isAllowedCreate() ? (
-												<Link
-													href="/deployments/new"
-													buttonVariant={ButtonVariant.Outlined}
-													external={false}
-												>
-													Create Deployment
-												</Link>
-											) : undefined
-										}
-									/>
+									deploymentsQuery.isLoadingError ? (
+										<ErrorState
+											message={`Error loading deployments: ${deploymentsQuery.error?.message}`}
+											onRetry={() => void deploymentsQuery.refetch()}
+										/>
+									) : (
+										<EmptyState
+											title="No Deployments Added"
+											description={
+												isAllowedCreate()
+													? "Deploy a containerized application to get started."
+													: undefined
+											}
+											action={
+												isAllowedCreate() ? (
+													<Link
+														href="/deployments/new"
+														buttonVariant={ButtonVariant.Outlined}
+														external={false}
+													>
+														Create Deployment
+													</Link>
+												) : undefined
+											}
+										/>
+									)
 								}
 							>
-								<div class="md:hidden flex flex-col gap-2">
+								<div
+									class="md:hidden flex flex-col gap-2"
+									data-stale={deploymentsQuery.isPlaceholderData}
+								>
 									<For each={deploymentsQuery.data?.deployments || []}>
-										{(item) => (
-											<DeploymentCard
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
-											/>
-										)}
+										{(item) => <DeploymentCard item={item} runnerName={runnerName(item.runner)} />}
 									</For>
 								</div>
 								<div class="hidden md:block">
 									<Table
+										stale={deploymentsQuery.isPlaceholderData}
 										column_grids={["flex-4", "flex-2", "flex-3", "flex-3"]}
 										rows={deploymentsQuery.data?.deployments || []}
 										headings={["Name", "Status", "Runner", "ID"]}
 										renderRow={(item) => (
-											<DeploymentListRow
-												item={item}
-												runnerName={runnerNameMap().get(item.runner) ?? "Unknown"}
-											/>
+											<DeploymentListRow item={item} runnerName={runnerName(item.runner)} />
 										)}
 									/>
 								</div>
-								<Pagination state={pagination} loading={deploymentsQuery.isFetching} />
+								<Pagination state={pagination} loading={deploymentsQuery.isPlaceholderData} />
 							</Show>
 						</Suspense>
 					</ErrorBoundary>
