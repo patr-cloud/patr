@@ -210,7 +210,7 @@ const DeploymentInfoUpdate = (props: DeploymentInfoProps) => {
 	const { execute: updateDeployment, isLoading: isUpdating } = createAsyncAction(
 		async (info: GetDeploymentInfoResponse) => {
 			const response = await httpRequest<UpdateDeploymentResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId()}/deployment/${info.id}`,
+				`/api/workspace/${workspaceId()}/deployment/${info.id}`,
 				{
 					method: "PATCH",
 					body: JSON.stringify(toUpdateRequest(info)),

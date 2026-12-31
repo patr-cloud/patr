@@ -117,10 +117,10 @@ const UsersAssignedToRole = () => {
 	 */
 	const writeMemberGrants = async (wsId: string, userId: string, grants: RoleBindingGrant[]) => {
 		const body: UpdateUserRolesInWorkspaceRequest = { roles: grants };
-		const response = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user/${userId}`,
-			{ method: "POST", body: JSON.stringify(body) }
-		);
+		const response = await httpRequest(`/api/workspace/${wsId}/rbac/user/${userId}`, {
+			method: "POST",
+			body: JSON.stringify(body),
+		});
 		return response.ok;
 	};
 

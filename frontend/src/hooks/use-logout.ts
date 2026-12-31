@@ -18,7 +18,7 @@ export function useLogout(beforeLeaving?: () => void) {
 		// A race rather than an abort signal, so the limit also covers renewing an
 		// expired access token, which `httpRequest` does first.
 		const response = await Promise.race([
-			httpRequest(`${import.meta.env.VITE_BASE_URL}/api/auth/sign-out`, { method: "POST" }),
+			httpRequest("/api/auth/sign-out", { method: "POST" }),
 			new Promise<undefined>((resolve) => setTimeout(resolve, LOGOUT_TIMEOUT_MS)),
 		]);
 		if (!response) {

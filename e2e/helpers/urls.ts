@@ -1,6 +1,6 @@
 // Shared base URLs for the e2e suite. All three are bound to localhost ports
 // the Justfile brings up — keep this file in sync with `e2e/Justfile`'s
-// `VITE_BASE_URL` and `VINXI_PORT` exports.
+// `API_URL` and `VINXI_PORT` exports.
 //
 // Pick the right one for what you're doing:
 //

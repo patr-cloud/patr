@@ -18,7 +18,7 @@ const usePermissionsQuery = (workspaceId: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch permissions" },
 			queryFn: async () => {
 				const response = await httpRequest<ListAllPermissionsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/permission`,
+					`/api/workspace/${wsId}/rbac/permission`,
 					{ method: "GET" }
 				);
 

@@ -22,7 +22,7 @@ const GithubConnectCallback = () => {
 		}
 
 		const body: ConnectSocialLoginCallbackRequest = { code, state };
-		const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user/social-login/github/callback`, {
+		const response = await httpRequest("/api/user/social-login/github/callback", {
 			method: "POST",
 			body: JSON.stringify(body),
 		});

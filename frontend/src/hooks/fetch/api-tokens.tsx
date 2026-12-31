@@ -18,10 +18,9 @@ export const useApiTokenInfoQuery = (id: Accessor<string>) => {
 			enabled: !!auth && auth.type === "LoggedIn" && !!tokenId,
 			meta: { errorMessage: "Failed to fetch API token info" },
 			queryFn: async () => {
-				const response = await httpRequest<GetApiTokenInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${tokenId}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<GetApiTokenInfoResponse>(`/api/user/api-token/${tokenId}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);
@@ -54,10 +53,9 @@ export const useApiTokensQuery = (page: Accessor<string | undefined>, count: Acc
 				if (c) params.set("count", c);
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
-				const response = await httpRequest<ListApiTokensResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/api-token${qs}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListApiTokensResponse>(`/api/user/api-token${qs}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);

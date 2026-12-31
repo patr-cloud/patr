@@ -5,10 +5,7 @@ import { formatRelativeTime } from "~/utils/func";
 import { httpRequest } from "~/utils/http-request";
 
 const fetchSocialLogins = async (): Promise<LinkedSocialLogin[]> => {
-	const response = await httpRequest<ListSocialLoginsResponse>(
-		`${import.meta.env.VITE_BASE_URL}/api/user/social-login`,
-		{ method: "GET" }
-	);
+	const response = await httpRequest<ListSocialLoginsResponse>("/api/user/social-login", { method: "GET" });
 	if (!response.ok) {
 		throw new Error(response.data.error ?? "Failed to load connected accounts");
 	}
@@ -23,7 +20,7 @@ const ConnectedAccountsSection = () => {
 
 	const handleConnectGithub = async () => {
 		const response = await httpRequest<ConnectSocialLoginInitiateResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/user/social-login/github/connect`,
+			"/api/user/social-login/github/connect",
 			{ method: "POST" }
 		);
 		if (response.ok) {
@@ -34,7 +31,7 @@ const ConnectedAccountsSection = () => {
 	};
 
 	const handleDisconnect = async (provider: LinkedSocialLogin["provider"]) => {
-		const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/user/social-login/${provider}`, {
+		const response = await httpRequest(`/api/user/social-login/${provider}`, {
 			method: "DELETE",
 		});
 		if (response.ok) {

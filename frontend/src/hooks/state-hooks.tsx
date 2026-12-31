@@ -42,7 +42,7 @@ export const AuthStateProvider = (props: ParentProps) => {
 		() => authState(),
 		async (auth) => {
 			if (!auth || auth.type !== "LoggedIn") return undefined;
-			const response = await httpRequest<GetUserInfoResponse>(`${import.meta.env.VITE_BASE_URL}/api/user`, {
+			const response = await httpRequest<GetUserInfoResponse>("/api/user", {
 				method: "GET",
 			});
 			if (!response.ok) return undefined;

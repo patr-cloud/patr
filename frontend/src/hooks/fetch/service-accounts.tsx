@@ -31,7 +31,7 @@ export const useServiceAccountsQuery = (page: Accessor<string | undefined>, coun
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<ListServiceAccountsResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account${qs}`,
+					`/api/workspace/${wsId}/service-account${qs}`,
 					{ method: "GET" }
 				);
 
@@ -62,7 +62,7 @@ export const useServiceAccountQuery = (id: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch service account info" },
 			queryFn: async () => {
 				const response = await httpRequest<GetServiceAccountInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account/${serviceAccountId}`,
+					`/api/workspace/${wsId}/service-account/${serviceAccountId}`,
 					{ method: "GET" }
 				);
 

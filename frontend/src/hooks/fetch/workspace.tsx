@@ -18,10 +18,9 @@ export const useWorkspaceInfoQuery = (workspaceId?: Accessor<string | undefined>
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch workspace info" },
 			queryFn: async () => {
-				const response = await httpRequest<GetWorkspaceInfoResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<GetWorkspaceInfoResponse>(`/api/workspace/${wsId}`, {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);

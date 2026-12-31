@@ -55,7 +55,7 @@ const General = () => {
 		if (!id || isLeaving()) return;
 		setIsLeaving(true);
 		try {
-			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/workspace/${id}/leave`, {
+			const response = await httpRequest(`/api/workspace/${id}/leave`, {
 				method: "POST",
 			});
 
@@ -80,7 +80,7 @@ const General = () => {
 	const { execute: updateName, isLoading: isUpdating } = createAsyncAction(async (id: string, newName: string) => {
 		try {
 			const body: UpdateWorkspaceInfoRequest = { name: newName };
-			const response = await httpRequest(`${import.meta.env.VITE_BASE_URL}/api/workspace/${id}`, {
+			const response = await httpRequest(`/api/workspace/${id}`, {
 				method: "PATCH",
 				body: JSON.stringify(body),
 			});

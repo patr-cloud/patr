@@ -15,10 +15,9 @@ const useWorkspacesQuery = () => {
 			enabled: !!auth && auth.type === "LoggedIn",
 			meta: { errorMessage: "Failed to fetch workspaces" },
 			queryFn: async () => {
-				const response = await httpRequest<ListUserWorkspacesResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/workspaces`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<ListUserWorkspacesResponse>("/api/user/workspaces", {
+					method: "GET",
+				});
 
 				if (!response.ok) {
 					throw new Error(response.data.error);

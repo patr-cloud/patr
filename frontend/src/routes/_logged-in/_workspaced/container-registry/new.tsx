@@ -44,7 +44,7 @@ const CreateContainerRepository = () => {
 		};
 
 		const response = await httpRequest<CreateContainerRepositoryResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry`,
+			`/api/workspace/${wsId}/container-registry`,
 			{
 				method: "POST",
 				body: JSON.stringify(requestBody),

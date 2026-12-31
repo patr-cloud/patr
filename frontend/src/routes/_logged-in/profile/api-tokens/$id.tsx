@@ -143,7 +143,7 @@ const ApiTokenInfo = () => {
 			return;
 		}
 
-		const response = await httpRequest<void>(`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${params().id}`, {
+		const response = await httpRequest<void>(`/api/user/api-token/${params().id}`, {
 			method: "DELETE",
 		});
 
@@ -167,7 +167,7 @@ const ApiTokenInfo = () => {
 		}
 
 		const response = await httpRequest<RegenerateApiTokenResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${params().id}/regenerate`,
+			`/api/user/api-token/${params().id}/regenerate`,
 			{
 				method: "POST",
 			}
@@ -246,7 +246,7 @@ const ApiTokenInfo = () => {
 			created: info?.created ?? new Date(),
 		};
 
-		const response = await httpRequest<null>(`${import.meta.env.VITE_BASE_URL}/api/user/api-token/${params().id}`, {
+		const response = await httpRequest<null>(`/api/user/api-token/${params().id}`, {
 			method: "PATCH",
 			body: JSON.stringify(body),
 		});

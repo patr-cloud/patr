@@ -231,10 +231,10 @@ const ManageWorkspace = () => {
 
 		if (row.kind === "member") {
 			const body: UpdateUserRolesInWorkspaceRequest = { roles: grants };
-			const response = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/${row.id}`,
-				{ method: "POST", body: JSON.stringify(body) }
-			);
+			const response = await httpRequest(`/api/workspace/${workspaceId}/rbac/user/${row.id}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+			});
 			if (!response.ok) {
 				toast(response.data.error || "Failed to update roles", "error");
 				return;
@@ -243,10 +243,10 @@ const ManageWorkspace = () => {
 			refetchMembers();
 		} else {
 			const body: UpdateWorkspaceInviteRolesRequest = { roles: grants };
-			const response = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/invite/${row.id}`,
-				{ method: "PATCH", body: JSON.stringify(body) }
-			);
+			const response = await httpRequest(`/api/workspace/${workspaceId}/rbac/user/invite/${row.id}`, {
+				method: "PATCH",
+				body: JSON.stringify(body),
+			});
 			if (!response.ok) {
 				toast(response.data.error || "Failed to update invite", "error");
 				return;
@@ -264,9 +264,7 @@ const ManageWorkspace = () => {
 
 		if (row.kind === "member") {
 			const response = await httpRequest<RemoveUserFromWorkspaceResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/${row.id}${
-					cancelInvites() ? "?cancelInvites=true" : ""
-				}`,
+				`/api/workspace/${workspaceId}/rbac/user/${row.id}${cancelInvites() ? "?cancelInvites=true" : ""}`,
 				{ method: "DELETE" }
 			);
 			if (!response.ok) {
@@ -277,10 +275,9 @@ const ManageWorkspace = () => {
 			refetchMembers();
 			if (cancelInvites()) refetchInvites();
 		} else {
-			const response = await httpRequest(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/invite/${row.id}`,
-				{ method: "DELETE" }
-			);
+			const response = await httpRequest(`/api/workspace/${workspaceId}/rbac/user/invite/${row.id}`, {
+				method: "DELETE",
+			});
 			if (!response.ok) {
 				toast(response.data.error || "Failed to revoke invite", "error");
 				return;
@@ -299,10 +296,9 @@ const ManageWorkspace = () => {
 		const wsId = workspaceId();
 		if (!wsId) return;
 
-		const response = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/user/invite/${inviteId}/resend`,
-			{ method: "POST" }
-		);
+		const response = await httpRequest(`/api/workspace/${wsId}/rbac/user/invite/${inviteId}/resend`, {
+			method: "POST",
+		});
 
 		if (!response.ok) {
 			toast("Failed to resend invite", "error");

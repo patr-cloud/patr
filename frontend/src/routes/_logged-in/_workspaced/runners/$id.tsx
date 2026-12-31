@@ -67,10 +67,9 @@ const RunnerDetail = () => {
 
 	const { execute: deleteRunner, isLoading: isDeletingRunner } = createAuthenticatedAction(
 		async ({ workspaceId: wsId }) => {
-			const response = await httpRequest<DeleteRunnerResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner/${params().id}`,
-				{ method: "DELETE" }
-			);
+			const response = await httpRequest<DeleteRunnerResponse>(`/api/workspace/${wsId}/runner/${params().id}`, {
+				method: "DELETE",
+			});
 
 			if (!response.ok) {
 				if (response.data.error === "resourceInUse") {
@@ -96,7 +95,7 @@ const RunnerDetail = () => {
 			}
 
 			const resp = await httpRequest<RegenerateRunnerTokenResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/runner/${params().id}/token`,
+				`/api/workspace/${workspaceId}/runner/${params().id}/token`,
 				{ method: "POST" }
 			);
 			if (!resp.ok) {

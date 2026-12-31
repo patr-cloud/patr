@@ -14,10 +14,9 @@ type ParsedPermission = { resourceType: string; permission: string };
  * to their resourceType and action.
  */
 export const getPermissions = async (wsId: string) => {
-	const response = await httpRequest<ListAllPermissionsResponse>(
-		`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/permission`,
-		{ method: "GET" }
-	);
+	const response = await httpRequest<ListAllPermissionsResponse>(`/api/workspace/${wsId}/rbac/permission`, {
+		method: "GET",
+	});
 
 	if (!response.ok) {
 		throw new Error("Failed to fetch permissions from server");
@@ -44,10 +43,9 @@ const useUserPermissionsQuery = () => {
 			queryFn: async (): Promise<UserPermissionsT> => {
 				const [permissions, response] = await Promise.all([
 					getPermissions(wsId!),
-					httpRequest<GetCurrentPermissionsResponse>(
-						`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/current-permissions`,
-						{ method: "GET" }
-					),
+					httpRequest<GetCurrentPermissionsResponse>(`/api/workspace/${wsId}/rbac/current-permissions`, {
+						method: "GET",
+					}),
 				]);
 
 				let permissionsMap: Record<string, Record<string, string>> = {};

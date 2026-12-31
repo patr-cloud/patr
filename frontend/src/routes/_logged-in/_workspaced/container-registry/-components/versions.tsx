@@ -165,7 +165,7 @@ const VersionRow = (props: {
 		}
 		setIsDeleting(true);
 		const response = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/container-registry/${props.repoId}/manifest/${props.manifest.digest}`,
+			`/api/workspace/${wsId}/container-registry/${props.repoId}/manifest/${props.manifest.digest}`,
 			{ method: "DELETE" }
 		);
 		if (!response.ok) {

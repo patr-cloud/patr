@@ -76,7 +76,7 @@ const InviteMember = () => {
 			};
 
 			const response = await httpRequest<InviteUserToWorkspaceResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/user/invite`,
+				`/api/workspace/${workspaceId}/rbac/user/invite`,
 				{ method: "POST", body: JSON.stringify(requestBody) }
 			);
 

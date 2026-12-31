@@ -45,12 +45,7 @@ export const useRunnerMetricsQuery = (
 			queryKey,
 			placeholderData: keepPreviousWithin(queryKey.slice(0, -1)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
-			queryFn: () =>
-				fetchMetrics(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner/${id}`,
-					metricNames,
-					intervalVal
-				),
+			queryFn: () => fetchMetrics(`/api/workspace/${wsId}/runner/${id}`, metricNames, intervalVal),
 		};
 	});
 };
@@ -73,12 +68,7 @@ export const useDeploymentMetricsQuery = (
 			queryKey,
 			placeholderData: keepPreviousWithin(queryKey.slice(0, -1)),
 			enabled: !!wsId && !!auth && auth.type === "LoggedIn" && !!id,
-			queryFn: () =>
-				fetchMetrics(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/deployment/${id}`,
-					metricNames,
-					intervalVal
-				),
+			queryFn: () => fetchMetrics(`/api/workspace/${wsId}/deployment/${id}`, metricNames, intervalVal),
 		};
 	});
 };

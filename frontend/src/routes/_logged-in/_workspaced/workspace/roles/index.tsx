@@ -51,12 +51,9 @@ const RoleRow = (props: { role: WithId<Role>; canDelete: boolean; onDeleted: () 
 		}
 
 		setIsDeleting(true);
-		const resp = await httpRequest(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/rbac/role/${props.role.id}`,
-			{
-				method: "DELETE",
-			}
-		);
+		const resp = await httpRequest(`/api/workspace/${wsId}/rbac/role/${props.role.id}`, {
+			method: "DELETE",
+		});
 
 		if (!resp.ok) {
 			setIsDeleting(false);

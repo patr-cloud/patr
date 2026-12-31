@@ -18,7 +18,7 @@ export const useUserInfoQuery = () => {
 			staleTime: Infinity,
 			gcTime: Infinity,
 			queryFn: async () => {
-				const response = await httpRequest<GetUserInfoResponse>(`${import.meta.env.VITE_BASE_URL}/api/user`, {
+				const response = await httpRequest<GetUserInfoResponse>("/api/user", {
 					method: "GET",
 				});
 
@@ -43,10 +43,7 @@ export const useMfaSecretQuery = (enabled: Accessor<boolean>) => {
 			enabled: !!auth && auth.type === "LoggedIn" && isEnabled,
 			meta: { errorMessage: "Failed to fetch MFA secret" },
 			queryFn: async () => {
-				const response = await httpRequest<GetMfaSecretResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/user/mfa`,
-					{ method: "GET" }
-				);
+				const response = await httpRequest<GetMfaSecretResponse>("/api/user/mfa", { method: "GET" });
 
 				if (!response.ok) {
 					throw new Error(response.data.error);

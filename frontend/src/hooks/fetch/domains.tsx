@@ -41,7 +41,7 @@ export const useDomainsQuery = (page: Accessor<string | undefined>, count: Acces
 				const qs = params.size > 0 ? `?${params.toString()}` : "";
 
 				const response = await httpRequest<GetDomainsForWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain${qs}`,
+					`/api/workspace/${wsId}/domain${qs}`,
 					{ method: "GET" }
 				);
 
@@ -72,7 +72,7 @@ export const useDomainInfoQuery = (id: Accessor<string>) => {
 			meta: { errorMessage: "Failed to fetch domain info" },
 			queryFn: async () => {
 				const response = await httpRequest<GetDomainInfoInWorkspaceResponse>(
-					`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain/${domainId}`,
+					`/api/workspace/${wsId}/domain/${domainId}`,
 					{ method: "GET" }
 				);
 

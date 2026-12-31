@@ -100,10 +100,10 @@ const CreateServiceAccount = () => {
 			description: serviceAccountDescription || null,
 			roleBindings: grants,
 		};
-		const response = await httpRequest<CreateServiceAccountResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/service-account`,
-			{ method: "POST", body: JSON.stringify(requestBody) }
-		);
+		const response = await httpRequest<CreateServiceAccountResponse>(`/api/workspace/${wsId}/service-account`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			const err = response.data.error;

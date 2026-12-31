@@ -191,13 +191,10 @@ const DomainInfo = () => {
 					break;
 			}
 
-			const response = await httpRequest<CreateManagedURLResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/managed-url`,
-				{
-					method: "POST",
-					body: JSON.stringify(requestBody),
-				}
-			);
+			const response = await httpRequest<CreateManagedURLResponse>(`/api/workspace/${workspaceId}/managed-url`, {
+				method: "POST",
+				body: JSON.stringify(requestBody),
+			});
 
 			if (!response.ok) {
 				console.error("Failed to create managed URL:", response.data.error);
@@ -224,7 +221,7 @@ const DomainInfo = () => {
 		}
 
 		const verifyResp = await httpRequest<VerifyDomainInWorkspaceResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/domain/${domainId}/verify`,
+			`/api/workspace/${workspaceId}/domain/${domainId}/verify`,
 			{ method: "POST" }
 		);
 
@@ -253,7 +250,7 @@ const DomainInfo = () => {
 			}
 
 			const deleteDomainResp = await httpRequest<DeleteDomainInWorkspaceResponse>(
-				`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/domain/${domainId}`,
+				`/api/workspace/${workspaceId}/domain/${domainId}`,
 				{ method: "DELETE" }
 			);
 

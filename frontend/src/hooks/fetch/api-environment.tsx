@@ -20,7 +20,7 @@ const useApiEnvironmentQuery = (options: { silent?: boolean } = {}) =>
 		gcTime: Infinity,
 		meta: options.silent ? undefined : { errorMessage: "Failed to fetch API environment" },
 		queryFn: async () => {
-			const response = await httpRequest<GetApiEnvironmentResponse>(`${import.meta.env.VITE_BASE_URL}/api/info`, {
+			const response = await httpRequest<GetApiEnvironmentResponse>("/api/info", {
 				method: "GET",
 			});
 			if (!response.ok) {

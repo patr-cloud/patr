@@ -60,13 +60,10 @@ const CreateRunnerPage = () => {
 		}
 
 		const requestBody: CreateRunnerRequest = { name: runnerName };
-		const response = await httpRequest<CreateRunnerResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/runner`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<CreateRunnerResponse>(`/api/workspace/${wsId}/runner`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			if (response.data.error === "resourceAlreadyExists") {

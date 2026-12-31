@@ -62,7 +62,7 @@ const DNSRecords = (props: { domainId: string; domainName: string; closeFn: (pre
 		}
 
 		const verifyResp = await httpRequest<VerifyDomainInWorkspaceResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain/${domainId}/verify`,
+			`/api/workspace/${wsId}/domain/${domainId}/verify`,
 			{
 				method: "POST",
 			}

@@ -65,13 +65,10 @@ const CreateDomainPage = () => {
 			domain,
 		};
 
-		const response = await httpRequest<AddDomainToWorkspaceResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${wsId}/domain`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<AddDomainToWorkspaceResponse>(`/api/workspace/${wsId}/domain`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			setRequestError("Failed to add domain. Please try again.");

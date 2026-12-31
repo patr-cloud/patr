@@ -45,13 +45,10 @@ const CreateRoles = () => {
 			permissions: [...permissions()],
 		};
 
-		const response = await httpRequest<CreateNewRoleResponse>(
-			`${import.meta.env.VITE_BASE_URL}/api/workspace/${workspaceId}/rbac/role`,
-			{
-				method: "POST",
-				body: JSON.stringify(requestBody),
-			}
-		);
+		const response = await httpRequest<CreateNewRoleResponse>(`/api/workspace/${workspaceId}/rbac/role`, {
+			method: "POST",
+			body: JSON.stringify(requestBody),
+		});
 
 		if (!response.ok) {
 			console.error("Failed to create role:", response.data.error);

@@ -3,6 +3,7 @@ import { ErrorResponse, FetchResult } from "~/utils/types";
 import { getRequestEvent, isServer } from "solid-js/web";
 import { cookieStorage } from "@solid-primitives/storage";
 import type { AuthState } from "~/hooks/state-hooks";
+import { API_URL } from "~/utils/env";
 
 // Module-level dedup: when many requests hit 401 in parallel (common on page
 // load), they used to each fire their own /auth/access-token call. The first
@@ -24,7 +25,7 @@ async function refreshAccessToken(): Promise<RenewAccessTokenResponse | null> {
 		const authState = JSON.parse(currentAuthState) as AuthState | null;
 		if (!authState || authState.type !== "LoggedIn") return null;
 
-		const refreshResp = await fetch(`${import.meta.env.VITE_BASE_URL}/api/auth/access-token`, {
+		const refreshResp = await fetch(`${API_URL}/api/auth/access-token`, {
 			method: "GET",
 			headers: { Authorization: `Bearer ${authState.refreshToken}` },
 		});
@@ -79,7 +80,7 @@ async function refreshAccessToken(): Promise<RenewAccessTokenResponse | null> {
 const httpRequest = async <T>(url: string, options?: RequestInit): Promise<FetchResult<T>> => {
 	try {
 		const event = getRequestEvent();
-		const resp = await fetch(url, {
+		const resp = await fetch(API_URL + url, {
 			method: "GET",
 			credentials: "include",
 			...options,
@@ -146,7 +147,7 @@ const httpRequest = async <T>(url: string, options?: RequestInit): Promise<Fetch
 			}
 
 			// Retry the original request with the new access token
-			const retryResp = await fetch(url, {
+			const retryResp = await fetch(API_URL + url, {
 				...options,
 				headers: {
 					...(options?.headers || {}),
