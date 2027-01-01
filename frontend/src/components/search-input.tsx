@@ -16,6 +16,8 @@ interface SearchInputProps {
 	value: MaybeAccessor<string>;
 	/** Called with the text on every keystroke. */
 	onInput: (text: string) => void;
+	/** Additional classes for the box. */
+	class?: string;
 }
 
 /**
@@ -44,7 +46,7 @@ const SearchInput = (props: SearchInputProps) => {
 			id={props.id}
 			name={props.id}
 			placeholder={props.placeholder}
-			class="group mb-md"
+			class={`group mb-md ${props.class ?? ""}`}
 			value={get(props.value)}
 			// The API rejects a longer search.
 			maxLength={255}

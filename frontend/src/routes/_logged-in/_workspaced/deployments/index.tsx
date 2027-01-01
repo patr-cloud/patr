@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { useNavigate, Link as RouterLink } from "@tanstack/solid-router";
 import { Title } from "@solidjs/meta";
-import { FiChevronDown, FiLink } from "solid-icons/fi";
+import { FiLink } from "solid-icons/fi";
 import { createEffect, createMemo, ErrorBoundary, For, Show, Suspense } from "solid-js";
 import { Deployment, WithId } from "~/bindings";
 import {
@@ -172,56 +172,36 @@ const ListDeploymentsPage = () => {
 						},
 					]}
 					subText="A deployment represents a containerized application running on a runner."
-					actions={() => (
-						<Show
-							// The empty state carries its own button, unless it's a search
-							// that matched nothing.
-							when={isAllowedCreate() && (hasDeployments() || listSearch.isSearching())}
-						>
-							<Link
-								href="/deployments/new"
-								buttonVariant={ButtonVariant.Outlined}
-								external={false}
-								class="py-1.5! px-3! text-md h-10"
-							>
-								Create Deployment
-							</Link>
-						</Show>
-					)}
 				/>
 
 				<PageContainerBody class="flex flex-col">
 					{/* Outside the Suspense, so the box keeps focus while results load. */}
 					<Show when={hasDeployments() || listSearch.isSearching()}>
 						<div class="flex flex-col md:flex-row md:gap-md">
-							<div class="md:w-1/2">
-								<SearchInput
-									id="deployment-search"
-									placeholder="Search deployments"
-									value={listSearch.text}
-									onInput={listSearch.setText}
-								/>
+							<div class="md:w-2/3 md:mb-3 flex">
+								<div class="w-full md:w-1/2 flex flex-col">
+									<SearchInput
+										id="deployment-search"
+										placeholder="Search deployments"
+										value={listSearch.text}
+										onInput={listSearch.setText}
+										class="md:mb-0 md:flex-1"
+									/>
+								</div>
 							</div>
-							{/* Mock filters and sorting: not wired up yet. */}
-							<div class="md:w-1/2 mb-md flex items-stretch justify-end gap-2">
-								<For
-									each={[
-										{ label: "Status", value: "All" },
-										{ label: "Runner", value: "All" },
-										{ label: "Sort", value: "Newest" },
-									]}
-								>
-									{(control) => (
-										<button
-											type="button"
-											class="flex items-center gap-2 px-md py-xs rounded-xs border border-secondary-medium bg-secondary-light text-sm font-thin hover:border-primary transition-colors"
-										>
-											<span class="text-grey">{control.label}:</span>
-											<span class="text-white">{control.value}</span>
-											<FiChevronDown size={14} class="text-grey" />
-										</button>
-									)}
-								</For>
+							<div class="md:w-1/3 mb-3 flex items-stretch justify-end gap-2">
+								{/* The empty state carries its own button, unless it's a search
+								  that matched nothing. */}
+								<Show when={isAllowedCreate()}>
+									<Link
+										href="/deployments/new"
+										buttonVariant={ButtonVariant.Outlined}
+										external={false}
+										class="text-md border!"
+									>
+										Create Deployment
+									</Link>
+								</Show>
 							</div>
 						</div>
 					</Show>

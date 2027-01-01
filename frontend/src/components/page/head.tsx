@@ -92,7 +92,7 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 			  a page stopped growing with its content. It only ever wanted its
 			  natural height. */}
 			<header
-				class={`shrink-0 bg-secondary-dark p-md py-md md:px-4 md:py-2 ${
+				class={`shrink-0 bg-secondary-light p-md py-md md:p-xl md:py-lg ${
 					props.bottomContent ? "" : "border-b border-border-color"
 				} ${props.class}`}
 			>
@@ -104,11 +104,11 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 									return (
 										<>
 											<Show when={index() !== 0}>
-												<span class="text-lg text-white">&gt;</span>
+												<span class="text-xl text-white">&gt;</span>
 											</Show>
 
 											<h1
-												class={`text-lg ${crumb.url ? "text-primary cursor-pointer" : "text-white"}`}
+												class={`text-xl ${crumb.url ? "text-primary cursor-pointer" : "text-white"}`}
 											>
 												{crumb.url ? <Link href={crumb.url}>{crumb.label}</Link> : crumb.label}
 											</h1>
@@ -117,16 +117,18 @@ const PageContainerHead = (rawProps: PageContainerHeadProps) => {
 								}}
 							</For>
 						</div>
+
+						<p class="text-grey text-xs">{props.subText}</p>
 					</div>
 
-					<div class="self-end md:self-auto md:h-10 flex items-center gap-2">
+					<div class="self-end md:self-auto flex items-center gap-2">
 						<div class="flex flex-wrap gap-2">{props.actions?.()}</div>
 						<UserDropdown />
 					</div>
 				</div>
 			</header>
 			{props.bottomContent && (
-				<div class="bg-secondary-dark px-md md:px-4 border-b border-border-color">
+				<div class="bg-secondary-dark px-md md:px-xl border-b border-border-color">
 					<div class="mx-auto w-full max-w-300 overflow-x-auto">{props.bottomContent?.()}</div>
 				</div>
 			)}

@@ -132,7 +132,7 @@ const ListRunnersPage = () => {
 								href="/runners/new"
 								buttonVariant={ButtonVariant.Outlined}
 								external={false}
-								class="py-1.5! px-3! text-md h-10"
+								class="text-md"
 							>
 								Add Runner
 							</Link>

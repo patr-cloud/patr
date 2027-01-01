@@ -214,129 +214,131 @@ const DeploymentInfo = () => {
 								]}
 								subText="A deployment represents a containerized application running on a runner."
 								class="justify-between items-center"
-								actions={() => (
-									<div class="flex items-center justify-end gap-2">
-										<Show when={deploymentData()?.status}>
-											<StatusChip
-												status={deploymentData()!.status}
-												size="md"
-												resourceType="deployment"
-											/>
-										</Show>
-										<Show when={deploymentData()?.shouldRun && deploymentPermissions().stop}>
-											<Button
-												onClick={(e) => {
-													e.preventDefault();
-													stopDeployment();
-												}}
-												aria-label="Stop deployment"
-												class="w-10 h-10"
-												variant={ButtonVariant.Outlined}
-												color={Color.Error}
-												loading={isStoppingDeployment()}
-												loadingContent={() => <></>}
-											>
-												<FiPause size={14} />
-											</Button>
-										</Show>
-										<Show
-											when={
-												deploymentData()?.shouldRun === false && deploymentPermissions().start
-											}
-										>
-											<Button
-												aria-label="Start deployment"
-												class="w-10 h-10"
-												variant={ButtonVariant.Contained}
-												loading={isStartingDeployment()}
-												loadingContent={() => <></>}
-												onClick={(e) => {
-													e.preventDefault();
-													startDeployment();
-												}}
-											>
-												<FiPlay size={14} />
-											</Button>
-										</Show>
-
-										{deploymentData() &&
-											deploymentPermissions().delete &&
-											deploymentData()?.name && (
-												<DeleteModal
-													isLoading={isDeletingDeployment()}
-													title="Do You Really Want to Delete This Deployment?"
-													message={
-														Object.keys(deploymentData()?.volumes ?? {}).length > 0
-															? "Its volumes and the data in them will be deleted too. This action cannot be undone."
-															: undefined
-													}
-													resourceName={deploymentData()?.name || ""}
-													isOpen={isDeleteModalOpen}
-													setIsOpen={setIsDeleteModalOpen}
-													onClickDelete={(e) => {
-														e.preventDefault();
-														deleteDeployment();
-													}}
-													renderTrigger={(open) => (
-														<Button
-															class="h-10"
-															onClick={() => open?.(true)}
-															variant={ButtonVariant.Outlined}
-															color={Color.Error}
-														>
-															Delete
-														</Button>
-													)}
-												/>
-											)}
-									</div>
-								)}
 								bottomContent={() => (
-									<HeadTab
-										tab={tab}
-										tabItems={[
-											{
-												label: "Metrics",
-												value: "metrics",
-												onClick: (value) =>
-													navigate({
-														to: "/deployments/$id",
-														params: { id: params().id },
-														search: { tab: value },
-													}),
-											},
-											{
-												label: "Info",
-												value: "info",
-												onClick: (value) =>
-													navigate({
-														to: "/deployments/$id",
-														params: { id: params().id },
-														search: { tab: value },
-													}),
-											},
-											{
-												label: "Configuration",
-												value: "environment",
-												onClick: (value) =>
-													navigate({
-														to: "/deployments/$id",
-														params: { id: params().id },
-														search: { tab: value },
-													}),
-											},
-											{
-												label: "Logs",
-												value: "logs",
-												onClick: (value) =>
-													navigate({
-														to: "/deployments/$id",
-														params: { id: params().id },
-														search: { tab: value },
-													}),
-											},
-										]}
-									/>
+									<div class="flex items-stretch justify-between gap-md">
+										<HeadTab
+											class="min-w-0"
+											tab={tab}
+											tabItems={[
+												{
+													label: "Metrics",
+													value: "metrics",
+													onClick: (value) =>
+														navigate({
+															to: "/deployments/$id",
+															params: { id: params().id },
+															search: { tab: value },
+														}),
+												},
+												{
+													label: "Info",
+													value: "info",
+													onClick: (value) =>
+														navigate({
+															to: "/deployments/$id",
+															params: { id: params().id },
+															search: { tab: value },
+														}),
+												},
+												{
+													label: "Configuration",
+													value: "environment",
+													onClick: (value) =>
+														navigate({
+															to: "/deployments/$id",
+															params: { id: params().id },
+															search: { tab: value },
+														}),
+												},
+												{
+													label: "Logs",
+													value: "logs",
+													onClick: (value) =>
+														navigate({
+															to: "/deployments/$id",
+															params: { id: params().id },
+															search: { tab: value },
+														}),
+												},
+											]}
+										/>
+										<div class="my-sm flex items-center justify-end gap-2 shrink-0">
+											<Show when={deploymentData()?.status}>
+												<StatusChip
+													status={deploymentData()!.status}
+													size="md"
+													resourceType="deployment"
+												/>
+											</Show>
+											<Show when={deploymentData()?.shouldRun && deploymentPermissions().stop}>
+												<Button
+													onClick={(e) => {
+														e.preventDefault();
+														stopDeployment();
+													}}
+													aria-label="Stop deployment"
+													class="w-10 h-10"
+													variant={ButtonVariant.Outlined}
+													color={Color.Error}
+													loading={isStoppingDeployment()}
+													loadingContent={() => <></>}
+												>
+													<FiPause size={14} />
+												</Button>
+											</Show>
+											<Show
+												when={
+													deploymentData()?.shouldRun === false &&
+													deploymentPermissions().start
+												}
+											>
+												<Button
+													aria-label="Start deployment"
+													class="w-10 h-10"
+													variant={ButtonVariant.Contained}
+													loading={isStartingDeployment()}
+													loadingContent={() => <></>}
+													onClick={(e) => {
+														e.preventDefault();
+														startDeployment();
+													}}
+												>
+													<FiPlay size={14} />
+												</Button>
+											</Show>
+
+											{deploymentData() &&
+												deploymentPermissions().delete &&
+												deploymentData()?.name && (
+													<DeleteModal
+														isLoading={isDeletingDeployment()}
+														title="Do You Really Want to Delete This Deployment?"
+														message={
+															Object.keys(deploymentData()?.volumes ?? {}).length > 0
+																? "Its volumes and the data in them will be deleted too. This action cannot be undone."
+																: undefined
+														}
+														resourceName={deploymentData()?.name || ""}
+														isOpen={isDeleteModalOpen}
+														setIsOpen={setIsDeleteModalOpen}
+														onClickDelete={(e) => {
+															e.preventDefault();
+															deleteDeployment();
+														}}
+														renderTrigger={(open) => (
+															<Button
+																class="h-10"
+																onClick={() => open?.(true)}
+																variant={ButtonVariant.Outlined}
+																color={Color.Error}
+															>
+																Delete
+															</Button>
+														)}
+													/>
+												)}
+										</div>
+									</div>
 								)}
 							/>
 
