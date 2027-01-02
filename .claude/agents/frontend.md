@@ -72,5 +72,5 @@ When a plan assigns you frontend work:
 - Follow precedent. Don't introduce what the codebase doesn't already do: new abstraction layers, helpers or modules for one-off code, refactors, code-quality changes, new patterns, or comments where neighbouring code has none. The exception is when the user has explicitly asked for it, which the plan will say. If you think something is warranted, raise it in your report instead of doing it.
 - Reuse existing components before making new ones.
 - Add or update e2e specs for the flows you change.
-- Verify, from `frontend/`, with `pnpm typecheck`, `pnpm lint:check`, `pnpm format:check` and `VITE_CLOUD_MODE=true pnpm build`. Then run the e2e specs you touched with `just test` from `e2e/`. Only the cloud build is verified for now; self-hosted is tested when it launches.
+- Verify, from `frontend/`, with `pnpm typecheck`, `pnpm lint:check`, `pnpm format:check`, `pnpm build` and then `VITE_CLOUD_MODE=true pnpm build` (the cloud build last, because the e2e suite serves it). Then run the e2e specs you touched with `just test` from `e2e/`. The specs run in cloud only.
 - Never commit. Report back what changed, what you verified, and anything you couldn't do.

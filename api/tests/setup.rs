@@ -650,6 +650,26 @@ async fn serve_web(listener: TcpListener, state: &AppState) -> TestServer {
 /// Helps setup the test server and database for API tests. This is used by all
 /// API tests, so it should be kept up to date and working.
 pub async fn setup() -> Result<TestSetup, anyhow::Error> {
+	setup_with_database(
+		std::env::var("PATR_TEST_POSTGRES_DB").expect("PATR_TEST_POSTGRES_DB must be set"),
+	)
+	.await
+}
+
+/// Same as [`setup`], but with an empty database of its own instead of the one
+/// all tests share. For tests that need an instance with no workspaces on it.
+#[cfg(not(feature = "cloud"))]
+pub async fn setup_with_empty_database() -> Result<TestSetup, anyhow::Error> {
+	let database = format!("empty_{}", Uuid::new_v4());
+	setup()
+		.await?
+		.execute_sql(&format!("CREATE DATABASE {database};"))
+		.await;
+	setup_with_database(database).await
+}
+
+/// Set up the test server on a database that already exists.
+async fn setup_with_database(database: String) -> Result<TestSetup, anyhow::Error> {
 	// Bind listeners now and pass them to axum::serve below. Axum-test's
 	// `http_transport_with_ip_port` has a drop-then-rebind race that collides
 	// with other nextest processes; handing over a live listener avoids it.
@@ -697,8 +717,7 @@ pub async fn setup() -> Result<TestSetup, anyhow::Error> {
 			.expect("PATR_TEST_POSTGRES_USER must be set"),
 		password: std::env::var("PATR_TEST_POSTGRES_PASSWORD")
 			.expect("PATR_TEST_POSTGRES_PASSWORD must be set"),
-		database: std::env::var("PATR_TEST_POSTGRES_DB")
-			.expect("PATR_TEST_POSTGRES_DB must be set"),
+		database,
 		connection_limit: 10,
 	};
 

@@ -73,6 +73,14 @@ jobs:
       - run: pnpm format:check
         working-directory: frontend
 
+      - run: shellcheck assets/self-hosted/install.sh
+
+      # The stack refuses to start with a variable missing, so each gets a value.
+      - name: Check the self-hosted compose file
+        run: |
+          grep -oE '\$\{PATR_[A-Z0-9_]+' assets/self-hosted/docker-compose.yml | sed 's/^..//; s/$/=x/' > "$RUNNER_TEMP/self-hosted.env"
+          docker compose --env-file "$RUNNER_TEMP/self-hosted.env" -f assets/self-hosted/docker-compose.yml config -q
+
   unit-tests:
     name: Unit Tests (common)
     runs-on: ubuntu-latest
@@ -159,6 +167,54 @@ jobs:
           tool: just,nextest
 
       - run: just --justfile api/tests/Justfile test
+
+  self-hosted:
+    name: Self-hosted (api + dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,nextest
+
+      # Builds the self-hosted API, and runs the tests that only exist in it.
+      - run: just --justfile api/tests/Justfile test create_admin
+        env:
+          CARGO_FLAGS: --no-default-features
+
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            frontend/node_modules
+            ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+
+      - run: just bindings
+
+      # Without VITE_CLOUD_MODE, this builds the self-hosted dashboard.
+      - run: pnpm build
+        working-directory: frontend
 
   conformance-tests:
     name: OCI Conformance
@@ -409,6 +465,7 @@ jobs:
         unit-tests,
         build,
         integration-tests,
+        self-hosted,
         conformance-tests,
         cli-tests,
         ingress-check,
@@ -424,6 +481,7 @@ jobs:
              [ "${{ needs.unit-tests.result }}" != "success" ] || \
              [ "${{ needs.build.result }}" != "success" ] || \
              [ "${{ needs.integration-tests.result }}" != "success" ] || \
+             [ "${{ needs.self-hosted.result }}" != "success" ] || \
              [ "${{ needs.conformance-tests.result }}" != "success" ] || \
              [ "${{ needs.cli-tests.result }}" != "success" ] || \
              [ "${{ needs.ingress-check.result }}" != "success" ] || \
@@ -433,6 +491,7 @@ jobs:
             echo "unit-tests:        ${{ needs.unit-tests.result }}"
             echo "build:             ${{ needs.build.result }}"
             echo "integration-tests: ${{ needs.integration-tests.result }}"
+            echo "self-hosted:       ${{ needs.self-hosted.result }}"
             echo "conformance-tests: ${{ needs.conformance-tests.result }}"
             echo "cli-tests:         ${{ needs.cli-tests.result }}"
             echo "ingress-check:     ${{ needs.ingress-check.result }}"

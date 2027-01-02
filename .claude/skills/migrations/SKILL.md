@@ -19,7 +19,7 @@ Fresh databases never run migrations. That includes every test, every CI job and
    - backfill before adding `NOT NULL`;
    - check existing rows satisfy any new constraint;
    - guard renames and drops whose target might differ between databases.
-6. If existing workspaces need new data, such as new default roles or permissions for existing ones, the migration seeds it from a frozen copy, never a call to `default_roles()` (see m020, m029). `default_roles()` in `api/src/routes/api.patr.cloud/workspace/create_workspace.rs` covers new workspaces only.
+6. If existing workspaces need new data, such as new default roles or permissions for existing ones, the migration seeds it from a frozen copy, never a call to `default_workspace_roles()` (see m020, m029). `default_workspace_roles()` in `api/src/models/permissions/default_roles.rs` covers new workspaces only.
 7. Run `just prepare` if any `query!` changed.
 
 Watch for these:

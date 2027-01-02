@@ -12,6 +12,15 @@ use tokio::net::TcpListener;
 
 use crate::{prelude::*, worker::WorkerTaskType};
 
+/// Creates the admin and the workspace of a self-hosted instance.
+#[cfg(not(feature = "cloud"))]
+pub mod create_admin;
+/// Sets a new password for a user of a self-hosted instance.
+#[cfg(not(feature = "cloud"))]
+pub mod reset_password;
+/// Starts the API server and its workers.
+pub mod server;
+
 /// Sets up the router and starts the server.
 #[instrument(skip(state))]
 pub async fn serve(state: &AppState) {

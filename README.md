@@ -1,20 +1,100 @@
-# Patr
-
 <center>
+    <h1>Patr</h1>
     <a href="https://deepwiki.com/patr-cloud/patr"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
-    <img alt="GitHub top language" src="https://img.shields.io/github/languages/top/patr-cloud/patr">
+    <img src="https://img.shields.io/github/languages/top/patr-cloud/patr" alt="Top Language">
 </center>
 
-**Patr** is a self-hosted, production-grade DevOps automation platform built for fast-moving teams.
+**Run your own PaaS within your cloud**
 
-It lets developers deploy and manage services without needing to understand or operate traditional DevOps infrastructure. No Kubernetes expertise required. No bespoke CI/CD glue. No hand-rolled observability stacks.
+Patr sits between your team and your servers. You connect your machines and decide who can do what. Your developers deploy, update and debug their own services, from the dashboard, the CLI or their coding agent.
 
-Patr is designed to feel closer to a _control plane_ than a hosting provider.
+[Quickstart](#quickstart) · [Self-hosting guide](./assets/self-hosted/README.md) · [CLI](./cli/README.md) · [Website](https://patr.cloud)
 
-> ⚠️ **Early Beta**  
-> Patr is still in the early stages of development. APIs and resource models may change.  
-> Not recommended for mission-critical production workloads yet.
-> We would LOVE to have contributors onboard, but please be aware that the project is not yet ready for production use.
+![Deployments in Patr](./assets/readme/deployments.png)
+
+<details>
+<summary>More screenshots</summary>
+
+**Live logs for every deployment**
+
+![Live logs of a deployment](./assets/readme/logs.png)
+
+**Live metrics, with nothing to set up**
+
+![Live metrics of a deployment](./assets/readme/metrics.png)
+
+**A role that can ship and restart deployments, and nothing else**
+
+![Creating a role](./assets/readme/roles.png)
+
+**A service account for CI that can only touch two staging deployments**
+
+![Creating a service account](./assets/readme/service-account.png)
+
+**An API token that only works from one network, until a date you pick**
+
+![Creating an API token](./assets/readme/api-token.png)
+
+</details>
+
+## Is Patr for you?
+
+**Yes, if:**
+
+- You're a startup or a growing company that runs its own servers and clusters
+- Your deploys live in SSH sessions, Nginx configs or one person's head
+- You want teammates to ship without giving them server access
+
+**Probably not, if:**
+
+- You have one server and one app (Coolify or Kamal is less to run)
+- You don't want to own any servers (try Render or Railway)
+- You have a platform team that's happy with its current setup
+
+## How it works
+
+```mermaid
+flowchart LR
+    team["Your team<br/>dashboard, CLI,<br/>coding agent"] --> patr["Patr<br/>decides who can do what"]
+    subgraph infra["Your infrastructure"]
+        a["prod-1<br/>runner"]
+        b["prod-2<br/>runner"]
+        c["staging<br/>runner"]
+    end
+    patr <--> a
+    patr <--> b
+    patr <--> c
+```
+
+1. **Connect your machines.** One command puts a runner on each. It connects out to Patr, so nothing has to reach in.
+2. **Decide who can do what.** Give each person and each CI job a role on exactly the deployments, secrets and machines they need.
+3. **Your team deploys.** They ship an image from the dashboard, the CLI, a file in the repo or their coding agent. They never log in to a server.
+
+## Who can do what
+
+| You want                                                 | In Patr                                                         |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| A developer to deploy their own service and nothing else | A role on that one deployment                                   |
+| A contractor to read logs but change nothing             | A viewer role                                                   |
+| CI to ship new versions                                  | A service account that can only update the deployments you pick |
+| A token that only works from your office, until Friday   | An API token with an IP allow-list and an expiry                |
+
+28 roles come built in, and you can define your own. Single sign-on, projects and teams included upon request.
+
+## Quickstart
+
+You need a Linux server with Docker for Patr, with a domain that points to it and ports 80 and 443 open. A small one is enough: a fresh install idles at a few hundred megabytes of memory.
+
+1. Install Patr. It asks for your domain and an admin account.
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/patr-cloud/patr/develop/assets/self-hosted/install.sh | sh
+   ```
+
+2. Log in at your domain and open **Runners → New Runner**. Run the commands it shows on each machine you want to deploy to.
+3. Open **Deployments → New Deployment**, pick a runner and an image such as `nginx`, and watch it start.
+
+Stuck, or want a hand setting it up? Email [support@patr.cloud](mailto:support@patr.cloud) and we'll help you through it. Free of cost during the early beta.
 
 # Using the CLI
 
@@ -37,37 +117,44 @@ The repo ships a skill that lets an AI coding agent run the CLI for you: it inst
 
 For any other agent, and for updates, see [cli/README.md](./cli/README.md#use-it-from-a-coding-agent).
 
-# Running the project
+## What's in it
 
-Nobody reads large text anyway (other than LLMs), so here's a skimmed down version:
+|                                                                        | Status                                       |
+| ---------------------------------------------------------------------- | -------------------------------------------- |
+| Linux servers and VMs with Docker, as many as you have                 | Stable                                       |
+| Kubernetes clusters                                                    | Upcoming                                     |
+| Any container image, from Docker Hub, a private registry or Patr's own | Stable                                       |
+| Environment variables, secrets, config files and volumes               | Stable                                       |
+| Live logs, CPU and memory for every deployment                         | Stable                                       |
+| Health checks, replicas, and a redeploy when a new image is pushed     | Beta                                         |
+| Roles, service accounts and scoped API tokens                          | Stable                                       |
+| Single sign-on, projects and teams                                     | Upon request                                 |
+| A public HTTPS URL for a deployment                                    | Patr Cloud now, self-hosted coming           |
+| Builds from source, and ports other than HTTP                          | Not yet. Open an issue if you want to see it |
 
-### Dependencies needed
+## Ways to run it
 
-- [Rust](https://www.rust-lang.org/tools/install): `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
-- [Node.js](https://nodejs.org) (>=22) and [pnpm](https://pnpm.io) (the frontend is a SolidJS app)
-- Postgres
-- Redis
+|                 | Who runs Patr                                    | Availability                                                                |
+| --------------- | ------------------------------------------------ | --------------------------------------------------------------------------- |
+| **Self-hosted** | You, on your own server. It's free.              | Now, with the [quickstart](#quickstart)                                     |
+| **Patr Cloud**  | We do. You bring only the machines to deploy to. | Invite-only during the beta. [Ask for an invite](mailto:support@patr.cloud) |
 
-### Create a config file
+## How it compares
 
-Copy `./config/api.sample.json` to `./config/api.json` and fill in the required fields. You'll primarily need to fill in `database` and `redis` fields.
+|                           | Pick it if                                                                                                           | Pick Patr if                                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Coolify, Dokploy**      | You have a few servers and a small group who all manage them. They also build from Git and have one-click databases. | You want to scale to a larger fleet of machines, and not everyone should be able to touch everything. |
+| **Kamal**                 | You have one app to deploy from a laptop or CI, and want nothing extra to run.                                       | You have many apps and people, and want one place to see them all.                                    |
+| **Kubernetes on its own** | You have the people to run it.                                                                                       | You want your developers deploying without learning it.                                               |
 
-### Run the project
+## Status
 
-```bash
-cargo api
-```
+Patr is in beta, and it runs production workloads every day. The runner keeps each machine matched to what you asked for, and your deployments keep running even if Patr itself is offline. Some things still change between [releases](https://github.com/patr-cloud/patr/releases).
 
-### ???
+## More
 
-### Profit!
-
-You can now access the project at `http://localhost:3001`.
-
-# Features
-
-Patr is built with Rust, Axum, and Postgres. It is designed to be fast, secure, and scalable. Your code can be deployed to any environment from a single dashboard. For example, you can manage your deployments that are running on a VM (say, EC2 instance) as well as your deployments that are running on a Kubernetes cluster, all from a simple, easy-to-use, unified dashboard. Where your code runs is up to you, Patr just helps you manage it. This means that you can also use Patr to manage your deployments on your local machine, if you so desire. A common use-case of having a home-box on a Raspberry Pi, for example, and managing your deployments on it with Patr is supported.
-
-# Contributing
-
-We'd love to have you onboard! Please read the [ARCHITECTURE.md](./ARCHITECTURE.md) file for more information on how to get started and the [CONTRIBUTING.md](./CONTRIBUTING.md) file for details on how to contribute.
+- [Self-hosting guide](./assets/self-hosted/README.md): upgrades, backups and how to manage
+- [CLI](./cli/README.md): install it, or let a coding agent run it for you
+- [Architecture](./ARCHITECTURE.md) and [contributing](./CONTRIBUTING.md)
+- [Security](./SECURITY.md): how to report a vulnerability
+- [License](./LICENSE)

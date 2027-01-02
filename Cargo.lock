@@ -200,7 +200,6 @@ dependencies = [
  "axum-extra",
  "axum-test",
  "axum-typed-websockets",
- "base32 1.0.0",
  "base62",
  "base64 0.23.1",
  "cfg-if",
@@ -263,7 +262,6 @@ dependencies = [
  "tracing-subscriber",
  "typed-builder",
  "wiremock",
- "woothee",
  "zeroize",
 ]
 
@@ -953,12 +951,6 @@ name = "base32"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "022dfe9eb35f19ebbcb51e0b40a5ab759f46ad60cadf7297e0bd085afb50e076"
-
-[[package]]
-name = "base32"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54ba7e3f7e6b28ab7c850f6f890ecc78e3eb61e8a637a3b9665b9ede37b293e6"
 
 [[package]]
 name = "base62"
@@ -6220,7 +6212,7 @@ version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "49d0f9b7aa5def86d3a8d8ba926fe8c1990924dd715d2b5fc54a4aa3788c11c1"
 dependencies = [
- "base32 0.5.1",
+ "base32",
  "constant_time_eq 0.4.2",
  "hmac",
  "percent-encoding",
@@ -7194,16 +7186,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "woothee"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "896174c6a4779d4d7d4523dd27aef7d46609eda2497e370f6c998325c6bf6971"
-dependencies = [
- "lazy_static",
- "regex",
-]
 
 [[package]]
 name = "worker"

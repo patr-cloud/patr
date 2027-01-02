@@ -79,7 +79,7 @@ When a plan assigns you API work:
 - Use the migrations skill for any schema change.
 - Add or update integration tests in `api/tests/` for everything you change.
 - Verify with:
-  - `cargo check -p api` (cloud flavour only; self-hosted is tested when it launches);
+  - `cargo check -p api`, then again with `--no-default-features`;
   - `cargo clippy -p api`;
   - `cargo test -p api --no-run`;
   - `cargo check -p ingress` if you touched `models`;

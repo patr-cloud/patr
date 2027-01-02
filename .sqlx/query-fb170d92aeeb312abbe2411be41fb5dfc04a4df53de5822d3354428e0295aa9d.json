@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "LOCK TABLE workspace IN SHARE ROW EXCLUSIVE MODE;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fb170d92aeeb312abbe2411be41fb5dfc04a4df53de5822d3354428e0295aa9d"
+}
