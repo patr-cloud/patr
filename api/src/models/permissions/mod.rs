@@ -63,13 +63,18 @@ mod web_dashboard;
 
 /// The Redis cache of authenticated actors, and what marks it stale.
 mod cache;
+/// The roles that every workspace is created with.
+mod default_roles;
 
-pub use self::cache::{
-	mark_actor_stale,
-	mark_all_stale,
-	mark_login_stale,
-	mark_token_stale,
-	mark_workspace_stale,
+pub use self::{
+	cache::{
+		mark_actor_stale,
+		mark_all_stale,
+		mark_login_stale,
+		mark_token_stale,
+		mark_workspace_stale,
+	},
+	default_roles::{DefaultRole, default_workspace_roles},
 };
 
 /// Authenticate a bearer token and return who is making the request.

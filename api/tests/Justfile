@@ -77,9 +77,9 @@ test *args:
     export PATR__REDIS__HOST=localhost
     export PATR__REDIS__PORT=16379
 
-    cargo run --bin api --quiet -- --migrate
+    cargo run --bin api --quiet ${CARGO_FLAGS:-} -- --migrate
 
-    cargo nextest run -p api --test integration-tests --no-fail-fast "$@"
+    cargo nextest run -p api ${CARGO_FLAGS:-} --test integration-tests --no-fail-fast "$@"
 
 conformance:
     #!/usr/bin/env bash

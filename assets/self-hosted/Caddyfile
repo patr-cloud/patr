@@ -1,0 +1,8 @@
+{$PATR_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy api:3000 {
+		# The API trusts this header for the client's IP address.
+		header_up X-Real-IP {remote_host}
+	}
+}

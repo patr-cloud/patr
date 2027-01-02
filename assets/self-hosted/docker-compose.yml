@@ -1,0 +1,259 @@
+# A self-hosted Patr instance. install.sh downloads this file along with the ones
+# it mounts, and writes the .env that fills it in.
+name: patr
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2.11.9
+    environment:
+      PATR_DOMAIN: ${PATR_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+    networks:
+      - web
+    depends_on:
+      - api
+
+  api:
+    <<: *service
+    image: patrcloud/api:${PATR_CHANNEL:?}
+    environment:
+      FRONTEND_URL: http://frontend:3000
+      PATR__SERVER__BIND_ADDRESS: 0.0.0.0:3000
+      PATR__SERVER__API_BASE_PATH: /
+      PATR__SERVER__BASE_DOMAIN: ${PATR_DOMAIN:?}
+      PATR__PASSWORD_PEPPER: ${PATR_PASSWORD_PEPPER:?}
+      PATR__JWT_SECRET: ${PATR_JWT_SECRET:?}
+      PATR__DATABASE__HOST: postgres
+      PATR__DATABASE__PORT: "5432"
+      PATR__DATABASE__USER: patr
+      PATR__DATABASE__PASSWORD: ${PATR_POSTGRES_PASSWORD:?}
+      PATR__DATABASE__DATABASE: patr
+      PATR__DATABASE__CONNECTION_LIMIT: "10"
+      PATR__REDIS__HOST: redis
+      PATR__REDIS__PORT: "6379"
+      PATR__REDIS__SECURE: "false"
+      PATR__S3__ENDPOINT: http://s3:9000
+      PATR__S3__REGION: us-east-1
+      PATR__S3__BUCKET: patr
+      PATR__S3__KEY: patr
+      PATR__S3__SECRET: ${PATR_S3_SECRET:?}
+      PATR__S3__FORCE_PATH_STYLE: "true"
+      PATR__EMAIL__HOST: ${PATR_SMTP_HOST:?}
+      PATR__EMAIL__PORT: ${PATR_SMTP_PORT:?}
+      PATR__EMAIL__SECURE: ${PATR_SMTP_SECURE:?}
+      PATR__EMAIL__USERNAME: ${PATR_SMTP_USERNAME:?}
+      PATR__EMAIL__PASSWORD: ${PATR_SMTP_PASSWORD:?}
+      PATR__EMAIL__FROM: ${PATR_SMTP_FROM:?}
+      # There is no tracing service, so this goes nowhere.
+      PATR__OPENTELEMETRY__TRACING__ENDPOINT: http://127.0.0.1:4317
+      PATR__OPENTELEMETRY__LOGS__ENDPOINT: http://logs:3100
+      PATR__OPENTELEMETRY__METRICS__ENDPOINT: http://metrics:8080
+      # Required, but nothing checks them.
+      PATR__OPENTELEMETRY__METRICS__USERNAME: patr
+      PATR__OPENTELEMETRY__METRICS__PASSWORD: patr
+      PATR__REGISTRY__SERVICE: ${PATR_DOMAIN:?}
+      PATR__REGISTRY__REALM: https://${PATR_DOMAIN:?}/api/auth/docker-login
+      PATR__OPEN_BAO__ENDPOINT: http://secrets:8200
+      PATR__OPEN_BAO__TOKEN: ${PATR_OPENBAO_TOKEN:?}
+    networks:
+      - web
+      - stores
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3-bucket:
+        condition: service_completed_successfully
+      secrets:
+        condition: service_healthy
+      logs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3000"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  frontend:
+    <<: *service
+    image: patrcloud/frontend:${PATR_CHANNEL:?}
+    environment:
+      API_URL: http://api:3000
+    networks:
+      - web
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/favicon.ico"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    <<: *service
+    # postgis/postgis has no arm64 build.
+    image: imresamu/postgis:18-3.6@sha256:b5766ee720aca09c61b9a868abefbf273348a4b90ad4cf146b4f8c9ac85d48e4
+    environment:
+      POSTGRES_DB: patr
+      POSTGRES_USER: patr
+      POSTGRES_PASSWORD: ${PATR_POSTGRES_PASSWORD:?}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+    networks:
+      - stores
+    healthcheck:
+      # Over TCP, because the server that initializes the database only listens
+      # on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "patr", "-d", "patr"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    <<: *service
+    image: redis:7.4.12
+    command: ["redis-server", "--save", "", "--maxmemory-policy", "noeviction"]
+    networks:
+      - stores
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  s3:
+    <<: *service
+    image: &rustfs rustfs/rustfs:1.0.0-rc.6@sha256:97171b3d72cd47dc81000f92ea84de25608bfc35a94c965501afaeb5d99f6035
+    # The image's own user can't write to the folder that Docker creates.
+    user: root
+    environment:
+      RUSTFS_ACCESS_KEY: patr
+      RUSTFS_SECRET_KEY: ${PATR_S3_SECRET:?}
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # Empty means stdout.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    volumes:
+      - ./data/s3:/data
+    networks:
+      - stores
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Creates the bucket and exits. The secret goes in through stdin, because the
+  # arguments of a process are visible to the whole server.
+  s3-bucket:
+    <<: *service
+    image: *rustfs
+    restart: "no"
+    environment:
+      S3_SECRET: ${PATR_S3_SECRET:?}
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        s3() {
+          printf 'user = "patr:%s"\n' "$$S3_SECRET" |
+            curl -sSf -o /dev/null -K - --aws-sigv4 aws:amz:us-east-1:s3 "$$@" http://s3:9000/patr
+        }
+        s3 -I 2>/dev/null || s3 -X PUT
+    networks:
+      - stores
+    depends_on:
+      s3:
+        condition: service_healthy
+
+  secrets:
+    <<: *service
+    image: openbao/openbao:2.5.0
+    command: server
+    environment:
+      PATR_OPENBAO_SEAL_KEY: ${PATR_OPENBAO_SEAL_KEY:?}
+      PATR_OPENBAO_TOKEN: ${PATR_OPENBAO_TOKEN:?}
+    volumes:
+      - ./openbao.hcl:/openbao/config/openbao.hcl:ro
+      - ./data/secrets:/openbao/file
+    networks:
+      - stores
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  logs:
+    <<: *service
+    image: grafana/loki:3.2.0
+    # The image's own user can't write to the folder that Docker creates.
+    user: root
+    # The empty keys override the config's, and make it use the environment's.
+    command:
+      - -config.file=/etc/loki/loki.yaml
+      - -s3.endpoint=http://s3:9000
+      - -s3.region=us-east-1
+      - -s3.buckets=patr
+      - -s3.access-key-id=
+      - -s3.secret-access-key=
+    environment:
+      AWS_ACCESS_KEY_ID: patr
+      AWS_SECRET_ACCESS_KEY: ${PATR_S3_SECRET:?}
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - ./loki-overrides.yaml:/etc/loki/loki-overrides.yaml:ro
+      - ./data/logs:/var/lib/loki
+    networks:
+      - stores
+    depends_on:
+      s3-bucket:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3100/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  metrics:
+    <<: *service
+    image: grafana/mimir:2.13.0
+    # This version doesn't accept the slash in the config's storage prefix.
+    command:
+      - -config.file=/etc/mimir/mimir.yaml
+      - -blocks-storage.storage-prefix=mimir
+      - -blocks-storage.s3.endpoint=s3:9000
+      - -blocks-storage.s3.insecure=true
+      - -blocks-storage.s3.region=us-east-1
+      - -blocks-storage.s3.bucket-name=patr
+      - -blocks-storage.s3.access-key-id=
+      - -blocks-storage.s3.secret-access-key=
+    environment:
+      AWS_ACCESS_KEY_ID: patr
+      AWS_SECRET_ACCESS_KEY: ${PATR_S3_SECRET:?}
+    volumes:
+      - ./mimir.yaml:/etc/mimir/mimir.yaml:ro
+      - ./mimir-overrides.yaml:/etc/mimir/mimir-overrides.yaml:ro
+      - ./data/metrics:/var/lib/mimir
+    networks:
+      - stores
+    depends_on:
+      s3-bucket:
+        condition: service_completed_successfully
+
+networks:
+  web:
+  stores:
+    internal: true

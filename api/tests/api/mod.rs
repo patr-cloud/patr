@@ -1,5 +1,7 @@
 pub mod api_environment;
 pub mod auth;
+#[cfg(not(feature = "cloud"))]
+pub mod create_admin;
 pub mod rate_limit;
 pub mod sign_up;
 pub mod social_login;

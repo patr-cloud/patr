@@ -11,7 +11,7 @@ Features usually land without touching emails or docs. That is exactly what you'
 
 - `assets/emails/`: one directory per email under `templates/`, each holding `html.mjml` and `plain.txt`, built from the shared pieces in `components/`.
 - `api/src/worker/mailer/`: one module per email. A struct derives `EmailTemplate` (template path and subject), and an `EmailTemplateType` variant registers it. The MJML is compiled when the macro runs, so a broken template fails the build. The filters that templates use are in `api/src/utils/assets/email_images.rs`, and `api/tests/mailer.rs` tests what the emails say.
-- Docs. There is no docs site yet. Until there is, the docs a feature needs go in your report, for the plan to carry.
+- Docs. There is no docs site yet. Until there is, the docs a feature needs go in your report, for the plan to carry. The one exception is `assets/self-hosted/README.md`, the operator's guide, which you keep current.
 
 Code that queues an email lives where the event happens, usually in the API. That code belongs to whichever agent owns that part of the API. You own the email itself and say where it needs to be sent from.
 

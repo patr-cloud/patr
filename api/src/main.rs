@@ -10,75 +10,60 @@ struct Cli {
 	/// seed the shared postgres before the parallel test processes start.
 	#[arg(long)]
 	migrate: bool,
+	/// The command to run instead of the server
+	#[cfg(not(feature = "cloud"))]
+	#[command(subcommand)]
+	command: Option<Command>,
+}
+
+/// The commands for an instance that has nobody to log in to it yet, or whose
+/// admin is locked out. Both read the password from stdin.
+#[cfg(not(feature = "cloud"))]
+#[derive(clap::Subcommand)]
+enum Command {
+	/// Create the instance's admin and workspace. Exits with 3 if there is a
+	/// workspace already.
+	CreateAdmin {
+		/// The email address that the admin logs in with
+		#[arg(long)]
+		email: String,
+		/// The first name of the admin
+		#[arg(long)]
+		first_name: String,
+		/// The last name of the admin
+		#[arg(long)]
+		last_name: String,
+		/// The name of the workspace
+		#[arg(long)]
+		workspace_name: String,
+	},
+	/// Set a new password for a user, and log them out everywhere
+	ResetPassword {
+		/// The email address of the user
+		#[arg(long)]
+		email: String,
+	},
 }
 
 #[tokio::main]
 async fn main() {
-	use api::{
-		app,
-		db,
-		redis_publisher,
-		utils::{self, config},
-		worker,
-	};
+	use api::{app, utils::config};
 
 	let cli = Cli::parse();
 	let config = config::parse_config();
 
-	let (logger_provider, tracer_provider, meter_provider) = utils::setup_tracing(&config);
-
-	tracing::info!("Config parsed. Running in {} mode", config.environment);
-
-	tokio::spawn(async move {
-		let ctrl_c = async {
-			tokio::signal::ctrl_c()
-				.await
-				.expect("Failed to listen for SIGINT")
-		};
-
-		#[cfg(unix)]
-		let terminate = async {
-			tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-				.expect("failed to install signal handler")
-				.recv()
-				.await;
-		};
-
-		#[cfg(not(unix))]
-		let terminate = std::future::pending::<()>();
-
-		tokio::select! {
-			_ = ctrl_c => (),
-			_ = terminate => (),
-		}
-
-		tracing::info!("Received shutdown signal, cancelling all connections");
-		api::trigger_shutdown();
-	});
-
-	let state = api::build_state(config).await;
-
-	db::initialize(&state)
-		.await
-		.expect("error initializing database");
-
-	worker::initialize(&state)
-		.await
-		.expect("error initializing worker");
-
-	utils::assets::initialize(&state.config.s3).await;
-
-	if cli.migrate {
-		println!("Migrations applied.");
-		return;
+	#[cfg(not(feature = "cloud"))]
+	if let Some(command) = cli.command {
+		std::process::exit(match command {
+			Command::CreateAdmin {
+				email,
+				first_name,
+				last_name,
+				workspace_name,
+			} => app::create_admin::run(config, email, first_name, last_name, workspace_name).await,
+			Command::ResetPassword { email } => app::reset_password::run(config, email).await,
+		});
 	}
 
-	futures::future::join3(
-		app::serve(&state),
-		redis_publisher::run(&state),
-		worker::run(&state),
-	)
-	.await;
-
-	utils::flush_tracing(logger_provider, tracer_provider, meter_provider);
+	app::server::run(config, cli.migrate).await;
 }

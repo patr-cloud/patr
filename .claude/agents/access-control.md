@@ -14,12 +14,13 @@ A feature's diff shows the permissions it declared, not the ones it forgot or th
 
 - `models/src/rbac/`: `Permission` and its sub-enums, `ResourceType`, workspace permissions. This is the RBAC source of truth.
 - The `authentication` and `audit_log` parts of every endpoint declared with `declare_api_endpoint!`.
-- Roles, bindings, members and invites: `models/src/api/workspace/rbac/`, the invitee's endpoints in `models/src/api/user/`, and their handlers. Also the default roles every workspace gets: `default_roles()` in `api/src/routes/api.patr.cloud/workspace/create_workspace.rs` for new workspaces, and migrations for existing ones.
+- Roles, bindings, members and invites: `models/src/api/workspace/rbac/`, the invitee's endpoints in `models/src/api/user/`, and their handlers. Also the default roles every workspace gets: `default_workspace_roles()` in `api/src/models/permissions/default_roles.rs` for new workspaces, and migrations for existing ones.
 - Authentication:
   - the request layers in `api/src/utils/layers/` (authenticator, authorizer, login ID manager, dashboard cookie);
   - token parsing in `api/src/models/permissions/`;
   - the cached permission map and its revocation in Redis;
-  - the account auth surfaces under `models/src/api/auth/` and `models/src/api/user/` (who may sign up, API tokens, MFA, web logins, social logins).
+  - the account auth surfaces under `models/src/api/auth/` and `models/src/api/user/` (who may sign up, API tokens, MFA, web logins, social logins);
+  - the self-hosted commands `create-admin` and `reset-password` (`api/src/app/`), which repeat the sign-up and password reset rules without going through an endpoint.
 - Audit logs: `AuditLogType`, `api/src/utils/layers/audit_logger_layer.rs`, `api/src/db/workspace/audit_log.rs` and the audit log endpoints.
 - The identity registries: `actor` (`api/src/db/actor.rs`), `actor_client` and `workspace_actor`, and the ownership FKs between them.
 
@@ -42,7 +43,7 @@ For the feature in front of you:
    - `ResourceType` has a variant for it.
    - Lists only return what the caller is allowed to view.
    - Handlers confirm a path ID is their own resource type before acting on it.
-   - New permissions are granted to the right default roles in **both** places: `default_roles()` for new workspaces, and a migration for every existing workspace. Missing either one leaves some users unable to use the feature.
+   - New permissions are granted to the right default roles in **both** places: `default_workspace_roles()` for new workspaces, and a migration for every existing workspace. Missing either one leaves some users unable to use the feature.
    - Which clients it accepts (`client_type`: `WebLogin`, `ApiToken`, `ServiceAccount`, `Runner`) is a deliberate choice, and tokens can be scoped to it like its siblings.
    - Every state-changing endpoint writes an audit-log entry with the right type and resource. Reads don't.
 3. For a new kind of principal, sweep every place principals appear. Each one must handle the new kind or deliberately reject it:
@@ -53,7 +54,7 @@ For the feature in front of you:
    - permission-cache keys and revocation;
    - its `ACTOR_TYPE` value and `actor` row, with every credential it holds naming it in `actor_client.actor_id` through a composite FK. Anything workspace-scoped references `workspace_actor`, never `actor`, and only provenance (`created_by`, `invited_by`) points at `actor`;
    - the per-kind branches of `RESOURCES_WITH_PERMISSION_FOR_LOGIN_ID`;
-   - every host's client-type list (`routes/mod.rs`, `app.rs`, the registry authenticator, and the test harnesses' copies).
+   - every host's client-type list (`routes/mod.rs`, `app/mod.rs`, the registry authenticator, and the test harnesses' copies).
    
    This is where a list of principals that's really a list of users gets caught.
 4. For a new way to authenticate, check the whole lifecycle: issuance, expiry, revocation reaching the cached permission map (including requests already past the authenticator when it lands; one that waits on a lock the revoke holds must authenticate again once it has it), how it interacts with MFA, and rate limiting.
@@ -88,7 +89,7 @@ When a plan assigns you access-control work:
 - Use the migrations skill for any change to existing workspaces' roles.
 - Add or update tests in `api/tests/` for everything you change, including the denied cases.
 - Verify with:
-  - `cargo check -p api` (cloud flavour only; self-hosted is tested when it launches);
+  - `cargo check -p api`, then again with `--no-default-features`;
   - `cargo clippy -p api`;
   - `cargo test -p api --no-run`;
   - `just bindings` if you touched `models`;

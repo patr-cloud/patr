@@ -36,7 +36,6 @@ axum                           = { default-features = false, version = "0.8" }
 axum-extra                     = { default-features = false, version = "0.12" }
 axum-test                      = { default-features = false, version = "21" }
 axum-typed-websockets          = { default-features = false, git = "https://github.com/cachix/axum-typed-websockets" }
-base32                         = { default-features = false, version = "1" }
 base62                         = { default-features = false, version = "2" }
 base64                         = { default-features = false, version = "0.23" }
 bollard                        = { default-features = false, version = "0.22" }
@@ -130,7 +129,6 @@ url                            = { default-features = false, version = "2" }
 uuid                           = { default-features = false, version = "1" }
 uzers                          = { default-features = false, version = "0.12" }
 wiremock                       = { default-features = false, version = "0.6" }
-woothee                        = { default-features = false, version = "0.13" }
 worker                         = { default-features = false, version = "0.9" }
 zeroize                        = { default-features = false, version = "1" }
 zip                            = { default-features = false, version = "9" }
