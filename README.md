@@ -12,6 +12,31 @@ Patr sits between your team and your servers. You connect your machines and deci
 
 ![Deployments in Patr](./assets/readme/deployments.png)
 
+<details>
+<summary>More screenshots</summary>
+
+**Live logs for every deployment**
+
+![Live logs of a deployment](./assets/readme/logs.png)
+
+**Live metrics, with nothing to set up**
+
+![Live metrics of a deployment](./assets/readme/metrics.png)
+
+**A role that can ship and restart deployments, and nothing else**
+
+![Creating a role](./assets/readme/roles.png)
+
+**A service account for CI that can only touch two staging deployments**
+
+![Creating a service account](./assets/readme/service-account.png)
+
+**An API token that only works from one network, until a date you pick**
+
+![Creating an API token](./assets/readme/api-token.png)
+
+</details>
+
 ## Is Patr for you?
 
 **Yes, if:**
